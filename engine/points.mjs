@@ -18,6 +18,7 @@ export function buildRules(data, scenarioExt = {}) {
     traits: new Map(traits.map((t) => [t.id, t])),
     reincarnation: new Map(reinc.map((t) => [t.id, t])),
     equipment: new Map(equipment.map((e) => [e.id, e])),
+    origins: new Map((data.origins?.origins ?? []).map((o) => [o.id, o])),
   };
 }
 
@@ -225,6 +226,10 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
     if (!def) { errors.push(`技能 "${id}" は定義されていません`); continue; }
     if (!isValidSkillPoints(p)) errors.push(`${def.name}: ${p}pt は使えません（1, 2, 4, 8, 12...）`);
     if (def.requires && !owned.has(def.requires)) errors.push(`${def.name}には「${rules.traits.get(def.requires)?.name}」が必要です`);
+  }
+
+  if (ch.origin?.type && rules.origins?.size && !rules.origins.has(ch.origin.type)) {
+    errors.push(`転生の型 "${ch.origin.type}" は定義されていません`);
   }
 
   const bd = pointBreakdown(rules, ch);

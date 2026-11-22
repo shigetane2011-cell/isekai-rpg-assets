@@ -41,6 +41,7 @@ const data = {
   traits: readJson(join(ROOT, 'data/rules/traits.json')),
   reincarnation: readJson(join(ROOT, 'data/rules/reincarnation.json')),
   equipment: readJson(join(ROOT, 'data/rules/equipment.json')),
+  origins: readJson(join(ROOT, 'data/rules/origins.json')),
 };
 const backgrounds = readJson(join(ROOT, 'data/backgrounds.json'));
 const bgIds = new Set(backgrounds.backgrounds.map((b) => b.id));
@@ -129,9 +130,16 @@ const ctx = { tagSet, traitIds: new Set(), skillIds: null };
   if (adv + dis < MIN_TRAITS) errors.push(`特徴が ${adv + dis} 個しかない（最低 ${MIN_TRAITS}）`);
   const byTag = {};
   for (const s of data.skills.skills) for (const t of s.tags) byTag[t] = (byTag[t] ?? 0) + 1;
+  const originIds = new Set();
+  for (const o of data.origins.origins) {
+    if (originIds.has(o.id)) errors.push(`転生の型 ${o.id}: id 重複`);
+    originIds.add(o.id);
+    if (!o.name || !o.description || !o.gmHooks) errors.push(`転生の型 ${o.id}: name / description / gmHooks がない`);
+    for (const t of o.suggestedTraits ?? []) if (!ctx.traitIds.has(t)) errors.push(`転生の型 ${o.id}: 勧める特徴 "${t}" が未定義`);
+  }
   report('ルールデータ', errors, [
     `技能 ${nSkills} 個（${Object.entries(byTag).map(([t, n]) => `${data.skills.tags[t]}${n}`).join(' / ')}）`,
-    `特徴 ${adv + dis} 個（有利 ${adv} / 欠点 ${dis}）、転生技能 ${data.reincarnation.reincarnation.length} 個、装備 ${data.equipment.equipment.length} 個`,
+    `特徴 ${adv + dis} 個（有利 ${adv} / 欠点 ${dis}）、転生技能 ${data.reincarnation.reincarnation.length} 個、装備 ${data.equipment.equipment.length} 個、転生の型 ${data.origins.origins.length} 種`,
   ]);
 }
 

@@ -1,0 +1,53 @@
+{
+  "rulesVersion": "0.1.0",
+  "note": "転生の型。ポイント上の効果は持たない。suggestedTraits は作成画面で「この型によくある特徴」として示すだけで、取るかどうかは自由。gmHooks はAIのGMが物語のきっかけに使う。",
+  "encounters": [
+    { "id": "goddess", "label": "女神・神" },
+    { "id": "system", "label": "謎の声・システム" },
+    { "id": "summoner", "label": "召喚した人々" },
+    { "id": "none", "label": "誰にも会わなかった" },
+    { "id": "other", "label": "その他" }
+  ],
+  "origins": [
+    {
+      "id": "reborn",
+      "name": "生まれ直し",
+      "description": "前世で死に、この世界で赤子として生まれ直した。前世の記憶を持ったまま、この世界で育ってきた。",
+      "examples": "幼い頃から記憶があった／ある日、前世の記憶が戻った",
+      "suggestedTraits": ["status", "wealth", "patron", "eidetic_memory", "secret"],
+      "gmHooks": "この世界に家族と故郷がある。前世の記憶を持つことを周囲に隠しているか、知られているかで扱いが変わる。"
+    },
+    {
+      "id": "transferred",
+      "name": "転移",
+      "description": "前世の姿のまま、ある日この世界に来てしまった。事故の直後、扉をくぐった先、眠りから覚めたら、など。",
+      "examples": "トラックにはねられた直後／見知らぬ森で目覚めた",
+      "suggestedTraits": ["outsider", "omni_lingual", "past_knowledge", "pocket_dimension"],
+      "gmHooks": "この世界での身元がない。元の世界の持ち物を少しだけ持っていてよい。帰れるのかどうかは誰も知らない。"
+    },
+    {
+      "id": "summoned",
+      "name": "召喚",
+      "description": "この世界の誰かに、儀式や魔法で呼び出された。勇者召喚、生贄の儀、手違いの召喚など。",
+      "examples": "王国の勇者召喚に巻き込まれた／邪教の儀式で呼ばれた",
+      "suggestedTraits": ["patron", "enemy", "vow", "hero_aptitude", "status"],
+      "gmHooks": "召喚した者には目的がある。その目的は善意とは限らない。召喚者との関係（恩、義務、逃亡）を物語に使う。"
+    },
+    {
+      "id": "possessed",
+      "name": "憑依",
+      "description": "この世界に生きていた誰かの体に、ある日意識が入り込んだ。元の持ち主の記憶は少ないか、ない。",
+      "examples": "処刑寸前の悪役令嬢の体で目覚めた／戦場で倒れた兵士の体に入った",
+      "suggestedTraits": ["secret", "bad_reputation", "enemy", "contacts", "status"],
+      "gmHooks": "体の元の持ち主の人間関係・評判・借りを引き継ぐ。周囲は中身が変わったことを知らない。"
+    },
+    {
+      "id": "other",
+      "name": "その他",
+      "description": "上のどれにも当てはまらない経緯。自由に書く。",
+      "examples": "夢の中だけ異世界にいる／何度も死に戻っている",
+      "suggestedTraits": [],
+      "gmHooks": "プレイヤーの書いた経緯に従う。"
+    }
+  ]
+}

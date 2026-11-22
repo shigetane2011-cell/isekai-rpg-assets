@@ -138,6 +138,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .empty { color: var(--muted); padding: 16px 0; margin: 0; }
 
+.origin-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.origin-card { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; display: grid; gap: 4px; cursor: pointer; align-content: start; }
+.origin-card:hover { border-color: var(--accent); }
+.origin-card.selected { border-color: var(--gold); background: var(--gold-soft); }
+.origin-name { font-weight: 700; display: flex; gap: 6px; align-items: center; }
+.origin-name input { accent-color: var(--gold); width: 16px; height: 16px; }
+.origin-desc { font-size: 13px; }
+.origin-ex { font-size: 12px; color: var(--muted); }
+.origin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px 20px; }
+.origin-group { display: grid; gap: 8px; align-content: start; }
+.origin-group .field textarea { min-height: 80px; }
+.filter.owned-chip { border-color: var(--good); color: var(--good); }
 .reinc-banner { border-left: 4px solid var(--gold); background: var(--gold-soft); padding: 10px 14px; border-radius: 0 var(--r) var(--r) 0; font-size: 14px; }
 .item.reinc.owned { background: linear-gradient(90deg, var(--gold-soft), transparent 70%); }
 
@@ -235,11 +247,11 @@ details.json textarea { width: 100%; min-height: 140px; font-family: var(--font-
           <input id="f-name" autocomplete="off" maxlength="40" placeholder="例：ユウト">
         </div>
         <div class="field">
-          <label for="f-concept">設定</label>
-          <textarea id="f-concept" maxlength="800" placeholder="例：元社畜の薬師。前世は製薬会社の研究員で、臆病だが薬草には目がない。"></textarea>
+          <label for="f-concept">人物像</label>
+          <textarea id="f-concept" maxlength="800" placeholder="例：臆病だが薬草には目がない。困っている人を見ると放っておけない。"></textarea>
         </div>
         <div class="row-actions">
-          <button class="btn primary" id="btn-suggest">設定から配分案を作る</button>
+          <button class="btn primary" id="btn-suggest">人物像と経緯から配分案を作る</button>
           <button class="btn" id="btn-stop" hidden>中止</button>
         </div>
         <p class="hint" id="ai-hint">AIが設定に合うポイント配分を提案します。案は自動では反映されません。</p>
@@ -247,7 +259,8 @@ details.json textarea { width: 100%; min-height: 140px; font-family: var(--font-
       </div>
 
       <nav class="tabs" role="tablist" aria-label="記入欄">
-        <button class="tab" role="tab" id="tab-attrs" data-tab="attrs" aria-selected="true">能力値</button>
+        <button class="tab" role="tab" id="tab-origin" data-tab="origin" aria-selected="true">経緯</button>
+        <button class="tab" role="tab" id="tab-attrs" data-tab="attrs" aria-selected="false">能力値</button>
         <button class="tab" role="tab" id="tab-skills" data-tab="skills" aria-selected="false">技能<span class="badge" id="badge-skills"></span></button>
         <button class="tab" role="tab" id="tab-traits" data-tab="traits" aria-selected="false">特徴・欠点<span class="badge" id="badge-traits"></span></button>
         <button class="tab" role="tab" id="tab-reinc" data-tab="reinc" aria-selected="false">転生技能<span class="badge" id="badge-reinc"></span></button>

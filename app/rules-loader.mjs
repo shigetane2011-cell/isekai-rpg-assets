@@ -7,6 +7,7 @@ const FILES = {
   traits: '../data/rules/traits.json',
   reincarnation: '../data/rules/reincarnation.json',
   equipment: '../data/rules/equipment.json',
+  origins: '../data/rules/origins.json',
 };
 
 export async function loadRuleData() {

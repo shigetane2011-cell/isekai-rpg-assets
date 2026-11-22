@@ -101,6 +101,21 @@
 }
 ```
 
+`origin` は転生の経緯で、ポイントには影響しない。
+
+```json
+"origin": {
+  "type": "transferred",
+  "past": { "name": "佐藤 悠斗", "age": "29歳", "occupation": "製薬会社の研究員", "trigger": "徹夜明けの駅のホームで意識を失った" },
+  "encounter": { "who": "none", "words": "誰にも会わなかった。気づくと森にいた" },
+  "present": { "appearance": "前世のまま", "age": "29歳", "standing": "身元不明の流れ者" },
+  "regret": "実家の母に連絡できなかった",
+  "goal": "誰かの役に立つ薬を作る"
+}
+```
+
+`type` は `data/rules/origins.json` の転生の型（生まれ直し `reborn`、転移 `transferred`、召喚 `summoned`、憑依 `possessed`、その他 `other`）、`encounter.who` は同じファイルの `encounters` のid。型ごとに「よくある特徴」（`suggestedTraits`）と、GMが物語に使う観点（`gmHooks`）が定義されている。`concept` は人物像（性格や振る舞い）を書く欄で、前世や転生の事情は `origin` に書く。
+
 `skills` には技能値ではなく**使ったポイント**を書く。技能値は毎回コードが計算する（`engine/points.mjs` の `skillValue`）。こうしておけば、ルールデータのコストを調整したときにキャラクターを書き直さずに済む。`state` のHP・MPが `null` なら最大値として扱う。
 
 成長でキャラクターを更新するときは、更新前のキャラクターを `previous` として `validateCharacter` に渡す。転生技能が新しく増えていたらエラーになる。

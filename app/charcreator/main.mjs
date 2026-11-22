@@ -4,7 +4,8 @@ import { validateCharacter, skillValue, derivedValues, skillDef, traitCost } fro
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
-import { buildSuggestPrompt, sanitizeProposal, capSkills, makePastKnowledgeSkill, PAST_KNOWLEDGE_SKILL_ID } from './suggest.mjs';
+import { buildSuggestPrompt, sanitizeProposal, capSkills, makePastKnowledgeSkill, PAST_KNOWLEDGE_SKILL_ID,
+  ORIGIN_FIELDS, blankOrigin, getField, setField, buildOriginPrompt, mergeOrigin } from './suggest.mjs';
 
 const DRAFT_KEY = 'isekai-trpg.draft';
 const SAMPLE_URL = new URL('../../docs/examples/character-sample.json', import.meta.url);
@@ -39,7 +40,8 @@ const state = {
   gm: null,
   ch: null,
   isSample: false,
-  tab: 'attrs',
+  tab: 'origin',
+  originAi: { busy: false, ctl: null, message: '', isError: false },
   skillTag: 'all',
   skillQuery: '',
   ownedOnly: false,
@@ -66,6 +68,7 @@ function blankCharacter() {
     customSkills: [],
     traits: [],
     reincarnation: [],
+    origin: blankOrigin(),
     equipment: [{ id: 'clothes', qty: 1, equipped: true }],
     money: core.creation.startingMoney,
     state: { hp: null, mp: null, conditions: [] },
@@ -83,6 +86,12 @@ function normalize(ch) {
     traits: [...(ch.traits ?? [])],
     reincarnation: [...(ch.reincarnation ?? [])],
     equipment: [...(ch.equipment ?? base.equipment)],
+    origin: {
+      ...base.origin, ...(ch.origin ?? {}),
+      past: { ...base.origin.past, ...(ch.origin?.past ?? {}) },
+      encounter: { ...base.origin.encounter, ...(ch.origin?.encounter ?? {}) },
+      present: { ...base.origin.present, ...(ch.origin?.present ?? {}) },
+    },
   };
 }
 
@@ -109,6 +118,7 @@ function evaluate() {
     }
   }
   if (!ch.name.trim()) result.warnings.push('名前が未記入です');
+  if (!ch.origin?.type) result.warnings.push('転生の経緯（転生の型）が未選択です');
   result.ok = result.errors.length === 0;
   return result;
 }
@@ -247,7 +257,7 @@ function renderBadges() {
 function renderPanel() {
   for (const t of document.querySelectorAll('.tab')) t.setAttribute('aria-selected', String(t.dataset.tab === state.tab));
   $('#panel').setAttribute('aria-labelledby', `tab-${state.tab}`);
-  const fn = { attrs: panelAttrs, skills: panelSkills, traits: panelTraits, reinc: panelReinc, gear: panelGear }[state.tab];
+  const fn = { origin: panelOrigin, attrs: panelAttrs, skills: panelSkills, traits: panelTraits, reinc: panelReinc, gear: panelGear }[state.tab];
   $('#panel').replaceChildren(...fn());
 }
 
@@ -257,6 +267,91 @@ function stepper(id, value, min, max, onChange, label) {
     h('output', { id }, value),
     h('button', { type: 'button', 'aria-label': `${label}を1上げる`, disabled: value >= max, onclick: () => onChange(value + 1) }, '+'),
   );
+}
+
+function panelOrigin() {
+  const og = state.ch.origin;
+  const od = state.data.origins;
+  const types = od.origins.map((o) => {
+    const radio = h('input', { type: 'radio', name: 'origin-type', id: `ot-${o.id}`, value: o.id, checked: og.type === o.id });
+    radio.addEventListener('change', () => { og.type = o.id; commit(); });
+    return h('label', { class: `origin-card${og.type === o.id ? ' selected' : ''}`, for: `ot-${o.id}` },
+      h('span', { class: 'origin-name' }, radio, o.name),
+      h('span', { class: 'origin-desc' }, o.description),
+      h('span', { class: 'origin-ex' }, o.examples));
+  });
+
+  const chosen = od.origins.find((o) => o.id === og.type);
+  let suggestion = null;
+  if (chosen?.suggestedTraits.length) {
+    const chips = chosen.suggestedTraits.map((id) => {
+      const def = state.rules.traits.get(id) ?? state.rules.reincarnation.get(id);
+      const owned = hasTrait(id);
+      const tab = state.rules.reincarnation.has(id) ? 'reinc' : 'traits';
+      return h('button', { type: 'button', class: `filter${owned ? ' owned-chip' : ''}`, title: owned ? '取得済み' : `${tab === 'reinc' ? '転生技能' : '特徴・欠点'}のタブで取れます`,
+        onclick: () => {
+          state.tab = tab;
+          if (tab === 'traits') { state.traitKind = def.kind; state.traitQuery = def.name; }
+          renderPanel();
+        } }, `${owned ? '✓ ' : ''}${def?.name ?? id}`);
+    });
+    suggestion = h('div', { class: 'filters' }, h('span', { class: 'hint' }, 'この型によくある特徴（取るかは自由）：'), chips);
+  }
+
+  const who = h('select', { id: 'f-origin-who' });
+  who.append(h('option', { value: '' }, '選ぶ'));
+  for (const e of od.encounters) who.append(h('option', { value: e.id, selected: og.encounter?.who === e.id }, e.label));
+  who.addEventListener('change', () => { setField(og, ['encounter', 'who'], who.value); commit({ panel: false }); });
+
+  const field = (f) => {
+    const id = `f-origin-${f.path.join('-')}`;
+    const attrs = { id, maxlength: f.max, placeholder: f.placeholder, value: getField(og, f.path) };
+    const el = f.multiline ? h('textarea', { ...attrs, rows: 2 }) : h('input', { ...attrs, autocomplete: 'off' });
+    if (f.multiline) el.value = getField(og, f.path);
+    el.addEventListener('input', () => { setField(og, f.path, el.value); commit({ panel: false }); });
+    return h('div', { class: 'field' }, h('label', { for: id }, f.label), el);
+  };
+  const group = (title, paths, extra = []) => h('div', { class: 'origin-group' }, h('h3', {}, title), ...extra,
+    ...ORIGIN_FIELDS.filter((f) => paths.includes(f.path.join('.'))).map(field));
+
+  const ai = state.originAi;
+  const aiBtn = h('button', { type: 'button', class: 'btn', id: 'btn-origin-ai', disabled: ai.busy || !state.gm?.available, onclick: fillOrigin },
+    ai.busy ? '考えています…' : '空欄をAIに考えてもらう');
+  const aiStop = ai.busy ? h('button', { type: 'button', class: 'btn', onclick: () => ai.ctl?.abort() }, '中止') : null;
+
+  return [
+    h('p', { class: 'hint' }, 'あなたがどうやってこの世界に来たのか。ポイントには影響しませんが、GMはこの経緯を物語のきっかけに使います。'),
+    h('h3', {}, '転生の型'),
+    h('div', { class: 'origin-types', role: 'radiogroup', 'aria-label': '転生の型' }, types),
+    suggestion,
+    h('div', { class: 'origin-grid' },
+      group('前世', ['past.name', 'past.age', 'past.occupation', 'past.trigger']),
+      group('転生の場面', ['encounter.words'], [h('div', { class: 'field' }, h('label', { for: 'f-origin-who' }, '会った相手'), who)]),
+      group('今の自分', ['present.appearance', 'present.age', 'present.standing']),
+      group('心残りと目的', ['regret', 'goal']),
+    ),
+    h('div', { class: 'row-actions' }, aiBtn, aiStop),
+    h('p', { class: `hint${ai.isError ? ' status error' : ''}` }, ai.message || (state.gm?.available
+      ? '書いた欄はそのまま残し、空いている欄だけを人物像と経緯に合わせて埋めます。'
+      : 'AIで空欄を埋める機能は claude.ai 上でこのページを開いたときに使えます。')),
+  ];
+}
+
+async function fillOrigin() {
+  const ctl = new AbortController();
+  state.originAi = { busy: true, ctl, message: '', isError: false };
+  renderPanel();
+  try {
+    const prompt = buildOriginPrompt(state.data, { name: state.ch.name, concept: $('#f-concept').value.trim(), origin: state.ch.origin });
+    const raw = await state.gm.json(prompt, { tier: 'default', fresh: true, signal: ctl.signal });
+    const filled = mergeOrigin(state.data, state.ch.origin, raw);
+    state.originAi = { busy: false, ctl: null, isError: false,
+      message: filled.length ? `埋めた欄：${filled.join('、')}。自由に書き換えてください。` : '埋める欄がありませんでした。' };
+    commit();
+  } catch (e) {
+    state.originAi = { busy: false, ctl: null, isError: e.code !== 'cancelled', message: e.code === 'cancelled' ? '中止しました。' : e.message };
+    renderPanel();
+  }
 }
 
 function panelAttrs() {
@@ -575,13 +670,14 @@ function panelGear() {
 
 async function suggest({ fresh = false, fixFrom = null } = {}) {
   const concept = $('#f-concept').value.trim();
-  if (!concept) { setStatus('先に「設定」を書いてください。', true); $('#f-concept').focus(); return; }
+  if (!concept && !state.ch.origin?.type) { setStatus('先に「人物像」か「経緯」を書いてください。', true); $('#f-concept').focus(); return; }
   const ctl = new AbortController();
   state.ai = { busy: true, ctl, result: null, error: null };
   renderProposal();
   const prompt = buildSuggestPrompt(state.data, {
     name: state.ch.name,
     concept,
+    origin: state.ch.origin,
     pointsTotal: state.ch.pointsTotal,
     previous: fixFrom?.raw ?? null,
     errors: fixFrom?.errors ?? null,

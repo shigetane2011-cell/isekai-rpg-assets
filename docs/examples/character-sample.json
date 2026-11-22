@@ -1,13 +1,53 @@
 {
   "id": "sample_herbalist",
   "name": "ユウト",
-  "concept": "元社畜の薬師。前世は製薬会社の研究員で、臆病だが薬草には目がない。",
+  "concept": "臆病だが薬草には目がない。困っている人を見ると放っておけず、頼まれると断れない。",
+  "origin": {
+    "type": "transferred",
+    "past": {
+      "name": "佐藤 悠斗",
+      "age": "29歳",
+      "occupation": "製薬会社の研究員",
+      "trigger": "三日続いた徹夜明け、終電を待つ駅のホームで意識を失った"
+    },
+    "encounter": {
+      "who": "none",
+      "words": "誰にも会わなかった。気づくと見知らぬ森の中にいて、草木を見るとその名前と効能が頭に浮かぶようになっていた"
+    },
+    "present": {
+      "appearance": "前世のまま。くたびれたスーツに社員証を下げている",
+      "age": "29歳",
+      "standing": "身元不明の流れ者"
+    },
+    "regret": "実家の母に、最後まで連絡できなかった",
+    "goal": "この世界で、誰かの役に立つ薬を作る"
+  },
   "rulesVersion": "0.1.0",
   "pointsTotal": 120,
-  "attributes": { "st": 9, "dx": 11, "iq": 13, "ht": 11 },
-  "derivedBought": { "hp": 0, "mp": 0, "will": 0, "per": 1 },
+  "attributes": {
+    "st": 9,
+    "dx": 11,
+    "iq": 13,
+    "ht": 11
+  },
+  "derivedBought": {
+    "hp": 0,
+    "mp": 0,
+    "will": 0,
+    "per": 1
+  },
   "customSkills": [
-    { "id": "pk_pharmacology", "name": "薬学（前世）", "attr": "iq", "difficulty": "hard", "default": false, "tags": ["knowledge"], "source": "past_knowledge" }
+    {
+      "id": "pk_pharmacology",
+      "name": "薬学（前世）",
+      "attr": "iq",
+      "difficulty": "hard",
+      "default": false,
+      "tags": [
+        "knowledge"
+      ],
+      "source": "past_knowledge"
+    }
   ],
   "skills": {
     "herbalism": 8,
@@ -28,22 +68,59 @@
     "pk_pharmacology": 8
   },
   "traits": [
-    { "id": "acute_smell", "level": 2 },
-    { "id": "magery", "level": 0 },
-    { "id": "cowardice" },
-    { "id": "honesty" },
-    { "id": "outsider", "option": "stranger" }
+    {
+      "id": "acute_smell",
+      "level": 2
+    },
+    {
+      "id": "magery",
+      "level": 0
+    },
+    {
+      "id": "cowardice"
+    },
+    {
+      "id": "honesty"
+    },
+    {
+      "id": "outsider",
+      "option": "stranger"
+    }
   ],
   "reincarnation": [
-    { "id": "past_knowledge", "detail": "薬学", "customSkillId": "pk_pharmacology" },
-    { "id": "appraisal_eye" }
+    {
+      "id": "past_knowledge",
+      "detail": "薬学",
+      "customSkillId": "pk_pharmacology"
+    },
+    {
+      "id": "appraisal_eye"
+    }
   ],
   "equipment": [
-    { "id": "dagger", "qty": 1, "equipped": true },
-    { "id": "leather", "qty": 1, "equipped": true },
-    { "id": "healer_kit", "qty": 1 },
-    { "id": "herbs", "qty": 3 }
+    {
+      "id": "dagger",
+      "qty": 1,
+      "equipped": true
+    },
+    {
+      "id": "leather",
+      "qty": 1,
+      "equipped": true
+    },
+    {
+      "id": "healer_kit",
+      "qty": 1
+    },
+    {
+      "id": "herbs",
+      "qty": 3
+    }
   ],
   "money": 200,
-  "state": { "hp": null, "mp": null, "conditions": [] }
+  "state": {
+    "hp": null,
+    "mp": null,
+    "conditions": []
+  }
 }
