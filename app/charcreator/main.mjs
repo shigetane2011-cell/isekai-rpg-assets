@@ -258,7 +258,7 @@ function renderPanel() {
   for (const t of document.querySelectorAll('.tab')) t.setAttribute('aria-selected', String(t.dataset.tab === state.tab));
   $('#panel').setAttribute('aria-labelledby', `tab-${state.tab}`);
   const fn = { origin: panelOrigin, attrs: panelAttrs, skills: panelSkills, traits: panelTraits, reinc: panelReinc, gear: panelGear }[state.tab];
-  $('#panel').replaceChildren(...fn());
+  $('#panel').replaceChildren(...fn().filter((n) => n !== null && n !== undefined && n !== false));
 }
 
 function stepper(id, value, min, max, onChange, label) {
