@@ -4,7 +4,7 @@ import { validateCharacter, skillValue, derivedValues, skillDef, traitCost } fro
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
-import { buildSuggestPrompt, sanitizeProposal, costLabel, makePastKnowledgeSkill, PAST_KNOWLEDGE_SKILL_ID } from './suggest.mjs';
+import { buildSuggestPrompt, sanitizeProposal, capSkills, makePastKnowledgeSkill, PAST_KNOWLEDGE_SKILL_ID } from './suggest.mjs';
 
 const DRAFT_KEY = 'isekai-trpg.draft';
 const SAMPLE_URL = new URL('../../docs/examples/character-sample.json', import.meta.url);
@@ -173,6 +173,7 @@ function renderSummary() {
   ];
   if (!issues.length) issues.push(h('li', { class: 'ok' }, '作成ルール上の問題はありません'));
 
+  const overCap = Object.entries(r.skillValues).filter(([, v]) => v !== null && v > c.skillValueCap);
   const row = (label, n, note) => h('tr', {}, h('td', {}, label, note ? h('span', { class: 'meta' }, ` ${note}`) : null), h('td', { class: 'n' }, n));
   const aside = $('#summary');
   aside.replaceChildren(
@@ -209,6 +210,7 @@ function renderSummary() {
     h('div', { class: 'sec' },
       h('h3', {}, `確認事項（${r.errors.length ? `問題 ${r.errors.length}件` : '問題なし'}）`),
       h('ul', { class: 'issues' }, issues),
+      overCap.length ? h('button', { class: 'btn small', type: 'button', id: 'btn-cap', onclick: fixOverCap }, `上限を超えた技能を${c.skillValueCap}以内に下げる`) : null,
     ),
   );
   $('#f-total').addEventListener('change', (e) => {
@@ -223,6 +225,14 @@ function renderSummary() {
 }
 
 const fmtSigned = (v) => (v > 0 ? `+${v}` : String(v));
+
+function fixOverCap() {
+  const adjusted = capSkills(state.rules, state.ch, state.data.core.creation.skillValueCap);
+  commit();
+  if (adjusted.length) {
+    setStatus(`下げた技能：${adjusted.map((a) => `${skillDef(state.rules, state.ch, a.id)?.name ?? a.id} ${a.from}→${a.to}pt`).join('、')}。浮いたポイントは他に使えます。`);
+  }
+}
 
 function renderBadges() {
   const ch = state.ch;
@@ -318,11 +328,17 @@ function panelSkills() {
   };
   listEl.replaceChildren(...(shown.length ? shown.map((s) => skillRow(s, d)) : [h('p', { class: 'empty' }, '条件に合う技能はありません')]));
   return [
-    h('p', { class: 'hint' }, '使うポイントを選びます。1・2・4pt、以降4ptごとに技能値が上がります。灰色の数字は未修得のまま使ったときの値です。'),
+    h('p', { class: 'hint' }, `使うポイントを選びます。1・2・4pt、以降4ptごとに技能値が上がります。作成時の技能値は${state.data.core.creation.skillValueCap}までです。灰色の数字は未修得のまま使ったときの値です。`),
     h('div', { class: 'filters' }, filterBtns),
     h('div', { class: 'filters' }, search, h('label', { class: 'toggle', for: 'f-owned' }, owned, '習得済みのみ')),
     listEl,
   ];
+}
+
+/** その技能に p ポイント使ったときの技能値（試算）。 */
+function valueWithPoints(id, p) {
+  const trial = { ...state.ch, skills: { ...state.ch.skills, [id]: p } };
+  return skillValue(state.rules, trial, id);
 }
 
 function skillRow(s, d) {
@@ -331,7 +347,12 @@ function skillRow(s, d) {
   const locked = s.requires && !hasTrait(s.requires);
   const value = skillValue(state.rules, ch, s.id, d);
   const sel = h('select', { id: `sk-${s.id}`, 'aria-label': `${s.name}に使うポイント`, disabled: locked });
-  for (const p of POINT_STEPS) sel.append(h('option', { value: p, selected: p === pts }, p ? `${p}pt` : '—'));
+  const cap = state.data.core.creation.skillValueCap;
+  for (const p of POINT_STEPS) {
+    const v = p ? valueWithPoints(s.id, p) : null;
+    const over = p > 0 && p !== pts && v !== null && v > cap;
+    sel.append(h('option', { value: p, selected: p === pts, disabled: over }, p ? `${p}pt${v !== null ? `（${v}）` : ''}${over ? ' 上限超え' : ''}` : '—'));
+  }
   sel.addEventListener('change', () => {
     const v = Number(sel.value);
     if (v) ch.skills[s.id] = v; else delete ch.skills[s.id];
@@ -617,6 +638,7 @@ function renderProposal() {
     ),
     v.errors.length ? h('ul', { class: 'issues' }, v.errors.map((e) => h('li', { class: 'error' }, e))) : h('p', { class: 'hint' }, '作成ルール上の問題はありません。'),
     r.dropped.length ? h('p', { class: 'hint' }, `定義にないため除いたもの：${r.dropped.join('、')}`) : null,
+    r.adjusted?.length ? h('p', { class: 'hint' }, `技能値の上限（${state.data.core.creation.skillValueCap}）を超えていたため下げたもの：${r.adjusted.map((a) => `${skillDef(state.rules, r.character, a.id)?.name ?? a.id} ${a.from}→${a.to}pt（技能値${a.value}）`).join('、')}`) : null,
     h('div', { class: 'row-actions' },
       h('button', { class: 'btn primary', type: 'button', onclick: applyProposal }, 'この案を反映する'),
       v.errors.length ? h('button', { class: 'btn', type: 'button', onclick: () => suggest({ fixFrom: { raw: r.raw, errors: v.errors } }) }, '問題を直してもらう') : null,

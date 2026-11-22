@@ -1,5 +1,6 @@
 // キャラクターの設定文から、AIにポイント配分案を作らせる。
 // AIの回答はそのまま使わず、sanitize() で定義済みのidと正しい値だけに正規化してから検証にかける。
+import { skillValue } from '../../engine/points.mjs';
 
 const DIFF = { easy: '易', average: '普', hard: '難' };
 const ATTR = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
@@ -128,7 +129,26 @@ export function sanitizeProposal(rules, data, raw, base) {
     const v = roundPoints(p);
     if (v) out.skills[id] = v;
   }
-  return { character: out, dropped, rationale: String(raw?.rationale ?? '').slice(0, 400) };
+  const adjusted = capSkills(rules, out, c.skillValueCap);
+  return { character: out, dropped, adjusted, rationale: String(raw?.rationale ?? '').slice(0, 400) };
+}
+
+/**
+ * 作成時の技能値上限を超える技能のポイントを、上限以内に収まるまで1段ずつ下げる。
+ * 特徴による修正込みの最終値で判定する（検証と同じ基準）。下げた技能を返す。
+ */
+export function capSkills(rules, ch, cap) {
+  const adjusted = [];
+  for (const id of Object.keys(ch.skills)) {
+    const before = ch.skills[id];
+    let p = before;
+    while (p > 1 && (skillValue(rules, ch, id) ?? 0) > cap) {
+      p = [...VALID_POINTS].reverse().find((v) => v < p) ?? 1;
+      ch.skills[id] = p;
+    }
+    if (p !== before) adjusted.push({ id, from: before, to: p, value: skillValue(rules, ch, id) });
+  }
+  return adjusted;
 }
 
 export const PAST_KNOWLEDGE_SKILL_ID = 'pk_custom';
