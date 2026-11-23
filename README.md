@@ -13,14 +13,19 @@ AIがGMを務めるTRPG。プレイヤーはWebページ上に自然言語で行
 
 ## 画面
 
-- `character-creator.html`：キャラクター作成画面「転生者登録票」。ポイント計算と作成ルールの検証、設定文からのAI配分案、保管。claude.ai のArtifactとして公開すると、AI配分案とアカウントへの保管が使える。ローカルで開くとAIは使えず、保管は端末内になる。
+`character-creator.html` が公開するページ「転生者の卓」で、2つの画面を持つ。
+
+- **転生者登録票**（`#create`）：キャラクター作成。転生の経緯、ポイント計算と作成ルールの検証、人物像と経緯からのAI配分案、保管。
+- **冒険**（`#play`）：1人用セッション。自然言語で行動を書くと、AIのGMが裁定し、システムがダイスを振り、AIが描写する。結末の後は成長ポイントを登録票に反映できる。
+
+claude.ai のArtifactとして公開すると、AI（GM・配分案）とアカウントへの保管が使える。ローカルで開くとAIは使えず、保管は端末内になる。
 
 ローカルで確認するときは、リポジトリ直下で静的サーバーを立てて開く（例：`python3 -m http.server` で `http://localhost:8000/character-creator.html`）。
 
 ## データとコード
 
 - `data/rules/`：技能75種、特徴71種、転生技能14種、装備36種、基本定数
-- `engine/`：判定（`dice.mjs`）とポイント計算・キャラクター検証（`points.mjs`）
+- `engine/`：判定（`dice.mjs`）、ポイント計算・キャラクター検証（`points.mjs`）、セッションの解決（`resolve.mjs`）
 - `app/`：画面のコード。保存先とAI呼び出しは `app/adapters/` だけが扱う（将来のサーバー移行に備えた境界）
-- `scenarios/`：個別シナリオ（後から追加する）
+- `scenarios/`：個別シナリオ。`index.json` が一覧。最初のシナリオは「星落ちの祭壇」（1〜4人、祭壇でPVP可）
 - `tools/validate.mjs`：データの整合性点検（`node tools/validate.mjs`）

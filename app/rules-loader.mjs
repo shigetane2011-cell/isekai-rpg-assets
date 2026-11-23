@@ -19,7 +19,8 @@ export async function loadRuleData() {
   return Object.fromEntries(entries);
 }
 
-export async function loadRules() {
-  const data = await loadRuleData();
-  return { data, rules: buildRules(data) };
+let rulesPromise = null;
+export function loadRules() {
+  rulesPromise ??= loadRuleData().then((data) => ({ data, rules: buildRules(data) }));
+  return rulesPromise;
 }

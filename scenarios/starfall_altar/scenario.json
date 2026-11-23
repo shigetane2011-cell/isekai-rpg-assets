@@ -1,0 +1,608 @@
+{
+  "formatVersion": 1,
+  "id": "starfall_altar",
+  "version": "0.1.0",
+  "title": "星落ちの祭壇",
+  "summary": "辺境の村ハルネに現れた転生者たち。森の奥の遺跡には、願いをひとつだけ叶える祭壇があるという。ただし願いは一人分しかない。",
+  "authors": [
+    "isekai-rpg"
+  ],
+  "rulesVersion": "0.1.0",
+  "players": {
+    "min": 1,
+    "max": 4
+  },
+  "startingPoints": 120,
+  "pvp": {
+    "mode": "zones",
+    "zones": [
+      "altar"
+    ]
+  },
+  "gmGuide": "素朴な辺境の夜から始まり、遺跡で静かな神秘に変わる物語。祭壇の真実（願いの代わりに、願った者のいちばん大切な記憶をひとつ奪う）は、碑文を読むか守護者を退けるまで明かさない。ライバルの転生者カイは悪人ではない。故郷に帰りたいだけで、話せば分かり合える余地を残すこと。戦いは避けられる場面を多くし、交渉・隠密・知恵で切り抜けた選択を戦闘と同じだけ報いる。PCの転生の経緯（前世の心残り、今世の目的）を、祭壇に何を願うかという問いに結びつける。森狼は最初は唸って威嚇するだけで、すぐには襲わない（態度 unfriendly）。PCが攻撃するか、威嚇を無視して近づく・通り抜けようとしたら、描写の効果で hostile にする。",
+  "ruleExtensions": {
+    "equipment": [
+      {
+        "id": "x_forest_map",
+        "name": "森の古地図",
+        "kind": "gear",
+        "notes": "遺跡への古い道筋が描かれている",
+        "price": 0
+      },
+      {
+        "id": "x_star_shard",
+        "name": "星のかけら",
+        "kind": "gear",
+        "notes": "祭壇の守護者の胸にはまっていた、淡く光る石",
+        "price": 0
+      }
+    ]
+  },
+  "flags": [
+    {
+      "id": "heard_legend",
+      "type": "boolean",
+      "initial": false,
+      "description": "祭壇の伝承を聞いた"
+    },
+    {
+      "id": "path_found",
+      "type": "boolean",
+      "initial": false,
+      "description": "森で遺跡への道を見つけた"
+    },
+    {
+      "id": "wolves_calmed",
+      "type": "boolean",
+      "initial": false,
+      "description": "森狼を戦わずに退けた（追い払った、手懐けた、やり過ごした）"
+    },
+    {
+      "id": "read_inscription",
+      "type": "boolean",
+      "initial": false,
+      "description": "遺跡の碑文を読み、祭壇の代償を知った"
+    },
+    {
+      "id": "gate_open",
+      "type": "boolean",
+      "initial": false,
+      "description": "遺跡の門を開けた"
+    },
+    {
+      "id": "kai_ally",
+      "type": "boolean",
+      "initial": false,
+      "description": "カイと協力することになった"
+    },
+    {
+      "id": "guardian_down",
+      "type": "boolean",
+      "initial": false,
+      "eventOnly": true,
+      "description": "祭壇の守護者が倒れた"
+    },
+    {
+      "id": "guardian_passed",
+      "type": "boolean",
+      "initial": false,
+      "description": "守護者に認められて通された（戦わずに）"
+    },
+    {
+      "id": "wish_self",
+      "type": "boolean",
+      "initial": false,
+      "description": "PCが祭壇に自分の願いを告げた"
+    },
+    {
+      "id": "wish_given",
+      "type": "boolean",
+      "initial": false,
+      "description": "PCが願いをカイ（または他者）に譲った"
+    },
+    {
+      "id": "altar_sealed",
+      "type": "boolean",
+      "initial": false,
+      "description": "祭壇を封じた・壊した・願わずに去った"
+    }
+  ],
+  "start": {
+    "locationId": "village",
+    "time": "夕暮れ",
+    "introduction": "気がつくと、あなたは見知らぬ村の広場に立っていた。夕暮れの空に、昼間なのに見えていたという流れ星の名残が薄く光っている。村人たちは遠巻きにあなたを見て、ひそひそと何かを話している。「また、空から人が来た」と。"
+  },
+  "locations": [
+    {
+      "id": "village",
+      "name": "辺境の村ハルネ",
+      "background": "village",
+      "public": "石垣と木の柵に囲まれた小さな村。広場の井戸のそばに、腰の曲がった老婆が座っている。村の北には黒々とした森が広がり、その奥の空にだけ、星がひとつ低く光っている。",
+      "secret": "村長代理の老婆グレタは、星が落ちるたびに異界から人が来ることを知っている。前に来た者たちは皆、森の祭壇を目指して戻らなかった。彼女は森の古地図を持っており、礼儀正しく頼むか、村の役に立てば渡す。",
+      "npcs": [
+        "greta"
+      ],
+      "clues": [
+        {
+          "id": "legend",
+          "text": "森の奥の遺跡には、願いをひとつだけ叶える星の祭壇があるという伝承",
+          "discover": null,
+          "setsFlag": "heard_legend"
+        },
+        {
+          "id": "missing_strangers",
+          "text": "以前にも空から来た者がいたが、森へ向かったまま誰も戻っていない",
+          "discover": {
+            "skill": "streetwise",
+            "modifier": 0
+          }
+        }
+      ],
+      "exits": [
+        {
+          "to": "forest",
+          "label": "北の森へ入る"
+        }
+      ]
+    },
+    {
+      "id": "forest",
+      "name": "夜の森",
+      "background": "night",
+      "public": "月明かりも届かない深い森。湿った土と苔の匂い。遠くで獣の遠吠えが聞こえる。道らしい道はなく、木々の隙間から、あの低い星だけが見え隠れしている。",
+      "secret": "二頭の森狼が縄張りを見回っている。腹を空かせているが、火や大きな音を嫌い、食べ物を投げれば追ってくるのをやめる。古い石の道標が苔に埋もれていて、それを辿れば遺跡に着く。古地図があれば道標の場所はすぐ分かる。",
+      "npcs": [
+        "wolf_a",
+        "wolf_b"
+      ],
+      "clues": [
+        {
+          "id": "waystones",
+          "text": "苔に埋もれた古い石の道標。北東へ点々と続いている",
+          "discover": {
+            "skill": "observation",
+            "modifier": -2
+          },
+          "setsFlag": "path_found"
+        },
+        {
+          "id": "old_camp",
+          "text": "焚き火の跡と、破れた見慣れない布（前の転生者のものらしい）",
+          "discover": {
+            "skill": "tracking",
+            "modifier": 0
+          }
+        }
+      ],
+      "hazards": [
+        {
+          "id": "dark_roots",
+          "text": "暗がりで木の根に足を取られる",
+          "check": {
+            "skill": "dx",
+            "modifier": 0
+          },
+          "onFail": [
+            {
+              "damage": "1d3",
+              "to": "actor",
+              "armor": false
+            }
+          ]
+        }
+      ],
+      "exits": [
+        {
+          "to": "village",
+          "label": "村へ引き返す"
+        },
+        {
+          "to": "ruins",
+          "label": "道標を辿って遺跡へ",
+          "condition": {
+            "flag": "path_found",
+            "eq": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "ruins",
+      "name": "苔むした遺跡の門",
+      "background": "ruins",
+      "public": "崩れた石柱が並ぶ古い遺跡。正面に、星の紋章が刻まれた巨大な石の門がそびえている。門の脇の石碑には、見たことのない文字がびっしりと刻まれている。門の前で、剣を背負った若い男が石碑を睨んでいる。",
+      "secret": "石碑には古代語で祭壇の代償が書かれている：「星は願いを聞き届ける。その代わりに、願う者の最も大切な記憶をひとつ、空へ還す」。門は、紋章の星の欠けた部分を押し込むと開く仕掛け（罠・機工で見抜ける）。力ずくで押し開けることもできるが大変な力が要る。若い男はカイ。王国の勇者召喚で呼ばれたが、王国の思惑に嫌気がさして逃げてきた。願いは『元の世界に帰ること』。",
+      "npcs": [
+        "kai"
+      ],
+      "clues": [
+        {
+          "id": "inscription",
+          "text": "石碑の古代語：星は願いを聞き届ける。その代わりに、願う者の最も大切な記憶をひとつ、空へ還す",
+          "discover": {
+            "skill": "ancient_lang",
+            "modifier": -2
+          },
+          "setsFlag": "read_inscription"
+        },
+        {
+          "id": "gate_mechanism",
+          "text": "門の紋章の星は一か所だけ欠けていて、押し込めるようになっている",
+          "discover": {
+            "skill": "traps",
+            "modifier": -1
+          },
+          "setsFlag": "gate_open"
+        }
+      ],
+      "exits": [
+        {
+          "to": "forest",
+          "label": "森へ戻る"
+        },
+        {
+          "to": "altar",
+          "label": "門の奥の祭壇へ",
+          "condition": {
+            "flag": "gate_open",
+            "eq": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "altar",
+      "name": "星落ちの祭壇",
+      "background": "altar",
+      "public": "天井の崩れた円形の広間。中央の祭壇の真上に、あの低い星が静かに浮かんでいる。祭壇の前には、苔に覆われた巨大な石像が膝をついている。",
+      "secret": "石像は祭壇の守護者。近づく者に『汝は何を願い、何を差し出すか』と問う。代償を知った上で、自分のためではない願いを正直に答えた者は通す。それ以外の者には立ち上がって襲いかかる。胸の星のかけらが核で、そこを狙えば崩れやすい（急所）。守護者がいなくなれば、祭壇に手を置いて願いを口にするだけで願いは叶う。",
+      "npcs": [
+        "guardian"
+      ],
+      "clues": [
+        {
+          "id": "guardian_core",
+          "text": "石像の胸で、星のかけらが脈打つように光っている。そこが核だ",
+          "discover": {
+            "skill": "observation",
+            "modifier": 0
+          }
+        }
+      ],
+      "exits": [
+        {
+          "to": "ruins",
+          "label": "遺跡の門へ戻る"
+        }
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "id": "greta",
+      "name": "グレタ婆さん",
+      "kind": "npc",
+      "public": "村長代理を務める腰の曲がった老婆。鋭い目をしている。",
+      "secret": "星が落ちるたびに異界から人が来るのを何度も見てきた。皆、祭壇を目指して戻らなかったので、あなたを止めたい気持ちと、止めても無駄だという諦めの両方がある。",
+      "motivation": "村を守りたい。これ以上、若い者が森で消えるのを見たくない。",
+      "knows": [
+        "祭壇の伝承",
+        "前に来た者たちが戻らなかったこと",
+        "森狼は火を嫌うこと",
+        "古地図のありか"
+      ],
+      "attitude": "neutral",
+      "inventory": [
+        "x_forest_map",
+        "lantern"
+      ]
+    },
+    {
+      "id": "wolf_a",
+      "name": "森狼（大）",
+      "kind": "monster",
+      "public": "灰色の大きな狼。片耳が裂けている。",
+      "secret": "群れの頭。腹を空かせているが、火と大きな音を嫌う。",
+      "motivation": "縄張りを守り、獲物を得る",
+      "attitude": "unfriendly",
+      "statblock": {
+        "hp": 9,
+        "dr": 0,
+        "speed": 6,
+        "dodge": 9,
+        "will": 9,
+        "per": 13,
+        "ht": 11,
+        "attacks": [
+          {
+            "name": "噛みつき",
+            "skill": 11,
+            "damage": "1d6-1",
+            "reach": [
+              "engaged"
+            ]
+          }
+        ],
+        "skills": {
+          "stealth": 12,
+          "running": 13,
+          "tracking": 14
+        },
+        "tags": [
+          "animal"
+        ]
+      }
+    },
+    {
+      "id": "wolf_b",
+      "name": "森狼（小）",
+      "kind": "monster",
+      "public": "やせた若い狼。大きい方の後ろについて回っている。",
+      "secret": "臆病で、大きい方が退けばすぐに逃げる。",
+      "motivation": "群れの頭についていく",
+      "attitude": "unfriendly",
+      "statblock": {
+        "hp": 6,
+        "dr": 0,
+        "speed": 6,
+        "dodge": 9,
+        "will": 7,
+        "per": 12,
+        "ht": 10,
+        "attacks": [
+          {
+            "name": "噛みつき",
+            "skill": 10,
+            "damage": "1d6-2",
+            "reach": [
+              "engaged"
+            ]
+          }
+        ],
+        "skills": {
+          "stealth": 12,
+          "running": 13
+        },
+        "tags": [
+          "animal"
+        ]
+      }
+    },
+    {
+      "id": "kai",
+      "name": "カイ",
+      "kind": "npc",
+      "public": "剣を背負った二十歳前後の青年。日本語の独り言をつぶやいている。",
+      "secret": "王国の勇者召喚で呼ばれた転生者。王国が勇者を戦争の道具にしようとしているのを知って逃げてきた。祭壇に『元の世界に帰る』と願うつもりでいる。代償のことは知らない。知れば迷う。故郷の妹の記憶を失うくらいなら帰らなくていい、と考える人間。",
+      "motivation": "元の世界に帰りたい。ただし誰かを傷つけてまでではない。",
+      "knows": [
+        "王国の勇者召喚",
+        "門の紋章が仕掛けになっているらしいこと（開け方は知らない）",
+        "王国の追手が来るかもしれないこと"
+      ],
+      "attitude": "neutral",
+      "statblock": {
+        "hp": 12,
+        "dr": 2,
+        "speed": 6,
+        "dodge": 9,
+        "will": 11,
+        "per": 11,
+        "ht": 12,
+        "attacks": [
+          {
+            "name": "長剣",
+            "skill": 14,
+            "damage": "1d6+2",
+            "reach": [
+              "engaged"
+            ]
+          }
+        ],
+        "skills": {
+          "ancient_lang": 8,
+          "persuasion": 10,
+          "observation": 11
+        },
+        "tags": [
+          "reincarnator"
+        ]
+      }
+    },
+    {
+      "id": "guardian",
+      "name": "祭壇の守護者",
+      "kind": "monster",
+      "public": "苔むした巨大な石像。胸に淡く光る石がはまっている。",
+      "secret": "問いに正直に答え、自分のためでない願いを告げた者は通す。胸の星のかけらが核で、急所への攻撃に弱い。",
+      "motivation": "祭壇を、代償を知らぬ者と私欲の者から守る",
+      "attitude": "neutral",
+      "inventory": [
+        "x_star_shard"
+      ],
+      "statblock": {
+        "hp": 20,
+        "dr": 3,
+        "speed": 4,
+        "dodge": 6,
+        "will": 14,
+        "per": 12,
+        "ht": 15,
+        "attacks": [
+          {
+            "name": "石の拳",
+            "skill": 12,
+            "damage": "2d6-1",
+            "reach": [
+              "engaged"
+            ]
+          }
+        ],
+        "skills": {},
+        "tags": [
+          "construct"
+        ]
+      }
+    }
+  ],
+  "items": [],
+  "events": [
+    {
+      "id": "forest_howl",
+      "trigger": {
+        "type": "enterLocation",
+        "location": "forest"
+      },
+      "once": true,
+      "gmText": "森に入ってすぐ、近くで遠吠えが二つ重なる。茂みの奥に、光る目が二対。森狼がこちらに気づき、低く唸りながら距離を詰めてくる。"
+    },
+    {
+      "id": "wolves_flee",
+      "trigger": {
+        "type": "flag",
+        "condition": {
+          "flag": "wolves_calmed",
+          "eq": true
+        }
+      },
+      "once": true,
+      "gmText": "森狼たちは身を翻し、森の闇へ消えていった。",
+      "effects": [
+        {
+          "npcAttitude": "wolf_a",
+          "value": "neutral"
+        },
+        {
+          "npcAttitude": "wolf_b",
+          "value": "neutral"
+        }
+      ]
+    },
+    {
+      "id": "meet_kai",
+      "trigger": {
+        "type": "enterLocation",
+        "location": "ruins"
+      },
+      "once": true,
+      "gmText": "石碑を睨んでいた青年が振り返り、あなたを見て目を見開く。「……あんたも、空から来たのか」。手は背中の剣の柄にかかっているが、抜いてはいない。"
+    },
+    {
+      "id": "guardian_wakes",
+      "trigger": {
+        "type": "enterLocation",
+        "location": "altar"
+      },
+      "once": true,
+      "gmText": "石像の目に光が灯り、地の底から響くような声が広間を満たす。『星に願う者よ。汝は何を願い、何を差し出すか』。答えを待つように、石像は動かない。"
+    },
+    {
+      "id": "guardian_falls",
+      "trigger": {
+        "type": "npcDefeated",
+        "npc": "guardian"
+      },
+      "once": true,
+      "gmText": "守護者は膝から崩れ、胸の星のかけらが床に転がった。祭壇の上の星が、待っていたように明るさを増す。",
+      "effects": [
+        {
+          "setFlag": "guardian_down",
+          "value": true
+        },
+        {
+          "giveItem": "x_star_shard",
+          "to": "actor"
+        }
+      ]
+    }
+  ],
+  "endings": [
+    {
+      "id": "wish_for_another",
+      "title": "譲られた願い",
+      "condition": {
+        "all": [
+          {
+            "flag": "wish_given",
+            "eq": true
+          },
+          {
+            "any": [
+              {
+                "flag": "guardian_down",
+                "eq": true
+              },
+              {
+                "flag": "guardian_passed",
+                "eq": true
+              }
+            ]
+          }
+        ]
+      },
+      "text": "星は願いを聞き届けた。誰かのための願いが空へ昇り、代わりにひとつの記憶が光になって消えていく。それが何の記憶だったのか、もう誰にも分からない。ただ、胸の奥に温かいものだけが残っている。",
+      "rewards": {
+        "money": 0,
+        "growthHint": 4
+      }
+    },
+    {
+      "id": "wish_for_self",
+      "title": "星に願いを",
+      "condition": {
+        "all": [
+          {
+            "flag": "wish_self",
+            "eq": true
+          },
+          {
+            "any": [
+              {
+                "flag": "guardian_down",
+                "eq": true
+              },
+              {
+                "flag": "guardian_passed",
+                "eq": true
+              }
+            ]
+          }
+        ]
+      },
+      "text": "あなたの願いは星に届いた。願いが叶う感覚と同時に、大切だった何かが指の間からこぼれ落ちていく。それが何だったのかを思い出そうとしても、もう形にならない。",
+      "rewards": {
+        "money": 0,
+        "growthHint": 3
+      }
+    },
+    {
+      "id": "altar_sealed",
+      "title": "願わなかった者",
+      "condition": {
+        "all": [
+          {
+            "flag": "altar_sealed",
+            "eq": true
+          },
+          {
+            "any": [
+              {
+                "flag": "guardian_down",
+                "eq": true
+              },
+              {
+                "flag": "guardian_passed",
+                "eq": true
+              }
+            ]
+          }
+        ]
+      },
+      "text": "星は静かに瞬き、やがて高く昇って他の星々にまぎれた。祭壇は二度と、誰の願いも奪わない。あなたは記憶を一つも失わないまま、この世界で生きていくことを選んだ。",
+      "rewards": {
+        "money": 30,
+        "growthHint": 4
+      }
+    }
+  ]
+}

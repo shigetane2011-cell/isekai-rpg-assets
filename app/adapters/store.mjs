@@ -9,8 +9,17 @@
 //   characters.save(character)     → Promise<Character>  id がなければ採番する
 //   characters.remove(id)          → Promise<void>
 //
-// セッション用（後の段階で実装）:
-//   sessions.create / watch / appendLog / acquireTurn / seal / reveal
+//   sessions.list()                → Promise<SessionSummary[]>   { id, scenarioTitle, pcName, status, updatedAt }
+//   sessions.create(state)         → Promise<id>
+//   sessions.load(id)              → Promise<{ state, log }>
+//   sessions.save(id, state)       → Promise<void>
+//   sessions.saveLog(id, log, fromIndex) → Promise<void>  fromIndex 以降が変わったログ
+//   sessions.remove(id)            → Promise<void>
+//
+// 複数人用（後の段階で実装）: acquireTurn / seal / reveal
+
+const LOG_CHUNK = 20;
+const summaryOf = (id, st) => ({ id, scenarioTitle: st.scenario?.title ?? '', pcName: st.pc?.name ?? '', status: st.status, ending: st.ending?.title ?? null, updatedAt: st.updatedAt ?? '' });
 
 const DEVICE_ID_KEY = 'isekai-trpg.device-id';
 const DEVICE_LIBRARY_KEY = 'isekai-trpg.characters';
@@ -74,6 +83,55 @@ export function createDeviceStore() {
         write(lib);
       },
     },
+    sessions: createDeviceSessions(),
+  };
+}
+
+const SESSION_INDEX_KEY = 'isekai-trpg.sessions';
+function createDeviceSessions() {
+  const readJson = (k, fallback) => { try { return JSON.parse(safeGet(k) ?? 'null') ?? fallback; } catch { return fallback; } };
+  const writeJson = (k, v) => {
+    if (!safeSet(k, JSON.stringify(v))) throw { code: 'storage_unavailable', message: 'この端末では保存できません（ブラウザの保存領域が足りないか、使えません）' };
+  };
+  const touchIndex = (id, st) => {
+    const idx = readJson(SESSION_INDEX_KEY, {});
+    idx[id] = summaryOf(id, st);
+    writeJson(SESSION_INDEX_KEY, idx);
+  };
+  return {
+    async list() {
+      return Object.values(readJson(SESSION_INDEX_KEY, {})).sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+    },
+    async create(state) {
+      const id = newId('ses');
+      const st = { ...state, updatedAt: new Date().toISOString() };
+      writeJson(`isekai-trpg.session.${id}`, st);
+      writeJson(`isekai-trpg.session.${id}.log`, []);
+      touchIndex(id, st);
+      return id;
+    },
+    async load(id) {
+      const state = readJson(`isekai-trpg.session.${id}`, null);
+      if (!state) throw { code: 'not_found', message: 'セッションが見つかりません' };
+      return { state, log: readJson(`isekai-trpg.session.${id}.log`, []) };
+    },
+    async save(id, state) {
+      const st = { ...state, updatedAt: new Date().toISOString() };
+      writeJson(`isekai-trpg.session.${id}`, st);
+      touchIndex(id, st);
+    },
+    async saveLog(id, log) {
+      writeJson(`isekai-trpg.session.${id}.log`, log);
+    },
+    async remove(id) {
+      try {
+        localStorage.removeItem(`isekai-trpg.session.${id}`);
+        localStorage.removeItem(`isekai-trpg.session.${id}.log`);
+      } catch { /* 消せなくても一覧からは外す */ }
+      const idx = readJson(SESSION_INDEX_KEY, {});
+      delete idx[id];
+      writeJson(SESSION_INDEX_KEY, idx);
+    },
   };
 }
 
@@ -123,14 +181,59 @@ export async function createArtifactStore() {
         await col.doc(cid).delete();
       },
     },
+    sessions: createArtifactSessions(db, id),
   };
 }
 
-/** 使える中で最も良い Store を返す。 */
-export async function createStore() {
-  try {
-    const s = await createArtifactStore();
-    if (s) return s;
-  } catch { /* 代替に切り替える */ }
-  return createDeviceStore();
+/** 1人用セッションは本人専用の領域に置く。ログは LOG_CHUNK 件ずつ1文書にまとめる。 */
+function createArtifactSessions(db, uid) {
+  const col = db.doc(`data/users/${uid}/sessions`).collection('items');
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+  return {
+    async list() {
+      const snap = await col.orderBy('updatedAt', 'desc').get();
+      return snap.docs.map((d) => summaryOf(d.id, d.data()));
+    },
+    async create(state) {
+      const ref = col.doc();
+      await ref.set(plain({ ...state, updatedAt: new Date().toISOString() }));
+      return ref.id;
+    },
+    async load(id) {
+      const snap = await col.doc(id).get();
+      if (!snap.exists) throw { code: 'not_found', message: 'セッションが見つかりません' };
+      const chunks = await col.doc(id).collection('log').get();
+      const log = chunks.docs.sort((a, b) => a.id.localeCompare(b.id)).flatMap((d) => d.data().entries ?? []);
+      return { state: snap.data(), log };
+    },
+    async save(id, state) {
+      await col.doc(id).set(plain({ ...state, updatedAt: new Date().toISOString() }));
+    },
+    async saveLog(id, log, fromIndex = 0) {
+      const first = Math.floor(fromIndex / LOG_CHUNK);
+      const last = Math.floor(Math.max(0, log.length - 1) / LOG_CHUNK);
+      for (let c = first; c <= last; c++) {
+        const entries = log.slice(c * LOG_CHUNK, (c + 1) * LOG_CHUNK);
+        await col.doc(id).collection('log').doc(String(c).padStart(4, '0')).set(plain({ entries }));
+      }
+    },
+    async remove(id) {
+      const chunks = await col.doc(id).collection('log').get();
+      for (const d of chunks.docs) await col.doc(id).collection('log').doc(d.id).delete();
+      await col.doc(id).delete();
+    },
+  };
+}
+
+/** 使える中で最も良い Store を返す。ページ内で1つだけ作る。 */
+let storePromise = null;
+export function createStore() {
+  storePromise ??= (async () => {
+    try {
+      const s = await createArtifactStore();
+      if (s) return s;
+    } catch { /* 代替に切り替える */ }
+    return createDeviceStore();
+  })();
+  return storePromise;
 }

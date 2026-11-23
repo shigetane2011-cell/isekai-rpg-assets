@@ -4,8 +4,8 @@
 //
 // Gm の形:
 //   available         boolean
-//   json(prompt, { tier, fresh, signal, onText }) → Promise<any>     失敗時は GmError を投げる
-//   text(prompt, { tier, fresh, signal, onText }) → Promise<string>
+//   json(prompt, { tier, effort, fresh, signal, onText }) → Promise<any>     失敗時は GmError を投げる
+//   text(prompt, { tier, effort, fresh, signal, onText }) → Promise<string>
 //
 // GmError: { code, message, permanent }  permanent=true なら、この画面ではAI機能を隠す。
 
@@ -41,8 +41,9 @@ export async function createArtifactGm() {
   const sample = await use('sample');
   if (!sample) return unavailable;
 
-  const opts = ({ tier = 'default', fresh = false, signal, onText } = {}) => {
+  const opts = ({ tier = 'default', fresh = false, signal, onText, effort } = {}) => {
     const o = { modelTier: tier };
+    if (effort) o.effort = effort;
     if (fresh) o.cache = false;
     if (signal) o.signal = signal;
     if (onText) o.onText = onText;
@@ -59,6 +60,8 @@ export async function createArtifactGm() {
   };
 }
 
-export async function createGm() {
-  try { return await createArtifactGm(); } catch { return unavailable; }
+let gmPromise = null;
+export function createGm() {
+  gmPromise ??= createArtifactGm().catch(() => unavailable);
+  return gmPromise;
 }

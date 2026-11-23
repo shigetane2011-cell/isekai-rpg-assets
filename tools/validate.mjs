@@ -189,6 +189,8 @@ function validateScenario(path) {
       if ('moveParty' in e && !locIds.has(e.moveParty)) errors.push(`${w}: 未定義の場所 "${e.moveParty}"`);
       if ('giveItem' in e && !itemIds.has(e.giveItem)) errors.push(`${w}: 未定義のアイテム "${e.giveItem}"`);
       if ('spawnNpc' in e && !npcIds.has(e.spawnNpc)) errors.push(`${w}: 未定義のNPC "${e.spawnNpc}"`);
+      if ('npcAttitude' in e && !npcIds.has(e.npcAttitude)) errors.push(`${w}: 未定義のNPC "${e.npcAttitude}"`);
+      if ('npcAttitude' in e && !['hostile', 'unfriendly', 'neutral', 'favorable', 'friendly'].includes(e.value)) errors.push(`${w}: 態度 "${e.value}" が不正`);
       if ('damage' in e) diceOk(e.damage, w, errors);
     }
   };
@@ -200,7 +202,10 @@ function validateScenario(path) {
     if (!l.name || !l.public) errors.push(`${w}: name / public がない`);
     if (l.background && !bgIds.has(l.background)) errors.push(`${w}: 背景 "${l.background}" が data/backgrounds.json にない`);
     for (const n of l.npcs ?? []) if (!npcIds.has(n)) errors.push(`${w}: NPC "${n}" が未定義`);
-    for (const c of l.clues ?? []) checkSkillRef(c.discover?.skill, `${w} 手がかり ${c.id}`);
+    for (const c of l.clues ?? []) {
+      checkSkillRef(c.discover?.skill, `${w} 手がかり ${c.id}`);
+      if (c.setsFlag && !flagIds.has(c.setsFlag)) errors.push(`${w} 手がかり ${c.id}: 未定義のフラグ "${c.setsFlag}"`);
+    }
     for (const h of l.hazards ?? []) { checkSkillRef(h.check?.skill, `${w} 危険 ${h.id}`); checkEffects(h.onFail, `${w} 危険 ${h.id}`); }
     for (const x of l.exits ?? []) {
       if (!locIds.has(x.to)) errors.push(`${w}: 出口の行き先 "${x.to}" が未定義`);
@@ -276,6 +281,24 @@ for (const t of targets) {
   if (j.locations) validateScenario(t);
   else if (j.attributes) validateCharacterFile(t);
   else report(t, ['シナリオでもキャラクターでもない JSON']);
+}
+
+{
+  const idxPath = join(ROOT, 'scenarios/index.json');
+  const errors = [];
+  const idx = existsSync(idxPath) ? readJson(idxPath).scenarios : [];
+  const dirs = readdirSync(join(ROOT, 'scenarios'), { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(ROOT, 'scenarios', d.name, 'scenario.json'))).map((d) => d.name);
+  for (const dname of dirs) {
+    const sc = readJson(join(ROOT, 'scenarios', dname, 'scenario.json'));
+    const row = idx.find((r) => r.id === sc.id);
+    if (!row) errors.push(`${sc.id} が scenarios/index.json にない`);
+    else {
+      if (row.version !== sc.version) errors.push(`${sc.id}: 一覧の版 ${row.version} とシナリオの版 ${sc.version} が違う`);
+      if (row.file !== `scenarios/${dname}/scenario.json`) errors.push(`${sc.id}: 一覧の file が違う`);
+    }
+  }
+  for (const r of idx) if (!dirs.some((dname) => readJson(join(ROOT, 'scenarios', dname, 'scenario.json')).id === r.id)) errors.push(`一覧の ${r.id} に対応するシナリオがない`);
+  report('シナリオ一覧 scenarios/index.json', errors, [`${idx.length} 本`]);
 }
 
 console.log(failures ? `\n${failures} 件の問題があります` : '\nすべて問題ありません');

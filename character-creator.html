@@ -1,4 +1,4 @@
-<title>転生者登録票</title>
+<title>転生者の卓</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -150,6 +150,75 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .origin-group { display: grid; gap: 8px; align-content: start; }
 .origin-group .field textarea { min-height: 80px; }
 .filter.owned-chip { border-color: var(--good); color: var(--good); }
+/* 画面の切り替え */
+.views { display: flex; gap: 4px; margin-top: 8px; }
+.view-link { text-decoration: none; color: var(--muted); font-weight: 700; font-size: 14px; padding: 4px 12px; border-radius: 999px; border: 1px solid transparent; }
+.view-link:hover { color: var(--accent); }
+.view-link[aria-current="page"] { color: var(--ink); border-color: var(--ink); }
+body[data-view="play"] .create-only { display: none !important; }
+
+/* 冒険：一覧 */
+.lobby { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; align-items: start; }
+@media (max-width: 900px) { .lobby { grid-template-columns: minmax(0, 1fr); } }
+.picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.pick { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; display: grid; gap: 4px; cursor: pointer; align-content: start; }
+.pick:hover { border-color: var(--accent); }
+.pick.selected { border-color: var(--accent); background: var(--accent-soft); }
+.pick-title { font-weight: 700; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.pick-title input { accent-color: var(--accent); }
+.pick-desc { font-size: 13px; color: var(--muted); }
+.pick-warn { font-size: 12px; color: var(--bad); }
+
+/* 冒険：場面 */
+.scene { position: relative; border-radius: var(--r); overflow: hidden; min-height: 150px; display: flex; align-items: flex-end;
+  background: var(--ink) var(--bg, none) center / cover no-repeat; }
+.scene::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10, 14, 24, .05) 0%, rgba(10, 14, 24, .78) 100%); }
+.scene-inner { position: relative; padding: 18px 20px; color: #f2f4fa; }
+.scene-meta { font-size: 12px; letter-spacing: .08em; opacity: .85; }
+.scene-name { font-family: var(--font-display); font-weight: 800; font-size: clamp(24px, 3.4vw, 32px); margin: 2px 0 0; letter-spacing: .04em; text-shadow: 0 1px 8px rgba(0, 0, 0, .5); }
+.play { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; margin-top: 20px; }
+@media (max-width: 900px) { .play { grid-template-columns: minmax(0, 1fr); } }
+.play-main { display: grid; }
+.log { padding: 18px 20px; display: grid; gap: 18px; max-height: min(62vh, 760px); overflow-y: auto; overscroll-behavior: contain; }
+@media (max-width: 900px) { .log { max-height: none; } }
+.entry { display: grid; gap: 8px; }
+.entry p { margin: 0; }
+.entry.intro, .entry.system { font-family: var(--font-display); font-size: 16px; line-height: 1.9; color: var(--ink); }
+.entry.system { color: var(--muted); }
+.entry.ending { border: 1px solid var(--gold); background: var(--gold-soft); border-radius: var(--r); padding: 14px 16px; }
+.entry.ending h3 { font-family: var(--font-display); font-size: 18px; margin: 0; color: var(--ink); letter-spacing: .04em; }
+.you { display: flex; gap: 8px; align-items: baseline; font-weight: 700; }
+.who-tag { flex: none; font-size: 11px; letter-spacing: .08em; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-weight: 700; }
+.gm-ask { display: flex; gap: 8px; align-items: baseline; color: var(--accent); }
+.adj { font-size: 13px; color: var(--muted); }
+.rolls { display: flex; flex-wrap: wrap; gap: 6px; }
+.roll { display: inline-flex; gap: 6px; align-items: baseline; font-size: 12px; padding: 3px 9px; border-radius: var(--r); border: 1px solid var(--line); background: var(--paper); }
+.roll.ok b { color: var(--good); }
+.roll.ng b { color: var(--bad); }
+.roll.crit-success { border-color: var(--good); }
+.roll.crit-failure { border-color: var(--bad); }
+.roll .num { font-family: var(--font-num); }
+.narration { display: grid; gap: 8px; font-family: var(--font-display); font-size: 16px; line-height: 1.9; }
+.record { font-size: 12px; color: var(--muted); }
+.record summary { cursor: pointer; }
+.record p { margin: 4px 0 0; }
+.phase { font-size: 13px; color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) { .entry.live .phase { animation: breathe 1.6s ease-in-out infinite; } }
+@keyframes breathe { 50% { opacity: .45; } }
+.act-box { border-top: 1px solid var(--line); padding: 14px 20px 18px; display: grid; gap: 8px; }
+.act-box textarea { width: 100%; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); padding: 10px; resize: vertical; }
+.act-label { font-size: 13px; font-weight: 700; color: var(--muted); }
+.act-box.down, .act-box.end { background: var(--gold-soft); }
+.play-side .gauge { display: grid; gap: 3px; }
+.gauge-top { display: flex; justify-content: space-between; font-size: 13px; }
+.bar span.mp { background: var(--gold); }
+ul.plain { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 14px; }
+ul.plain li.closed { color: var(--muted); }
+ul.clues li { font-size: 13px; padding-left: 10px; border-left: 2px solid var(--gold); }
+.pill { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.pill.bad { color: var(--bad); border-color: currentColor; }
+.pill.warn { color: var(--warn); border-color: currentColor; }
+.pill.good { color: var(--good); border-color: currentColor; }
 .reinc-banner { border-left: 4px solid var(--gold); background: var(--gold-soft); padding: 10px 14px; border-radius: 0 var(--r) var(--r) 0; font-size: 14px; }
 .item.reinc.owned { background: linear-gradient(90deg, var(--gold-soft), transparent 70%); }
 
@@ -215,10 +284,13 @@ details.json textarea { width: 100%; min-height: 140px; font-family: var(--font-
   <header class="masthead">
     <div>
       <span class="form-no">FORM R-120 ／ ルール v<span id="rules-version">0.1.0</span></span>
-      <h1>転生者登録票</h1>
-      <p>ポイントを割り振って、異世界に降り立つあなたを決める。</p>
+      <h1>転生者の卓</h1>
+      <nav class="views" aria-label="画面">
+        <a class="view-link" id="nav-create" href="#create">転生者登録票</a>
+        <a class="view-link" id="nav-play" href="#play">冒険</a>
+      </nav>
     </div>
-    <div class="toolbar">
+    <div class="toolbar create-only">
       <span class="chip" id="storage-chip">保存先を確認中…</span>
       <button class="btn" id="btn-library" aria-expanded="false" aria-controls="library-sec">保存済み</button>
       <button class="btn" id="btn-new">新規作成</button>
@@ -226,6 +298,7 @@ details.json textarea { width: 100%; min-height: 140px; font-family: var(--font-
     </div>
   </header>
 
+  <div id="view-create" class="create-only">
   <section class="sheet" id="library-sec" hidden>
     <div class="sec">
       <h2>保存済みのキャラクター</h2>
@@ -285,12 +358,14 @@ details.json textarea { width: 100%; min-height: 140px; font-family: var(--font-
 
     <aside class="sheet summary" id="summary" aria-label="集計"></aside>
   </div>
+  </div>
+  <div id="view-play" hidden></div>
 </div>
 
-<div class="dock">
+<div class="dock create-only">
   <span>残り <strong id="dock-points" class="num">0</strong> pt</span>
   <span id="dock-issues"></span>
   <a class="btn small" href="#summary">集計を見る</a>
 </div>
 
-<script type="module" src="app/charcreator/main.mjs"></script>
+<script type="module" src="app/shell.mjs"></script>
