@@ -3,6 +3,7 @@
   "id": "starfall_altar",
   "version": "0.1.0",
   "title": "星落ちの祭壇",
+  "worldId": "astra",
   "summary": "辺境の村ハルネに現れた転生者たち。森の奥の遺跡には、願いをひとつだけ叶える祭壇があるという。ただし願いは一人分しかない。",
   "authors": [
     "isekai-rpg"

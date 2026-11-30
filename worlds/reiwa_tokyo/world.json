@@ -1,0 +1,56 @@
+{
+  "formatVersion": 1,
+  "id": "reiwa_tokyo",
+  "version": "0.1.0",
+  "title": "令和の東京",
+  "summary": "剣と魔法の異世界で死んだ勇者や魔王や村娘が、現代の東京に生まれ変わってくる。魔力の薄いこの世界で、前世の力と記憶をどう使うか。",
+  "genre": "現代日本（異世界から現代への転生）",
+  "tone": "日常と非日常の落差を楽しむ。コンビニ、満員電車、会社、学校。前世の常識が通じないおかしさと、取り戻せない前世への郷愁。",
+  "technology": "現代の日本。スマートフォン、電車、監視カメラ、警察。刃物を持ち歩けば捕まる。",
+  "magic": "この世界には魔力がほとんどない。前世で魔法を使えた転生者だけが、ごく小さな魔法をこっそり使える。魔法の規模は小にとどめ、人前で使えば大騒ぎになる。",
+  "reincarnation": {
+    "arrivals": true,
+    "allowedOrigins": ["native", "reborn", "transferred", "possessed", "other"],
+    "fromWorlds": "剣と魔法の異世界（「アストラ」と呼ぶ者が多い）から来る。勇者、魔王軍の将、宮廷魔術師、名もない村人など。",
+    "commonKnowledge": "一般の人は異世界からの転生など信じていない。ネットには『前世の記憶がある』という書き込みが時々あるが、冗談として扱われる。転生者同士は、なぜか互いに気づくことがある。"
+  },
+  "currency": "円（ルール上は銀貨1枚＝100円として扱う）",
+  "regions": [
+    { "id": "shinjuku", "name": "新宿", "description": "高層ビルと雑踏。転生者が引き寄せられるように集まる街。" },
+    { "id": "shitamachi", "name": "下町", "description": "古い商店街と路地。前世が村人だった転生者には落ち着く場所。" }
+  ],
+  "factions": [
+    { "id": "police", "name": "警察", "description": "秩序の守り手。不審な刃物や騒ぎにはすぐ来る。" },
+    { "id": "reincarnators_circle", "name": "前世会", "description": "転生者が集まる非公式のサークル。表向きはボードゲーム同好会。前世で敵同士だった者もいる。" },
+    { "id": "lumen_corp", "name": "ルーメン製薬", "description": "最近、転生者らしき人々を高額報酬の『治験』に集めている企業。" }
+  ],
+  "peoples": [
+    { "id": "human", "name": "人間", "description": "この世界には人間しかいない。前世がエルフや魔族だった転生者も、今は人間の体を持つ。" }
+  ],
+  "religion": "初詣と葬式くらい。信仰は生活に溶け込んでいる。",
+  "history": "現代日本。異世界からの転生者は、記録に残る限り十年ほど前から増えている。",
+  "glossary": [
+    { "term": "前世持ち", "meaning": "前世の記憶がある人を指すネットのスラング。" },
+    { "term": "前世会", "meaning": "転生者の非公式サークル。" }
+  ],
+  "gmGuide": "派手な戦闘より、日常の中で前世の力をどう隠し、どう使うかに重きを置く。現地人のPCは、転生者の秘密に気づいてしまった一般人として扱うと面白い。",
+  "secrets": "ルーメン製薬は、転生者の魂に残る魔力を抽出して新薬を作ろうとしている。抽出された転生者は前世の記憶を失う。",
+  "backgrounds": ["city", "night"],
+  "startingPoints": 120,
+  "ruleExtensions": {
+    "skills": [
+      { "id": "x_driving", "name": "運転", "attr": "dx", "difficulty": "average", "default": false, "tags": ["body"], "description": "車やバイクを運転する。免許の有無は別。" },
+      { "id": "x_electronics", "name": "電子機器", "attr": "iq", "difficulty": "average", "default": true, "tags": ["craft"], "description": "スマートフォンやパソコンを使いこなす、ネットで調べる、機器を直す。" },
+      { "id": "x_firearms", "name": "射撃（銃）", "attr": "dx", "difficulty": "easy", "default": true, "tags": ["combat", "ranged"], "description": "拳銃などの銃を撃つ。この世界で銃を持てる者はほとんどいない。" }
+    ],
+    "equipment": [
+      { "id": "x_smartphone", "name": "スマートフォン", "kind": "gear", "notes": "電子機器+2。地図、連絡、検索。", "price": 300 },
+      { "id": "x_bicycle", "name": "自転車", "kind": "gear", "notes": "街中の移動が速くなる。", "price": 150 },
+      { "id": "x_umbrella", "name": "傘", "kind": "weapon", "skill": "staff", "damage": "1d6-2", "hands": 2, "reach": ["engaged"], "notes": "持ち歩いても怪しまれない、唯一の『武器』", "price": 10 },
+      { "id": "x_pistol", "name": "拳銃", "kind": "weapon", "skill": "x_firearms", "damage": "2d6", "hands": 1, "reach": ["near", "mid"], "ranged": true, "notes": "所持は違法。警察か裏社会の者しか持たない。", "price": 5000 }
+    ]
+  },
+  "ruleRestrictions": {
+    "equipment": ["great_sword", "war_hammer", "long_bow", "crossbow", "plate", "chainmail", "large_shield"]
+  }
+}

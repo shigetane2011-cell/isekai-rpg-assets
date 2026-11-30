@@ -1,6 +1,7 @@
 {
   "id": "sample_herbalist",
   "name": "ユウト",
+  "worldId": "astra",
   "concept": "臆病だが薬草には目がない。困っている人を見ると放っておけず、頼まれると断れない。",
   "origin": {
     "type": "transferred",

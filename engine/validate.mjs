@@ -1,0 +1,292 @@
+// ルールデータ・ワールド・シナリオの整合性の点検。ブラウザ（ワールド工房・シナリオ工房）と Node（tools/validate.mjs）の両方で使う。
+import { parseDice } from './dice.mjs';
+import { buildRules, validateCharacter } from './points.mjs';
+
+export const ATTRS = ['st', 'dx', 'iq', 'ht', 'will', 'per'];
+const TIERS = ['easy', 'average', 'hard'];
+const DERIVED = ['hp', 'mp', 'will', 'per', 'speed', 'dodge', 'str_bonus', 'parry', 'block', 'reaction'];
+const EFFECTS = ['narrative', 'situational', 'unlock', 'tag', 'skill', 'derived', 'derivedMultiplier',
+  'reroll', 'resource', 'chosenSkill', 'urge', 'customSkill', 'growthBonus', 'skillCostTier', 'companion'];
+const EQUIP_KINDS = ['weapon', 'armor', 'shield', 'gear', 'consumable'];
+const ATTITUDES = ['hostile', 'unfriendly', 'neutral', 'favorable', 'friendly'];
+const EXT_KINDS = ['skills', 'traits', 'reincarnation', 'equipment'];
+export const MIN_SKILLS = 50;
+export const MIN_TRAITS = 50;
+
+function diceOk(expr, where, errors) {
+  try { parseDice(expr); } catch { errors.push(`${where}: ダイス式 "${expr}" が不正`); }
+}
+
+function checkSkills(list, tagSet, traitIds, errors) {
+  const ids = new Set();
+  for (const s of list) {
+    const w = `技能 ${s.id}`;
+    if (ids.has(s.id)) errors.push(`${w}: id 重複`);
+    ids.add(s.id);
+    if (!s.name) errors.push(`${w}: name がない`);
+    if (!ATTRS.includes(s.attr)) errors.push(`${w}: attr "${s.attr}" が不正`);
+    if (!TIERS.includes(s.difficulty)) errors.push(`${w}: difficulty "${s.difficulty}" が不正`);
+    if (typeof s.default !== 'boolean') errors.push(`${w}: default は true/false`);
+    if (s.difficulty === 'hard' && s.default) errors.push(`${w}: 難技能は未修得で使えない（default:false にする）`);
+    for (const t of s.tags ?? []) if (!tagSet.has(t)) errors.push(`${w}: 未定義のタグ "${t}"`);
+    if (s.requires && !traitIds.has(s.requires)) errors.push(`${w}: requires "${s.requires}" が未定義`);
+  }
+  return ids;
+}
+
+function checkTraitList(list, kinds, ctx, errors) {
+  for (const t of list) {
+    const w = `${t.kind === 'reincarnation' ? '転生技能' : '特徴'} ${t.id}`;
+    if (ctx.traitIds.has(t.id)) errors.push(`${w}: id 重複`);
+    ctx.traitIds.add(t.id);
+    if (!kinds.includes(t.kind)) errors.push(`${w}: kind "${t.kind}" が不正`);
+    if (!t.name || !t.description) errors.push(`${w}: name / description がない`);
+    const hasOpt = Array.isArray(t.options);
+    const hasCost = t.cost !== undefined || t.costPerLevel !== undefined;
+    if (hasOpt === hasCost) errors.push(`${w}: options か cost/costPerLevel のどちらか一方だけを持つこと`);
+    const sign = t.kind === 'disadvantage' ? -1 : 1;
+    const costs = hasOpt ? t.options.map((o) => o.cost) : [t.cost ?? 0, t.costPerLevel ?? 0];
+    if (costs.some((c) => c * sign < 0)) errors.push(`${w}: コストの符号が kind と合わない`);
+    if (t.costPerLevel !== undefined && !(Number.isInteger(t.maxLevel) && (t.minLevel ?? 1) <= t.maxLevel)) {
+      errors.push(`${w}: minLevel/maxLevel が不正`);
+    }
+    for (const e of t.effects ?? []) {
+      if (!EFFECTS.includes(e.type)) { errors.push(`${w}: 効果種別 "${e.type}" が未定義`); continue; }
+      if (e.type === 'skill' && !ctx.skillIds.has(e.target)) errors.push(`${w}: 効果の対象技能 "${e.target}" が未定義`);
+      if (e.type === 'tag' && !ctx.tagSet.has(e.target)) errors.push(`${w}: 効果の対象タグ "${e.target}" が未定義`);
+      if ((e.type === 'derived' || e.type === 'derivedMultiplier') && !DERIVED.includes(e.target)) errors.push(`${w}: 派生値 "${e.target}" が未定義`);
+      if (e.type === 'chosenSkill' && !ctx.tagSet.has(e.tag)) errors.push(`${w}: タグ "${e.tag}" が未定義`);
+      if (e.type === 'urge' && !ATTRS.includes(e.check)) errors.push(`${w}: urge の判定 "${e.check}" が不正`);
+      if (e.type === 'situational' && !e.applies) errors.push(`${w}: situational には applies（適用条件）が必要`);
+      if (e.valueByOption && hasOpt) {
+        for (const o of t.options) if (!(o.id in e.valueByOption)) errors.push(`${w}: valueByOption に "${o.id}" がない`);
+      }
+    }
+  }
+}
+
+function checkEquipment(list, skillIds, ids, bandIds, errors) {
+  for (const e of list) {
+    const w = `装備 ${e.id}`;
+    if (ids.has(e.id)) errors.push(`${w}: id 重複`);
+    ids.add(e.id);
+    if (!e.name) errors.push(`${w}: name がない`);
+    if (!EQUIP_KINDS.includes(e.kind)) errors.push(`${w}: kind "${e.kind}" が不正`);
+    if (e.skill && !skillIds.has(e.skill)) errors.push(`${w}: 技能 "${e.skill}" が未定義`);
+    if (e.throwSkill && !skillIds.has(e.throwSkill)) errors.push(`${w}: 技能 "${e.throwSkill}" が未定義`);
+    if (e.kind === 'weapon') {
+      diceOk(e.damage, w, errors);
+      for (const b of e.reach ?? []) if (!bandIds.has(b)) errors.push(`${w}: 距離帯 "${b}" が未定義`);
+    }
+    if (e.kind === 'armor' && !Number.isInteger(e.dr)) errors.push(`${w}: dr が必要`);
+  }
+}
+
+/**
+ * ルールデータを点検し、ワールドやシナリオの点検に使う文脈を作る。
+ * @returns {{ ctx, errors, notes }}
+ */
+export function checkRuleData(data, backgrounds) {
+  const errors = [];
+  const tagSet = new Set(Object.keys(data.skills.tags));
+  const bandIds = new Set(data.core.combat.rangeBands.map((b) => b.id));
+  const ctx = { data, tagSet, bandIds, traitIds: new Set(), skillIds: null, equipIds: new Set(),
+    bgIds: new Set((backgrounds?.backgrounds ?? []).map((b) => b.id)), originIds: new Set() };
+  const preTraitIds = new Set([...data.traits.traits, ...data.reincarnation.reincarnation].map((t) => t.id));
+  ctx.skillIds = checkSkills(data.skills.skills, tagSet, preTraitIds, errors);
+  checkTraitList(data.traits.traits, ['advantage', 'disadvantage'], ctx, errors);
+  checkTraitList(data.reincarnation.reincarnation, ['reincarnation'], ctx, errors);
+  checkEquipment(data.equipment.equipment, ctx.skillIds, ctx.equipIds, bandIds, errors);
+
+  const selectable = data.traits.traits.filter((t) => !t.grantedBy);
+  const adv = selectable.filter((t) => t.kind === 'advantage').length;
+  const dis = selectable.filter((t) => t.kind === 'disadvantage').length;
+  const nSkills = data.skills.skills.length;
+  if (nSkills < MIN_SKILLS) errors.push(`技能が ${nSkills} 個しかない（最低 ${MIN_SKILLS}）`);
+  if (adv + dis < MIN_TRAITS) errors.push(`特徴が ${adv + dis} 個しかない（最低 ${MIN_TRAITS}）`);
+  for (const o of data.origins.origins) {
+    if (ctx.originIds.has(o.id)) errors.push(`転生の型 ${o.id}: id 重複`);
+    ctx.originIds.add(o.id);
+    if (!o.name || !o.description || !o.gmHooks) errors.push(`転生の型 ${o.id}: name / description / gmHooks がない`);
+    if (typeof o.reincarnated !== 'boolean') errors.push(`転生の型 ${o.id}: reincarnated は true/false`);
+    for (const t of o.suggestedTraits ?? []) if (!ctx.traitIds.has(t)) errors.push(`転生の型 ${o.id}: 勧める特徴 "${t}" が未定義`);
+  }
+  for (const t of data.traits.traits.filter((x) => x.grantedBy)) {
+    if (!ctx.originIds.has(t.grantedBy)) errors.push(`特徴 ${t.id}: grantedBy "${t.grantedBy}" が転生の型にない`);
+  }
+  const byTag = {};
+  for (const s of data.skills.skills) for (const t of s.tags) byTag[t] = (byTag[t] ?? 0) + 1;
+  return {
+    ctx, errors,
+    notes: [
+      `技能 ${nSkills} 個（${Object.entries(byTag).map(([t, n]) => `${data.skills.tags[t]}${n}`).join(' / ')}）`,
+      `特徴 ${adv + dis} 個（有利 ${adv} / 欠点 ${dis}）、自動で付く特徴 ${data.traits.traits.length - selectable.length} 個、転生技能 ${data.reincarnation.reincarnation.length} 個、装備 ${data.equipment.equipment.length} 個、転生の型 ${data.origins.origins.length} 種`,
+    ],
+  };
+}
+
+/**
+ * 拡張ルール（ワールドやシナリオが足す技能・特徴・装備）を点検し、それを含めた文脈を返す。
+ * 拡張のidは x_ で始め、上位の層と衝突してはならない。
+ */
+function checkExtensions(base, ext, label, errors) {
+  ext ??= {};
+  for (const kind of EXT_KINDS) {
+    for (const x of ext[kind] ?? []) if (!x.id?.startsWith('x_')) errors.push(`${label}の拡張 ${kind} "${x.id}" は x_ で始めること`);
+  }
+  const c = { ...base, traitIds: new Set(base.traitIds), skillIds: new Set(base.skillIds), equipIds: new Set(base.equipIds) };
+  const extSkillIds = checkSkills(ext.skills ?? [], base.tagSet, new Set([...base.traitIds, ...(ext.traits ?? []).map((t) => t.id)]), errors);
+  for (const id of extSkillIds) { if (base.skillIds.has(id)) errors.push(`${label}の拡張技能 ${id} が既存の技能と衝突`); c.skillIds.add(id); }
+  checkTraitList(ext.traits ?? [], ['advantage', 'disadvantage'], c, errors);
+  checkTraitList(ext.reincarnation ?? [], ['reincarnation'], c, errors);
+  checkEquipment(ext.equipment ?? [], c.skillIds, c.equipIds, base.bandIds, errors);
+  return c;
+}
+
+const listOf = (v) => (Array.isArray(v) ? v : []);
+
+/** ワールドの拡張・制限をルール索引用の形にする。 */
+export function worldExtension(world) {
+  if (!world) return null;
+  return {
+    ...(world.ruleExtensions ?? {}),
+    restrictions: world.ruleRestrictions ?? {},
+    allowedOrigins: world.reincarnation?.allowedOrigins ?? null,
+  };
+}
+
+/** ワールドを点検する。 */
+export function checkWorld(ctx, world) {
+  const errors = [];
+  const w = world ?? {};
+  for (const k of ['formatVersion', 'id', 'version', 'title', 'summary', 'genre', 'reincarnation']) if (w[k] === undefined || w[k] === '') errors.push(`必須項目 ${k} がない`);
+  if (!/^[a-z][a-z0-9_]*$/.test(w.id ?? '')) errors.push(`id "${w.id}" は英小文字・数字・_ のみ`);
+  const re = w.reincarnation ?? {};
+  if (typeof re.arrivals !== 'boolean') errors.push('reincarnation.arrivals（転生者が来るか）は true/false');
+  const allowed = listOf(re.allowedOrigins);
+  if (!allowed.length) errors.push('reincarnation.allowedOrigins（選べる転生の型）が空');
+  for (const o of allowed) if (!ctx.originIds.has(o)) errors.push(`選べる転生の型 "${o}" は定義されていない`);
+  if (re.arrivals === false && allowed.some((o) => o !== 'native')) errors.push('転生者が来ない世界では、選べる型は現地人（native）だけにする');
+  for (const [key, label] of [['regions', '地域'], ['factions', '勢力'], ['peoples', '種族・民']]) {
+    const ids = new Set();
+    for (const x of listOf(w[key])) {
+      if (!x.name) errors.push(`${label}: name がない`);
+      if (x.id) { if (ids.has(x.id)) errors.push(`${label} ${x.id}: id 重複`); ids.add(x.id); }
+    }
+  }
+  for (const g of listOf(w.glossary)) if (!g.term || !g.meaning) errors.push('用語集: term / meaning がない');
+  for (const b of listOf(w.backgrounds)) if (!ctx.bgIds.has(b)) errors.push(`背景 "${b}" が data/backgrounds.json にない`);
+  if (w.startingPoints !== undefined && !(Number.isInteger(w.startingPoints) && w.startingPoints >= 50 && w.startingPoints <= 500)) errors.push('startingPoints は50〜500の整数');
+  const wctx = checkExtensions(ctx, w.ruleExtensions, 'ワールド', errors);
+  const rr = w.ruleRestrictions ?? {};
+  for (const kind of EXT_KINDS) {
+    for (const id of listOf(rr[kind])) {
+      const known = kind === 'skills' ? wctx.skillIds : kind === 'equipment' ? wctx.equipIds : wctx.traitIds;
+      if (!known.has(id)) errors.push(`使えなくする${kind} "${id}" は定義されていない`);
+    }
+  }
+  return { errors, ctx: wctx, notes: [`${w.genre ?? ''} ／ 地域 ${listOf(w.regions).length}・勢力 ${listOf(w.factions).length}・種族 ${listOf(w.peoples).length}・用語 ${listOf(w.glossary).length} ／ 転生の型 ${allowed.length}種${re.arrivals === false ? '（転生者なし）' : ''}`] };
+}
+
+function condFlags(c, out = []) {
+  if (!c) return out;
+  if (c.flag) out.push(c.flag);
+  for (const k of ['all', 'any']) for (const x of c[k] ?? []) condFlags(x, out);
+  if (c.not) condFlags(c.not, out);
+  return out;
+}
+
+/**
+ * シナリオを点検する。world はシナリオの舞台のワールド（その拡張ルールも参照できる）。
+ */
+export function checkScenario(ctx, scenario, world) {
+  const errors = [];
+  const sc = scenario ?? {};
+  const need = ['formatVersion', 'id', 'version', 'title', 'worldId', 'rulesVersion', 'players', 'pvp', 'start', 'locations'];
+  for (const k of need) if (sc[k] === undefined) errors.push(`必須項目 ${k} がない`);
+  if (!/^[a-z][a-z0-9_]*$/.test(sc.id ?? '')) errors.push(`id "${sc.id}" は英小文字・数字・_ のみ`);
+  if (!ctx.data.core.pvp.modes.includes(sc.pvp?.mode)) errors.push(`pvp.mode "${sc.pvp?.mode}" が不正`);
+  if (!world) errors.push(`舞台のワールド "${sc.worldId}" が見つからない`);
+  else if (world.id !== sc.worldId) errors.push(`worldId "${sc.worldId}" と渡されたワールド "${world.id}" が違う`);
+
+  let base = ctx;
+  if (world) {
+    const we = [];
+    base = checkExtensions(ctx, world.ruleExtensions, 'ワールド', we);
+  }
+  const ext = sc.ruleExtensions ?? {};
+  const extCtx = checkExtensions(base, ext, 'シナリオ', errors);
+  const itemIds = new Set([...extCtx.equipIds, ...listOf(sc.items).map((i) => i.id)]);
+
+  const flagIds = new Set(listOf(sc.flags).map((f) => f.id));
+  const locIds = new Set();
+  for (const l of listOf(sc.locations)) { if (locIds.has(l.id)) errors.push(`場所 ${l.id}: id 重複`); locIds.add(l.id); }
+  const npcIds = new Set();
+  for (const n of listOf(sc.npcs)) { if (npcIds.has(n.id)) errors.push(`NPC ${n.id}: id 重複`); npcIds.add(n.id); }
+
+  const checkCond = (c, w) => { for (const f of condFlags(c)) if (!flagIds.has(f)) errors.push(`${w}: 未定義のフラグ "${f}"`); };
+  const checkEffects = (effs, w) => {
+    for (const e of listOf(effs)) {
+      if ('setFlag' in e && !flagIds.has(e.setFlag)) errors.push(`${w}: 未定義のフラグ "${e.setFlag}"`);
+      if ('moveParty' in e && !locIds.has(e.moveParty)) errors.push(`${w}: 未定義の場所 "${e.moveParty}"`);
+      if ('giveItem' in e && !itemIds.has(e.giveItem)) errors.push(`${w}: 未定義のアイテム "${e.giveItem}"`);
+      if ('spawnNpc' in e && !npcIds.has(e.spawnNpc)) errors.push(`${w}: 未定義のNPC "${e.spawnNpc}"`);
+      if ('npcAttitude' in e && !npcIds.has(e.npcAttitude)) errors.push(`${w}: 未定義のNPC "${e.npcAttitude}"`);
+      if ('npcAttitude' in e && !ATTITUDES.includes(e.value)) errors.push(`${w}: 態度 "${e.value}" が不正`);
+      if ('damage' in e) diceOk(e.damage, w, errors);
+    }
+  };
+  const checkSkillRef = (s, w) => { if (s && !extCtx.skillIds.has(s) && !ATTRS.includes(s)) errors.push(`${w}: 技能 "${s}" が未定義`); };
+
+  if (!locIds.has(sc.start?.locationId)) errors.push(`start.locationId "${sc.start?.locationId}" が未定義`);
+  for (const l of listOf(sc.locations)) {
+    const w = `場所 ${l.id}`;
+    if (!l.name || !l.public) errors.push(`${w}: name / public がない`);
+    if (l.background && !ctx.bgIds.has(l.background)) errors.push(`${w}: 背景 "${l.background}" が data/backgrounds.json にない`);
+    for (const n of listOf(l.npcs)) if (!npcIds.has(n)) errors.push(`${w}: NPC "${n}" が未定義`);
+    for (const c of listOf(l.clues)) {
+      checkSkillRef(c.discover?.skill, `${w} 手がかり ${c.id}`);
+      if (c.setsFlag && !flagIds.has(c.setsFlag)) errors.push(`${w} 手がかり ${c.id}: 未定義のフラグ "${c.setsFlag}"`);
+    }
+    for (const hz of listOf(l.hazards)) { checkSkillRef(hz.check?.skill, `${w} 危険 ${hz.id}`); checkEffects(hz.onFail, `${w} 危険 ${hz.id}`); }
+    for (const x of listOf(l.exits)) {
+      if (!locIds.has(x.to)) errors.push(`${w}: 出口の行き先 "${x.to}" が未定義`);
+      checkCond(x.condition, `${w} 出口→${x.to}`);
+    }
+  }
+  const rules = buildRules(ctx.data, worldExtension(world), ext);
+  for (const n of listOf(sc.npcs)) {
+    const w = `NPC ${n.id}`;
+    if (!['npc', 'monster'].includes(n.kind)) errors.push(`${w}: kind は npc / monster`);
+    for (const it of listOf(n.inventory)) if (!itemIds.has(it)) errors.push(`${w}: 所持品 "${it}" が未定義`);
+    if (n.attitude && !ATTITUDES.includes(n.attitude)) errors.push(`${w}: 態度 "${n.attitude}" が不正`);
+    if (n.statblock) {
+      const sb = n.statblock;
+      for (const k of ['hp', 'dodge', 'will', 'per']) if (!Number.isInteger(sb[k])) errors.push(`${w}: statblock.${k} が必要`);
+      for (const a of listOf(sb.attacks)) {
+        diceOk(a.damage, `${w} 攻撃 ${a.name}`, errors);
+        if (!Number.isInteger(a.skill)) errors.push(`${w} 攻撃 ${a.name}: skill（命中の技能値）は整数`);
+        for (const b of listOf(a.reach)) if (!ctx.bandIds.has(b)) errors.push(`${w}: 距離帯 "${b}" が未定義`);
+      }
+      for (const s of Object.keys(sb.skills ?? {})) checkSkillRef(s, w);
+    } else if (n.sheet) {
+      const r = validateCharacter(rules, n.sheet, { phase: 'play' });
+      for (const e of r.errors) errors.push(`${w}: ${e}`);
+    }
+  }
+  for (const ev of listOf(sc.events)) {
+    const w = `出来事 ${ev.id}`;
+    const t = ev.trigger ?? {};
+    if (t.type === 'enterLocation' && !locIds.has(t.location)) errors.push(`${w}: 場所 "${t.location}" が未定義`);
+    else if (t.type === 'npcDefeated' && !npcIds.has(t.npc)) errors.push(`${w}: NPC "${t.npc}" が未定義`);
+    else if (t.type === 'flag') checkCond(t.condition, w);
+    else if (!['enterLocation', 'npcDefeated', 'flag', 'time', 'round'].includes(t.type)) errors.push(`${w}: trigger.type "${t.type}" が不正`);
+    checkEffects(ev.effects, w);
+  }
+  if (!listOf(sc.endings).length) errors.push('結末（endings）が1つもない');
+  for (const en of listOf(sc.endings)) checkCond(en.condition, `結末 ${en.id}`);
+  if (sc.pvp?.mode === 'zones') {
+    for (const z of listOf(sc.pvp.zones)) if (!locIds.has(z)) errors.push(`pvp.zones: 場所 "${z}" が未定義`);
+  }
+  return { errors, notes: [`場所 ${locIds.size} / NPC ${npcIds.size} / フラグ ${flagIds.size} / 出来事 ${listOf(sc.events).length} / 結末 ${listOf(sc.endings).length}`] };
+}

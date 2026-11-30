@@ -4,21 +4,26 @@
 const TIERS = ['easy', 'average', 'hard'];
 
 /**
- * ルールデータを索引化する。scenarioExt はシナリオが追加する技能・特徴など（任意）。
- * @param {{core, skills, traits, reincarnation, equipment}} data 各JSONの中身
+ * ルールデータを索引化する。extensions はワールド・シナリオが足す技能・特徴・装備（上の層から順に、null 可）。
+ * 拡張は { skills, traits, reincarnation, equipment, restrictions?, allowedOrigins? } の形。
+ * restrictions に挙げたidは使えなくなる（ワールドが禁じる技能など）。allowedOrigins は選べる転生の型。
+ * @param {{core, skills, traits, reincarnation, equipment, origins}} data 各JSONの中身
  */
-export function buildRules(data, scenarioExt = {}) {
-  const skills = [...data.skills.skills, ...(scenarioExt.skills ?? [])];
-  const traits = [...data.traits.traits, ...(scenarioExt.traits ?? [])];
-  const reinc = [...data.reincarnation.reincarnation, ...(scenarioExt.reincarnation ?? [])];
-  const equipment = [...data.equipment.equipment, ...(scenarioExt.equipment ?? [])];
+export function buildRules(data, ...extensions) {
+  const exts = extensions.filter(Boolean);
+  const merged = (key, base) => {
+    const off = new Set(exts.flatMap((e) => e.restrictions?.[key] ?? []));
+    return [...base, ...exts.flatMap((e) => e[key] ?? [])].filter((x) => !off.has(x.id));
+  };
+  const allowed = [...exts].reverse().find((e) => Array.isArray(e.allowedOrigins))?.allowedOrigins ?? null;
   return {
     core: data.core,
-    skills: new Map(skills.map((s) => [s.id, s])),
-    traits: new Map(traits.map((t) => [t.id, t])),
-    reincarnation: new Map(reinc.map((t) => [t.id, t])),
-    equipment: new Map(equipment.map((e) => [e.id, e])),
+    skills: new Map(merged('skills', data.skills.skills).map((s) => [s.id, s])),
+    traits: new Map(merged('traits', data.traits.traits).map((t) => [t.id, t])),
+    reincarnation: new Map(merged('reincarnation', data.reincarnation.reincarnation).map((t) => [t.id, t])),
+    equipment: new Map(merged('equipment', data.equipment.equipment).map((e) => [e.id, e])),
     origins: new Map((data.origins?.origins ?? []).map((o) => [o.id, o])),
+    allowedOrigins: allowed,
   };
 }
 
@@ -50,9 +55,16 @@ function levelOf(def, entry) {
   return entry.level ?? (def.costPerLevel ? def.minLevel ?? 1 : 0);
 }
 
+/** 転生の型によって自動で付く特徴（現地人の「土地の者」など）。 */
+export function grantedTraits(rules, ch) {
+  const type = ch.origin?.type;
+  if (!type) return [];
+  return [...rules.traits.values()].filter((t) => t.grantedBy === type);
+}
+
 /** キャラクターが持つ特徴・転生技能を {def, entry, level} の列にする。 */
 function ownedEffects(rules, ch) {
-  const out = [];
+  const out = grantedTraits(rules, ch).map((def) => ({ def, entry: { id: def.id }, level: 0 }));
   for (const e of ch.traits ?? []) {
     const def = rules.traits.get(e.id);
     if (def) out.push({ def, entry: e, level: levelOf(def, e) });
@@ -204,8 +216,22 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
     if (def.requiresDetail && !e.detail) errors.push(`${def.name}: 内容（detail）を記入してください`);
     if (def.requiresTrait && !owned.has(def.requiresTrait)) errors.push(`${def.name}には「${rules.traits.get(def.requiresTrait)?.name ?? def.requiresTrait}」が必要です`);
   };
-  for (const e of ch.traits ?? []) checkEntry(e, rules.traits.get(e.id), '特徴');
+  for (const e of ch.traits ?? []) {
+    const def = rules.traits.get(e.id);
+    checkEntry(e, def, '特徴');
+    if (def?.grantedBy) errors.push(`${def.name}は転生の型によって自動で付く特徴なので、取得できません`);
+  }
   for (const e of ch.reincarnation ?? []) checkEntry(e, rules.reincarnation.get(e.id), '転生技能');
+
+  const originType = ch.origin?.type;
+  const originDef = originType ? rules.origins?.get(originType) : null;
+  if (originType && rules.origins?.size && !originDef) errors.push(`転生の型 "${originType}" は定義されていません`);
+  if (originType && rules.allowedOrigins && !rules.allowedOrigins.includes(originType)) {
+    errors.push(`この世界では、転生の型「${originDef?.name ?? originType}」は選べません`);
+  }
+  if (originDef && originDef.reincarnated === false && (ch.reincarnation ?? []).length) {
+    errors.push(`${originDef.name}は転生技能を取れません（転生していないため）`);
+  }
 
   if (previous) {
     const before = new Set((previous.reincarnation ?? []).map((e) => e.id));
@@ -226,10 +252,6 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
     if (!def) { errors.push(`技能 "${id}" は定義されていません`); continue; }
     if (!isValidSkillPoints(p)) errors.push(`${def.name}: ${p}pt は使えません（1, 2, 4, 8, 12...）`);
     if (def.requires && !owned.has(def.requires)) errors.push(`${def.name}には「${rules.traits.get(def.requires)?.name}」が必要です`);
-  }
-
-  if (ch.origin?.type && rules.origins?.size && !rules.origins.has(ch.origin.type)) {
-    errors.push(`転生の型 "${ch.origin.type}" は定義されていません`);
   }
 
   const bd = pointBreakdown(rules, ch);
