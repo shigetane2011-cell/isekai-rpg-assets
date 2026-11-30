@@ -1,11 +1,15 @@
 // 転生者登録票（キャラクター作成画面）。
 // 数値はすべて engine/points.mjs で計算し、保存とAI呼び出しは app/adapters を通す。
-import { validateCharacter, skillValue, derivedValues, skillDef, traitCost } from '../../engine/points.mjs';
+import { validateCharacter, skillValue, derivedValues, skillDef, traitCost, buildRules } from '../../engine/points.mjs';
+import { worldExtension } from '../../engine/validate.mjs';
+import { listWorlds, getWorld } from '../catalog.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
 import { buildSuggestPrompt, sanitizeProposal, capSkills, makePastKnowledgeSkill, PAST_KNOWLEDGE_SKILL_ID,
-  ORIGIN_FIELDS, blankOrigin, getField, setField, buildOriginPrompt, mergeOrigin } from './suggest.mjs';
+  ORIGIN_FIELDS, blankOrigin, getField, setField, buildOriginPrompt, mergeOrigin, allowedOrigins } from './suggest.mjs';
+
+const DEFAULT_WORLD = 'astra';
 
 const DRAFT_KEY = 'isekai-trpg.draft';
 const SAMPLE_URL = new URL('../../docs/examples/character-sample.json', import.meta.url);
@@ -41,6 +45,8 @@ const state = {
   ch: null,
   isSample: false,
   tab: 'origin',
+  world: null,
+  worldList: [],
   originAi: { busy: false, ctl: null, message: '', isError: false },
   skillTag: 'all',
   skillQuery: '',
@@ -61,7 +67,8 @@ function blankCharacter() {
     name: '',
     concept: '',
     rulesVersion: core.rulesVersion,
-    pointsTotal: core.creation.startingPoints,
+    worldId: state.world?.id ?? DEFAULT_WORLD,
+    pointsTotal: state.world?.startingPoints ?? core.creation.startingPoints,
     attributes: Object.fromEntries(core.attributes.map((a) => [a.id, a.base])),
     derivedBought: { hp: 0, mp: 0, will: 0, per: 0 },
     skills: {},
@@ -104,6 +111,30 @@ function moneyBudget(ch) {
 }
 function moneySpent(ch) {
   return ch.equipment.reduce((s, e) => s + (state.rules.equipment.get(e.id)?.price ?? 0) * (e.qty ?? 1), 0);
+}
+
+/** 世界を切り替え、その世界のルール（追加・制限）で作り直す。 */
+async function applyWorld(id) {
+  let world = await getWorld(id).catch(() => null);
+  if (!world) {
+    if (id !== DEFAULT_WORLD) setStatus(`世界「${id}」が見つからないため、${DEFAULT_WORLD} として扱います。`, true);
+    world = await getWorld(DEFAULT_WORLD);
+  }
+  state.world = world;
+  state.rules = buildRules(state.data, worldExtension(world));
+  state.ch.worldId = world.id;
+  renderWorldField();
+  commit();
+}
+
+function renderWorldField() {
+  const sel = $('#f-world');
+  if (!sel) return;
+  sel.replaceChildren(...state.worldList.map((w) => h('option', { value: w.id, selected: w.id === state.ch.worldId }, `${w.title}${w.source === 'mine' ? '（自作）' : ''}`)));
+  const w = state.world;
+  const re = w?.reincarnation ?? {};
+  const types = allowedOrigins(state.data, w).map((o) => o.name).join('・');
+  $('#world-hint').textContent = w ? `${w.genre}。${re.arrivals === false ? '転生者の来ない世界。' : `転生者は${re.fromWorlds ?? ''}`} 選べる型：${types}` : '';
 }
 
 function evaluate() {
@@ -272,7 +303,8 @@ function stepper(id, value, min, max, onChange, label) {
 function panelOrigin() {
   const og = state.ch.origin;
   const od = state.data.origins;
-  const types = od.origins.map((o) => {
+  const native = od.origins.find((o) => o.id === og.type)?.reincarnated === false;
+  const types = allowedOrigins(state.data, state.world).map((o) => {
     const radio = h('input', { type: 'radio', name: 'origin-type', id: `ot-${o.id}`, value: o.id, checked: og.type === o.id });
     radio.addEventListener('change', () => { og.type = o.id; commit(); });
     return h('label', { class: `origin-card${og.type === o.id ? ' selected' : ''}`, for: `ot-${o.id}` },
@@ -324,11 +356,12 @@ function panelOrigin() {
     h('h3', {}, '転生の型'),
     h('div', { class: 'origin-types', role: 'radiogroup', 'aria-label': '転生の型' }, types),
     suggestion,
+    native ? h('p', { class: 'reinc-banner' }, '現地人はこの世界の生まれなので、前世や転生の場面の欄はありません。転生技能は取れず、代わりに特徴「土地の者」（この世界の地理・法と慣習・礼儀作法・情報収集+2、住人への反応+1）が自動で付きます。') : null,
     h('div', { class: 'origin-grid' },
-      group('前世', ['past.name', 'past.age', 'past.occupation', 'past.trigger']),
-      group('転生の場面', ['encounter.words'], [h('div', { class: 'field' }, h('label', { for: 'f-origin-who' }, '会った相手'), who)]),
+      native ? null : group('前世', ['past.world', 'past.name', 'past.age', 'past.occupation', 'past.trigger']),
+      native ? null : group('転生の場面', ['encounter.words'], [h('div', { class: 'field' }, h('label', { for: 'f-origin-who' }, '会った相手'), who)]),
       group('今の自分', ['present.appearance', 'present.age', 'present.standing']),
-      group('心残りと目的', ['regret', 'goal']),
+      group(native ? '心残りと目的（これまでの人生で）' : '心残りと目的', ['regret', 'goal']),
     ),
     h('div', { class: 'row-actions' }, aiBtn, aiStop),
     h('p', { class: `hint${ai.isError ? ' status error' : ''}` }, ai.message || (state.gm?.available
@@ -342,9 +375,9 @@ async function fillOrigin() {
   state.originAi = { busy: true, ctl, message: '', isError: false };
   renderPanel();
   try {
-    const prompt = buildOriginPrompt(state.data, { name: state.ch.name, concept: $('#f-concept').value.trim(), origin: state.ch.origin });
+    const prompt = buildOriginPrompt(state.data, state.world, { name: state.ch.name, concept: $('#f-concept').value.trim(), origin: state.ch.origin });
     const raw = await state.gm.json(prompt, { tier: 'default', fresh: true, signal: ctl.signal });
-    const filled = mergeOrigin(state.data, state.ch.origin, raw);
+    const filled = mergeOrigin(state.data, state.world, state.ch.origin, raw);
     state.originAi = { busy: false, ctl: null, isError: false,
       message: filled.length ? `埋めた欄：${filled.join('、')}。自由に書き換えてください。` : '埋める欄がありませんでした。' };
     commit();
@@ -394,7 +427,7 @@ function panelSkills() {
   const ch = state.ch;
   const d = derivedValues(state.rules, ch);
   const q = state.skillQuery.trim();
-  const all = [...ch.customSkills, ...state.data.skills.skills];
+  const all = [...ch.customSkills, ...state.rules.skills.values()];
   const shown = all.filter((s) => {
     if (state.skillTag !== 'all' && !(s.tags ?? []).includes(state.skillTag)) return false;
     if (state.ownedOnly && !(ch.skills[s.id] > 0)) return false;
@@ -530,7 +563,7 @@ function detailControl(def, entry) {
   if (def.id === 'weapon_talent') {
     const sel = h('select', { 'aria-label': '対象の武器技能' });
     sel.append(h('option', { value: '' }, '武器技能を選ぶ'));
-    for (const s of state.data.skills.skills.filter((x) => x.tags.includes('melee'))) {
+    for (const s of [...state.rules.skills.values()].filter((x) => (x.tags ?? []).includes('melee'))) {
       sel.append(h('option', { value: s.id, selected: entry.detail === s.id }, s.name));
     }
     sel.addEventListener('change', () => { entry.detail = sel.value; commit(); });
@@ -579,7 +612,7 @@ function removeTrait(def, listKey) {
     delete state.ch.skills[sid];
   }
   if (def.id === 'magery') {
-    for (const s of state.data.skills.skills) if (s.requires === 'magery') delete state.ch.skills[s.id];
+    for (const s of state.rules.skills.values()) if (s.requires === 'magery') delete state.ch.skills[s.id];
   }
 }
 
@@ -591,7 +624,7 @@ function panelTraits() {
   const listEl = h('div', { class: 'list' });
   const fill = () => {
     const q = state.traitQuery.trim();
-    const rows = state.data.traits.traits
+    const rows = [...state.rules.traits.values()].filter((t) => !t.grantedBy)
       .filter((t) => t.kind === state.traitKind)
       .filter((t) => !q || t.name.includes(q) || t.description.includes(q))
       .map((t) => traitRow(t, 'traits'));
@@ -612,12 +645,15 @@ function panelTraits() {
 function panelReinc() {
   const used = state.ch.reincarnation.reduce((s, e) => s + traitCost(state.rules.reincarnation.get(e.id), e), 0);
   const lim = state.data.core.creation.reincarnationLimit;
+  if (state.rules.origins.get(state.ch.origin?.type)?.reincarnated === false) {
+    return [h('div', { class: 'reinc-banner' }, h('b', {}, '現地人は転生技能を取れません。'), ' 転生の型を現地人以外にすると取れるようになります。')];
+  }
   return [
     h('div', { class: 'reinc-banner' },
       h('b', {}, '転生技能はキャラクター作成時にしか取得できません。'),
       ` 冒険の途中で新しく得ることはできず、レベルのあるものだけ後から強化できます。合計 ${lim}pt まで（現在 `,
       h('span', { class: 'num' }, used), 'pt）。'),
-    h('div', { class: 'list' }, state.data.reincarnation.reincarnation.map((t) => traitRow(t, 'reincarnation'))),
+    h('div', { class: 'list' }, [...state.rules.reincarnation.values()].map((t) => traitRow(t, 'reincarnation'))),
   ];
 }
 
@@ -626,7 +662,7 @@ function panelGear() {
   const budget = moneyBudget(ch);
   const spent = moneySpent(ch);
   const groups = {};
-  for (const e of state.data.equipment.equipment) {
+  for (const e of state.rules.equipment.values()) {
     if (e.id === 'unarmed') continue;
     (groups[e.kind] ??= []).push(e);
   }
@@ -674,7 +710,7 @@ async function suggest({ fresh = false, fixFrom = null } = {}) {
   const ctl = new AbortController();
   state.ai = { busy: true, ctl, result: null, error: null };
   renderProposal();
-  const prompt = buildSuggestPrompt(state.data, {
+  const prompt = buildSuggestPrompt(state.data, state.rules, state.world, {
     name: state.ch.name,
     concept,
     origin: state.ch.origin,
@@ -782,6 +818,8 @@ function renderLibrary() {
 
 function loadCharacter(ch, { sample = false } = {}) {
   state.ch = normalize(structuredClone(ch));
+  state.ch.worldId ??= DEFAULT_WORLD;
+  if (state.world?.id !== state.ch.worldId) applyWorld(state.ch.worldId); else renderWorldField();
   state.isSample = sample;
   $('#f-name').value = state.ch.name;
   $('#f-concept').value = state.ch.concept;
@@ -835,6 +873,10 @@ async function boot() {
     return;
   }
   $('#rules-version').textContent = state.data.core.rulesVersion;
+  state.worldList = await listWorlds().catch(() => []);
+  state.world = await getWorld(DEFAULT_WORLD);
+  state.rules = buildRules(state.data, worldExtension(state.world));
+  $('#f-world').addEventListener('change', (e) => applyWorld(e.target.value));
 
   const draft = readDraft();
   if (draft?.ch) {

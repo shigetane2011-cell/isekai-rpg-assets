@@ -8,6 +8,8 @@
 //   characters.watch(onChange, onState) → unsubscribe   onState({ loading, stale, error })
 //   characters.save(character)     → Promise<Character>  id がなければ採番する
 //   characters.remove(id)          → Promise<void>
+//   characters.get(id)             → Promise<Character|null>
+//   worlds / scenarios             自作のワールド・シナリオ。characters と同じ操作（id はワールド・シナリオ自身のid）
 //
 //   sessions.list()                → Promise<SessionSummary[]>   { id, scenarioTitle, pcName, status, updatedAt }
 //   sessions.create(state)         → Promise<id>
@@ -46,43 +48,51 @@ export function deviceIdentity() {
   return { id, source: 'device' };
 }
 
-/** この端末のブラウザにだけ保存する Store。db が使えないときの代替。 */
-export function createDeviceStore() {
+/** 端末内の保管庫（キャラクター・自作ワールド・自作シナリオ）。 */
+function deviceLibrary(key, prefix) {
   const listeners = new Set();
   const read = () => {
-    try { return JSON.parse(safeGet(DEVICE_LIBRARY_KEY) ?? '{}'); } catch { return {}; }
+    try { return JSON.parse(safeGet(key) ?? '{}'); } catch { return {}; }
   };
+  const sorted = (lib) => Object.values(lib).sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
   const write = (lib) => {
-    if (!safeSet(DEVICE_LIBRARY_KEY, JSON.stringify(lib))) {
-      throw { code: 'storage_unavailable', message: 'この端末では保存できません（ブラウザの保存領域が使えません）' };
+    if (!safeSet(key, JSON.stringify(lib))) {
+      throw { code: 'storage_unavailable', message: 'この端末では保存できません（ブラウザの保存領域が足りないか、使えません）' };
     }
-    const list = Object.values(lib).sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
-    for (const fn of listeners) fn(list);
+    for (const fn of listeners) fn(sorted(lib));
   };
-  const list = async () => Object.values(read()).sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+  const list = async () => sorted(read());
+  return {
+    list,
+    async get(id) { return read()[id] ?? null; },
+    watch(onChange, onState) {
+      listeners.add(onChange);
+      list().then((l) => { onChange(l); onState?.({ loading: false, stale: false, error: null }); });
+      return () => listeners.delete(onChange);
+    },
+    async save(item) {
+      const lib = read();
+      const saved = { ...item, id: item.id || newId(prefix), updatedAt: new Date().toISOString() };
+      lib[saved.id] = saved;
+      write(lib);
+      return saved;
+    },
+    async remove(id) {
+      const lib = read();
+      delete lib[id];
+      write(lib);
+    },
+  };
+}
+
+/** この端末のブラウザにだけ保存する Store。db が使えないときの代替。 */
+export function createDeviceStore() {
   return {
     kind: 'device',
     identity: deviceIdentity(),
-    characters: {
-      list,
-      watch(onChange, onState) {
-        listeners.add(onChange);
-        list().then((l) => { onChange(l); onState?.({ loading: false, stale: false, error: null }); });
-        return () => listeners.delete(onChange);
-      },
-      async save(ch) {
-        const lib = read();
-        const saved = { ...ch, id: ch.id || newId('char'), updatedAt: new Date().toISOString() };
-        lib[saved.id] = saved;
-        write(lib);
-        return saved;
-      },
-      async remove(id) {
-        const lib = read();
-        delete lib[id];
-        write(lib);
-      },
-    },
+    characters: deviceLibrary(DEVICE_LIBRARY_KEY, 'char'),
+    worlds: deviceLibrary('isekai-trpg.worlds', 'world'),
+    scenarios: deviceLibrary('isekai-trpg.scenarios', 'scn'),
     sessions: createDeviceSessions(),
   };
 }
@@ -147,41 +157,51 @@ export async function createArtifactStore() {
   const id = await user.id();
   if (!id) return null;
 
-  const col = db.doc(`data/users/${id}/library`).collection('characters');
-  const toChar = (snap) => ({ ...snap.data(), id: snap.id });
+  const lib = db.doc(`data/users/${id}/library`);
   return {
     kind: 'account',
     identity: { id, source: 'account' },
-    characters: {
-      async list() {
-        const snap = await col.orderBy('updatedAt', 'desc').get();
-        return snap.docs.map(toChar);
-      },
-      watch(onChange, onState) {
-        onState?.({ loading: true, stale: false, error: null });
-        const timer = setTimeout(() => onState?.({ loading: false, stale: true, error: null }), 10000);
-        const unsub = col.orderBy('updatedAt', 'desc').onSnapshot(
-          (snap) => {
-            if (!snap.metadata.fromCache) clearTimeout(timer);
-            onChange(snap.docs.map(toChar));
-            onState?.({ loading: false, stale: snap.metadata.fromCache, error: null });
-          },
-          (e) => { clearTimeout(timer); onState?.({ loading: false, stale: false, error: e }); },
-        );
-        return () => { clearTimeout(timer); unsub(); };
-      },
-      async save(ch) {
-        const ref = ch.id ? col.doc(ch.id) : col.doc();
-        const { id: _drop, ...body } = ch;
-        const saved = { ...body, updatedAt: new Date().toISOString() };
-        await ref.set(JSON.parse(JSON.stringify(saved)));
-        return { ...saved, id: ref.id };
-      },
-      async remove(cid) {
-        await col.doc(cid).delete();
-      },
-    },
+    characters: artifactLibrary(lib.collection('characters')),
+    worlds: artifactLibrary(lib.collection('worlds')),
+    scenarios: artifactLibrary(lib.collection('scenarios')),
     sessions: createArtifactSessions(db, id),
+  };
+}
+
+/** Artifact の db の保管庫。文書のidは item.id（なければ採番）。ワールドとシナリオは自分のidをそのまま文書のidにする。 */
+function artifactLibrary(col) {
+  const toItem = (snap) => ({ ...snap.data(), id: snap.id });
+  return {
+    async list() {
+      const snap = await col.orderBy('updatedAt', 'desc').get();
+      return snap.docs.map(toItem);
+    },
+    async get(id) {
+      const snap = await col.doc(id).get();
+      return snap.exists ? toItem(snap) : null;
+    },
+    watch(onChange, onState) {
+      onState?.({ loading: true, stale: false, error: null });
+      const timer = setTimeout(() => onState?.({ loading: false, stale: true, error: null }), 10000);
+      const unsub = col.orderBy('updatedAt', 'desc').onSnapshot(
+        (snap) => {
+          if (!snap.metadata.fromCache) clearTimeout(timer);
+          onChange(snap.docs.map(toItem));
+          onState?.({ loading: false, stale: snap.metadata.fromCache, error: null });
+        },
+        (e) => { clearTimeout(timer); onState?.({ loading: false, stale: false, error: e }); },
+      );
+      return () => { clearTimeout(timer); unsub(); };
+    },
+    async save(item) {
+      const ref = item.id ? col.doc(item.id) : col.doc();
+      const saved = { ...item, id: ref.id, updatedAt: new Date().toISOString() };
+      await ref.set(JSON.parse(JSON.stringify(saved)));
+      return saved;
+    },
+    async remove(id) {
+      await col.doc(id).delete();
+    },
   };
 }
 

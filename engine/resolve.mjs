@@ -2,6 +2,7 @@
 // AIは数値を決めない。ここで決まった結果だけが状態を変える。ブラウザ・Node 両対応の純粋なES module。
 import { check, rollDice, defaultRng } from './dice.mjs';
 import { buildRules, derivedValues, skillValue, skillDef } from './points.mjs';
+import { worldExtension } from './validate.mjs';
 
 export const ATTR_IDS = ['st', 'dx', 'iq', 'ht', 'will', 'per'];
 const ATTR_NAME = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
@@ -10,13 +11,13 @@ const KINDS = ['no_roll', 'check', 'contest', 'attack', 'spell', 'move', 'rest',
 
 // ---------- 準備 ----------
 
-/** シナリオの拡張ルールを含めたルール索引。 */
-export function rulesFor(data, scenario) {
-  return buildRules(data, scenario.ruleExtensions ?? {});
+/** 本体 → ワールド → シナリオの順に拡張を重ねたルール索引。 */
+export function rulesFor(data, world, scenario) {
+  return buildRules(data, worldExtension(world), scenario?.ruleExtensions ?? null);
 }
 
-/** 新しい1人用セッションの状態を作る。scenario は丸ごと写して版を固定する。 */
-export function initSession(rules, scenario, character) {
+/** 新しい1人用セッションの状態を作る。world と scenario は丸ごと写して版を固定する。 */
+export function initSession(rules, world, scenario, character) {
   const pc = structuredClone(character);
   const d = derivedValues(rules, pc);
   pc.state = { hp: d.hp, mp: d.mp, conditions: [] };
@@ -31,6 +32,9 @@ export function initSession(rules, scenario, character) {
   return {
     kind: 'solo',
     status: 'active',
+    world: structuredClone(world),
+    worldId: world.id,
+    worldVersion: world.version,
     scenario: structuredClone(scenario),
     scenarioId: scenario.id,
     scenarioVersion: scenario.version,

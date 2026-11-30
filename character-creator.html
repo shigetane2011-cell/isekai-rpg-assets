@@ -155,7 +155,38 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .view-link { text-decoration: none; color: var(--muted); font-weight: 700; font-size: 14px; padding: 4px 12px; border-radius: 999px; border: 1px solid transparent; }
 .view-link:hover { color: var(--accent); }
 .view-link[aria-current="page"] { color: var(--ink); border-color: var(--ink); }
-body[data-view="play"] .create-only { display: none !important; }
+body:not([data-view="create"]) .create-only { display: none !important; }
+body:not([data-view="create"]) #view-create { display: none; }
+.views { flex-wrap: wrap; }
+
+/* 工房 */
+.workshop { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 900px) { .workshop { grid-template-columns: minmax(0, 1fr); } }
+.ws-list .lib-rows { display: grid; gap: 4px; }
+.lib-row { text-align: left; border: 1px solid var(--line); background: var(--sheet); border-radius: var(--r); padding: 8px 10px; cursor: pointer; display: grid; gap: 2px; }
+.lib-row:hover { border-color: var(--accent); }
+.lib-row.selected { border-color: var(--accent); background: var(--accent-soft); }
+.lib-row .pill { justify-self: start; }
+.ws-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; }
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.ws-editor select, .ws-list select { border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); padding: 6px 8px; width: 100%; }
+.list-edit { display: grid; gap: 6px; }
+.row-edit { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) auto; gap: 6px; align-items: start; }
+.row-edit:has(> :nth-child(4)) { grid-template-columns: minmax(110px, 1fr) minmax(0, 2fr) minmax(110px, 1fr) auto; }
+@media (max-width: 640px) { .row-edit, .row-edit:has(> :nth-child(4)) { grid-template-columns: minmax(0, 1fr); } }
+.row-edit input, .row-edit textarea, .ai-box textarea, textarea.json-edit { width: 100%; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); padding: 6px 8px; }
+textarea.json-edit { font-family: var(--font-num); font-size: 12px; }
+.ai-box { display: grid; gap: 8px; border: 1px solid var(--accent); background: var(--accent-soft); border-radius: var(--r); padding: 12px 14px; }
+.gm-only { background: var(--gold-soft); }
+.gm-note { font-size: 13px; color: var(--warn); }
+.issues-box { display: grid; gap: 6px; }
+.issues-box h3 { margin: 0; }
+.sc-preview { display: grid; gap: 8px; }
+.sc-preview h3 { margin: 8px 0 0; }
+.sc-preview p { margin: 0; }
+.pv-card { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; display: grid; gap: 4px; }
+.pv-card.ending { border-color: var(--gold); }
+.spoiler { margin: 0 0 16px; }
 
 /* 冒険：一覧 */
 .lobby { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; align-items: start; }
@@ -286,7 +317,9 @@ details.json textarea { width: 100%; min-height: 140px; font-family: var(--font-
       <span class="form-no">FORM R-120 ／ ルール v<span id="rules-version">0.1.0</span></span>
       <h1>転生者の卓</h1>
       <nav class="views" aria-label="画面">
+        <a class="view-link" id="nav-world" href="#world">ワールド工房</a>
         <a class="view-link" id="nav-create" href="#create">転生者登録票</a>
+        <a class="view-link" id="nav-scenario" href="#scenario">シナリオ工房</a>
         <a class="view-link" id="nav-play" href="#play">冒険</a>
       </nav>
     </div>
@@ -298,7 +331,7 @@ details.json textarea { width: 100%; min-height: 140px; font-family: var(--font-
     </div>
   </header>
 
-  <div id="view-create" class="create-only">
+  <div id="view-create">
   <section class="sheet" id="library-sec" hidden>
     <div class="sec">
       <h2>保存済みのキャラクター</h2>
@@ -314,6 +347,11 @@ details.json textarea { width: 100%; min-height: 140px; font-family: var(--font-
         <div class="notice" id="sample-notice" hidden>
           <span>見本のキャラクター「ユウト」を表示しています。書き換えて使うか、「新規作成」で白紙から始められます。</span>
           <button class="btn small" id="btn-dismiss-sample">見本のまま続ける</button>
+        </div>
+        <div class="field">
+          <label for="f-world">世界</label>
+          <select id="f-world"></select>
+          <p class="hint" id="world-hint"></p>
         </div>
         <div class="field">
           <label for="f-name">名前</label>
@@ -359,6 +397,8 @@ details.json textarea { width: 100%; min-height: 140px; font-family: var(--font-
     <aside class="sheet summary" id="summary" aria-label="集計"></aside>
   </div>
   </div>
+  <div id="view-world" hidden></div>
+  <div id="view-scenario" hidden></div>
   <div id="view-play" hidden></div>
 </div>
 

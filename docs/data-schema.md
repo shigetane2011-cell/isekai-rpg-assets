@@ -1,12 +1,13 @@
 # データ形式（v0.1.0）
 
-データは4つの層に分かれる。上の層ほど変更が少なく、下の層は上の層を参照するだけで、上の層を書き換えない。
+データは5つの層に分かれる。上の層ほど変更が少なく、下の層は上の層を参照するだけで、上の層を書き換えない。
 
 | 層 | 置き場所 | 変更の頻度 |
 |---|---|---|
 | エンジン | `engine/*.mjs` | まれ |
 | ルールデータ | `data/rules/*.json` | ときどき（技能の追加、コストの調整） |
-| シナリオ | `scenarios/<id>/scenario.json` | シナリオを足すたび |
+| ワールド | `worlds/<id>/world.json`（組み込み）、保存先の保管庫（自作） | 世界を足すたび |
+| シナリオ | `scenarios/<id>/scenario.json`（組み込み）、保存先の保管庫（自作） | シナリオを足すたび |
 | セッション | Artifactの共有データベース | プレイ中ずっと |
 
 すべてのデータは `node tools/validate.mjs` で点検できる。点検に通らないものは公開しない。
@@ -114,13 +115,34 @@
 }
 ```
 
-`type` は `data/rules/origins.json` の転生の型（生まれ直し `reborn`、転移 `transferred`、召喚 `summoned`、憑依 `possessed`、その他 `other`）、`encounter.who` は同じファイルの `encounters` のid。型ごとに「よくある特徴」（`suggestedTraits`）と、GMが物語に使う観点（`gmHooks`）が定義されている。`concept` は人物像（性格や振る舞い）を書く欄で、前世や転生の事情は `origin` に書く。
+`worldId` はキャラクターの世界で、技能・特徴・装備はその世界のルール（ワールドの追加・制限を反映したもの）で計算する。`type` は `data/rules/origins.json` の転生の型（現地人 `native`、生まれ直し `reborn`、転移 `transferred`、召喚 `summoned`、憑依 `possessed`、その他 `other`）で、世界の `allowedOrigins` にあるものだけ選べる。`past.world` は前世の世界で、転生の向きは問わない。現地人は前世の欄を持たず、転生技能を取れず、特徴「土地の者」（`grantedBy: native`）が自動で付く、`encounter.who` は同じファイルの `encounters` のid。型ごとに「よくある特徴」（`suggestedTraits`）と、GMが物語に使う観点（`gmHooks`）が定義されている。`concept` は人物像（性格や振る舞い）を書く欄で、前世や転生の事情は `origin` に書く。
 
 `skills` には技能値ではなく**使ったポイント**を書く。技能値は毎回コードが計算する（`engine/points.mjs` の `skillValue`）。こうしておけば、ルールデータのコストを調整したときにキャラクターを書き直さずに済む。`state` のHP・MPが `null` なら最大値として扱う。
 
 成長でキャラクターを更新するときは、更新前のキャラクターを `previous` として `validateCharacter` に渡す。転生技能が新しく増えていたらエラーになる。
 
-## 3. シナリオ
+## 3. ワールド
+
+ワールドは、シナリオより上の層にある「世界の設定」である。同じワールドの上に何本でもシナリオを作れ、キャラクターはどのワールドの住人（またはどのワールドへの転生者）かを持つ。ジャンルは自由で、剣と魔法の世界でも、異世界から転生してくる現代日本でもよい。組み込みのワールドは `worlds/index.json` に並べ、自作のワールドはワールド工房で作って保存先の保管庫に置く。見本は `worlds/astra/world.json`（剣と魔法）と `worlds/reiwa_tokyo/world.json`（異世界から現代への転生）。
+
+| 項目 | 必須 | 内容 |
+|---|---|---|
+| `formatVersion` / `id` / `version` / `title` | ○ | `id` は英小文字・数字・_ |
+| `summary` / `genre` | ○ | 紹介とジャンル（プレイヤーに見せる） |
+| `tone` / `technology` / `magic` | | 雰囲気、技術の水準、魔法や超常の扱い |
+| `reincarnation` | ○ | `{ arrivals, allowedOrigins, fromWorlds, commonKnowledge }`。別の世界から人が来るか、選べる転生の型、どこから来るか、どう見られているか。`arrivals: false` なら選べる型は `native` だけ |
+| `currency` | | 通貨（ルール上の銀貨との換算を書く） |
+| `regions` / `factions` / `peoples` | | `{ id, name, description }` の配列。勢力には `stance`（転生者への態度） |
+| `religion` / `history` / `glossary` | | 信仰、歴史、用語集 `{ term, meaning }` |
+| `gmGuide` / `secrets` | | GMだけが知ること（プレイヤーには見せない） |
+| `backgrounds` | | この世界で使う背景画像のid |
+| `startingPoints` | | キャラクターの初期ポイント（省略時120） |
+| `ruleExtensions` | | この世界だけの技能・特徴・転生技能・装備（idは `x_` で始める） |
+| `ruleRestrictions` | | この世界で使えなくする技能・特徴・装備のid（例：現代の東京では大剣や板金鎧を使えない） |
+
+ルールは「本体 → ワールド → シナリオ」の順に重ねる（`engine/points.mjs` の `buildRules(data, ワールドの拡張, シナリオの拡張)`）。ワールドが使えなくしたものは、シナリオでも使えない。ワールドとシナリオの拡張のidは衝突してはならない。
+
+## 4. シナリオ
 
 見本は `docs/examples/scenario-minimal.json`（形式確認用で、遊ぶためのものではない）。シナリオは「台本」ではなく、**事実と状況の集まり**として書く。プレイヤーは必ず想定外の行動をとるので、分岐を書き込むのではなく、場所・人物・手がかり・条件を用意し、その範囲でAIに即興させる。
 
@@ -131,6 +153,7 @@
 | `formatVersion` | ○ | この形式の版（現在は1） |
 | `id` / `version` / `title` | ○ | `id` は英小文字。`version` は修正のたびに上げる |
 | `summary` / `authors` | | 紹介文、作者 |
+| `worldId` | ○ | 舞台のワールドのid |
 | `rulesVersion` | ○ | 前提とするルールの版 |
 | `players` | ○ | `{ min, max }` |
 | `startingPoints` | | 初期ポイント（省略時は120） |
@@ -203,7 +226,7 @@
 
 `{ id, title, condition, text, rewards }`。`rewards` には所持金と成長ポイントの目安を書ける。PVPのあるシナリオでは、結末を一人勝ち・共闘・全滅のように複数用意しておく。
 
-## 4. セッション
+## 5. セッション
 
 ### 1人用（実装済み）
 
@@ -214,7 +237,7 @@
 | `data/users/{uid}/sessions/items/{sid}` | セッションの状態（下記） |
 | `data/users/{uid}/sessions/items/{sid}/log/{0000〜}` | ログを20件ずつまとめた文書 `{ entries: [...] }` |
 
-セッションの状態は `engine/resolve.mjs` の `initSession` が作る。主な項目は、写したシナリオ（`scenario`）とその版、写したキャラクター（`pc`、現在のHP・MP・持ち物を含む）、現在地、フラグ、NPCの状態（HP・態度・場所・倒れたか）、発見した手がかり、発火した出来事、判定済みの危険、行動回数、あらすじ、次の描写に回す出来事、結末である。
+セッションの状態は `engine/resolve.mjs` の `initSession` が作る。主な項目は、写したワールド（`world`）とシナリオ（`scenario`）とその版、写したキャラクター（`pc`、現在のHP・MP・持ち物を含む）、現在地、フラグ、NPCの状態（HP・態度・場所・倒れたか）、発見した手がかり、発火した出来事、判定済みの危険、行動回数、あらすじ、次の描写に回す出来事、結末である。
 
 ログの1件は、種類（`intro` / `action` / `ooc` / `refuse` / `system` / `ending`）、行動文、裁定、出目、結果の要約、描写、採用した効果と採用しなかった効果（理由つき）を持つ。
 

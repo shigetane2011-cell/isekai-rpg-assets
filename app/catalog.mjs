@@ -1,0 +1,79 @@
+// ワールドとシナリオの目録。組み込み（ページと一緒に配信したファイル）と自作（保存先の保管庫）をまとめて扱う。
+import { createStore } from './adapters/store.mjs';
+
+const WORLD_INDEX = new URL('../worlds/index.json', import.meta.url);
+const SCENARIO_INDEX = new URL('../scenarios/index.json', import.meta.url);
+const BACKGROUNDS = new URL('../data/backgrounds.json', import.meta.url);
+
+let builtinPromise = null;
+function builtin() {
+  builtinPromise ??= Promise.all([
+    fetch(WORLD_INDEX).then((r) => r.json()),
+    fetch(SCENARIO_INDEX).then((r) => r.json()),
+    fetch(BACKGROUNDS).then((r) => r.json()),
+  ]).then(([w, s, b]) => ({ worlds: w.worlds, scenarios: s.scenarios, backgrounds: b }));
+  return builtinPromise;
+}
+
+const fileCache = new Map();
+function fetchFile(path) {
+  if (!fileCache.has(path)) fileCache.set(path, fetch(new URL(`../${path}`, import.meta.url)).then((r) => r.json()));
+  return fileCache.get(path).then((x) => structuredClone(x));
+}
+
+export async function backgrounds() {
+  return (await builtin()).backgrounds;
+}
+
+/** ワールドの一覧。各要素は { id, title, genre, summary, source: 'builtin' | 'mine' }。 */
+export async function listWorlds() {
+  const [b, store] = await Promise.all([builtin(), createStore()]);
+  const mine = await store.worlds.list().catch(() => []);
+  return [
+    ...b.worlds.map((w) => ({ ...w, source: 'builtin' })),
+    ...mine.map((w) => ({ id: w.id, version: w.version, title: w.title, genre: w.genre, summary: w.summary, source: 'mine', updatedAt: w.updatedAt })),
+  ];
+}
+
+export async function getWorld(id) {
+  const b = await builtin();
+  const row = b.worlds.find((w) => w.id === id);
+  if (row) return { ...(await fetchFile(row.file)), source: 'builtin' };
+  const store = await createStore();
+  const w = await store.worlds.get(id).catch(() => null);
+  return w ? { ...w, source: 'mine' } : null;
+}
+
+/** シナリオの一覧。worldId を渡すとそのワールドのものだけ。 */
+export async function listScenarios(worldId = null) {
+  const [b, store] = await Promise.all([builtin(), createStore()]);
+  const mine = await store.scenarios.list().catch(() => []);
+  const all = [
+    ...b.scenarios.map((s) => ({ ...s, source: 'builtin' })),
+    ...mine.map((s) => ({ id: s.id, version: s.version, title: s.title, worldId: s.worldId, summary: s.summary, players: s.players, pvp: s.pvp?.mode, source: 'mine', updatedAt: s.updatedAt })),
+  ];
+  return worldId ? all.filter((s) => s.worldId === worldId) : all;
+}
+
+export async function getScenario(id) {
+  const b = await builtin();
+  const row = b.scenarios.find((s) => s.id === id);
+  if (row) return { ...(await fetchFile(row.file)), source: 'builtin' };
+  const store = await createStore();
+  const s = await store.scenarios.get(id).catch(() => null);
+  return s ? { ...s, source: 'mine' } : null;
+}
+
+/** 組み込みと重ならない新しいidを作る（自作の保存用）。 */
+export async function freeId(kind, wanted) {
+  const base = String(wanted || kind).toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || kind;
+  const taken = new Set((kind === 'world' ? await listWorlds() : await listScenarios()).map((x) => x.id));
+  if (!taken.has(base)) return base;
+  for (let i = 2; ; i++) if (!taken.has(`${base}_${i}`)) return `${base}_${i}`;
+}
+
+/** 保存用に、目録が付けた印（source など）を外す。 */
+export function stripMeta(obj) {
+  const { source: _s, updatedAt: _u, ...rest } = obj;
+  return rest;
+}

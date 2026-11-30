@@ -1,0 +1,100 @@
+// ワールド工房・シナリオ工房で共通の部品。
+import { h } from '../dom.mjs';
+
+/** 1行の記入欄。obj[key] を直接書き換え、変更のたびに onChange を呼ぶ。 */
+export function textField(obj, key, label, { readonly = false, placeholder = '', max = 200, onChange, hint } = {}) {
+  const id = `wf-${key}-${Math.random().toString(36).slice(2, 7)}`;
+  const input = h('input', { id, value: obj[key] ?? '', placeholder, maxlength: max, disabled: readonly, autocomplete: 'off' });
+  input.addEventListener('input', () => { obj[key] = input.value; onChange?.(); });
+  return h('div', { class: 'field' }, h('label', { for: id }, label), input, hint ? h('p', { class: 'hint' }, hint) : null);
+}
+
+/** 複数行の記入欄。 */
+export function textArea(obj, key, label, { readonly = false, placeholder = '', max = 2000, rows = 3, onChange, hint } = {}) {
+  const id = `wa-${key}-${Math.random().toString(36).slice(2, 7)}`;
+  const ta = h('textarea', { id, placeholder, maxlength: max, disabled: readonly, rows });
+  ta.value = obj[key] ?? '';
+  ta.addEventListener('input', () => { obj[key] = ta.value; onChange?.(); });
+  return h('div', { class: 'field' }, h('label', { for: id }, label), ta, hint ? h('p', { class: 'hint' }, hint) : null);
+}
+
+/**
+ * 行を足し引きできる一覧。fields は [{ key, label, wide? }]。行の追加・削除の後は onStructure（描き直し）を呼ぶ。
+ */
+export function listEditor(arr, fields, { readonly = false, addLabel = '行を足す', onChange, onStructure, makeRow = () => ({}) } = {}) {
+  const rows = arr.map((row, i) => h('div', { class: 'row-edit' },
+    ...fields.map((f) => {
+      const input = h(f.wide ? 'textarea' : 'input', { 'aria-label': f.label, placeholder: f.label, disabled: readonly, rows: f.wide ? 2 : undefined, class: f.wide ? 'wide' : '' });
+      input.value = row[f.key] ?? '';
+      input.addEventListener('input', () => { row[f.key] = input.value; onChange?.(); });
+      return input;
+    }),
+    readonly ? null : h('button', { type: 'button', class: 'btn small', 'aria-label': 'この行を消す', onclick: () => { arr.splice(i, 1); onStructure?.(); } }, '消す')));
+  return h('div', { class: 'list-edit' },
+    rows.length ? rows : h('p', { class: 'hint' }, 'まだありません。'),
+    readonly ? null : h('button', { type: 'button', class: 'btn small', onclick: () => { arr.push(makeRow()); onStructure?.(); } }, addLabel));
+}
+
+/** 点検結果の表示。 */
+export function issuesBox(result) {
+  if (!result) return null;
+  const items = result.errors.length
+    ? result.errors.map((e) => h('li', { class: 'error' }, e))
+    : [h('li', { class: 'ok' }, '形式上の問題はありません')];
+  return h('div', { class: 'issues-box' },
+    h('h3', {}, `点検（${result.errors.length ? `問題 ${result.errors.length}件` : '問題なし'}）`),
+    ...(result.notes ?? []).map((n) => h('p', { class: 'hint' }, n)),
+    h('ul', { class: 'issues' }, items));
+}
+
+/**
+ * 「AIに頼む」欄。mode は 'draft'（構想から下書き）か 'revise'（指示で手直し）。
+ * run(text, signal) は Promise を返す。結果の反映は呼び出し側が行う。
+ */
+export function aiBox(state, { title, placeholder, buttonLabel, available, run, extra = null, hint }) {
+  const id = `ai-${Math.random().toString(36).slice(2, 7)}`;
+  const ta = h('textarea', { id, rows: 3, maxlength: 1500, placeholder, disabled: state.busy });
+  ta.value = state.text ?? '';
+  ta.addEventListener('input', () => { state.text = ta.value; });
+  const go = async () => {
+    if (!ta.value.trim() || state.busy) return;
+    const ctl = new AbortController();
+    Object.assign(state, { busy: true, ctl, message: '', isError: false });
+    state.rerender?.();
+    try {
+      const msg = await run(ta.value.trim(), ctl.signal);
+      Object.assign(state, { busy: false, ctl: null, message: msg ?? '', isError: false });
+    } catch (e) {
+      Object.assign(state, { busy: false, ctl: null, message: e.code === 'cancelled' ? '中止しました。' : (e.message ?? String(e)), isError: e.code !== 'cancelled' });
+    }
+    state.rerender?.();
+  };
+  return h('div', { class: 'ai-box' },
+    h('label', { for: id, class: 'act-label' }, title),
+    ta,
+    extra,
+    h('div', { class: 'row-actions' },
+      h('button', { type: 'button', class: 'btn primary', disabled: state.busy || !available, onclick: go }, state.busy ? '考えています…（1〜3分かかることがあります）' : buttonLabel),
+      state.busy ? h('button', { type: 'button', class: 'btn', onclick: () => state.ctl?.abort() }, '中止') : null),
+    state.message ? h('p', { class: `hint${state.isError ? ' status error' : ''}` }, state.message)
+      : h('p', { class: 'hint' }, available ? hint : 'AIは claude.ai 上でこのページを開いたときに使えます。'));
+}
+
+/** JSONを直接編集する欄（上級者向け）。適用で onApply(obj) を呼ぶ。 */
+export function jsonEditor(value, { label, readonly = false, onApply }) {
+  const id = `js-${Math.random().toString(36).slice(2, 7)}`;
+  const ta = h('textarea', { id, rows: 14, spellcheck: false, class: 'json-edit', disabled: readonly });
+  ta.value = JSON.stringify(value, null, 2);
+  const msg = h('p', { class: 'hint' });
+  return h('details', { class: 'json' },
+    h('summary', {}, label),
+    h('div', { class: 'field', style: 'margin-top:8px' }, h('label', { for: id }, 'JSON'), ta),
+    readonly ? null : h('div', { class: 'row-actions' },
+      h('button', { type: 'button', class: 'btn small', onclick: () => {
+        try { onApply(JSON.parse(ta.value)); } catch (e) { msg.textContent = `JSONとして読めません：${e.message}`; msg.className = 'hint status error'; }
+      } }, 'この内容を反映する')),
+    msg);
+}
+
+/** 自作か組み込みかの印。 */
+export const sourceTag = (src) => h('span', { class: `pill ${src === 'mine' ? 'good' : ''}` }, src === 'mine' ? '自作' : '組み込み');

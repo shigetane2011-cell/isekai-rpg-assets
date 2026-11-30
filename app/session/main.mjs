@@ -5,6 +5,7 @@ import { h, $, twoStepButton } from '../dom.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
+import { listScenarios, getScenario, getWorld, backgrounds as loadBackgrounds } from '../catalog.mjs';
 import { validateCharacter, derivedValues } from '../../engine/points.mjs';
 import {
   rulesFor, initSession, sanitizeAdjudication, resolveAction, runEvents, applyNarrationEffects,
@@ -15,8 +16,7 @@ import {
   buildSummaryPrompt, buildGrowthPrompt,
 } from './prompts.mjs';
 
-const SCENARIO_INDEX = new URL('../../scenarios/index.json', import.meta.url);
-const BACKGROUNDS = new URL('../../data/backgrounds.json', import.meta.url);
+const DEFAULT_WORLD = 'astra';
 const SAMPLE_CHAR = new URL('../../docs/examples/character-sample.json', import.meta.url);
 const SUMMARY_EVERY = 12;
 const ATTITUDE = { hostile: ['敵対', 'bad'], unfriendly: ['威嚇', 'warn'], neutral: ['中立', ''], favorable: ['好意的', 'good'], friendly: ['友好的', 'good'] };
@@ -28,6 +28,8 @@ const st = {
   gm: null,
   backgrounds: new Map(),
   scenarios: [],
+  worlds: new Map(),   // id → ワールド（一覧の検証用）
+  issues: new Map(),   // キャラクターの添字 → 作成ルール上の問題
   // 一覧
   sessions: [],
   characters: [],
@@ -54,12 +56,8 @@ export async function showPlay() {
   if (!st.ready) {
     root().replaceChildren(h('p', { class: 'hint' }, '読み込み中…'));
     try {
-      const [{ data }, store, gm, idx, bgs] = await Promise.all([
-        loadRules(), createStore(), createGm(),
-        fetch(SCENARIO_INDEX).then((r) => r.json()),
-        fetch(BACKGROUNDS).then((r) => r.json()),
-      ]);
-      Object.assign(st, { data, store, gm, scenarios: idx.scenarios, ready: true });
+      const [{ data }, store, gm, bgs] = await Promise.all([loadRules(), createStore(), createGm(), loadBackgrounds()]);
+      Object.assign(st, { data, store, gm, ready: true });
       for (const b of bgs.backgrounds) st.backgrounds.set(b.id, b.file);
     } catch (e) {
       root().replaceChildren(h('p', { class: 'status error' }, `読み込めませんでした：${e.message ?? e}`));
@@ -79,16 +77,29 @@ async function openLobby(msg = '') {
   ]);
   st.sessions = sessions;
   st.characters = [...chars, ...(sample ? [{ ...sample, id: null, _sample: true }] : [])];
-  st.pickChar ??= 0;
-  st.pickScenario ??= st.scenarios[0]?.id ?? null;
+  st.pickChar = Math.min(st.pickChar ?? 0, st.characters.length - 1);
+  // キャラクターごとの世界を読み、その世界のルールで作成ルール上の問題を数える
+  st.issues = new Map();
+  for (const [i, ch] of st.characters.entries()) {
+    const wid = ch.worldId ?? DEFAULT_WORLD;
+    if (!st.worlds.has(wid)) st.worlds.set(wid, await getWorld(wid));
+    const world = st.worlds.get(wid);
+    if (!world) { st.issues.set(i, [`世界「${wid}」が見つかりません`]); continue; }
+    const phase = ch.history?.length ? 'play' : 'creation';
+    st.issues.set(i, validateCharacter(rulesFor(st.data, world, null), ch, { phase }).errors);
+  }
+  await pickCharacter(st.pickChar);
+}
+
+async function pickCharacter(i) {
+  st.pickChar = i;
+  const ch = st.characters[i];
+  st.scenarios = ch ? await listScenarios(ch.worldId ?? DEFAULT_WORLD) : [];
+  if (!st.scenarios.some((x) => x.id === st.pickScenario)) st.pickScenario = st.scenarios[0]?.id ?? null;
   render();
 }
 
-/** 冒険に出られるか。成長済み（history あり）なら作成時の上限は問わない。 */
-function charIssues(ch) {
-  const phase = ch.history?.length ? 'play' : 'creation';
-  return validateCharacter(rulesFor(st.data, { ruleExtensions: {} }), ch, { phase }).errors;
-}
+const charIssues = (i) => st.issues.get(i) ?? [];
 
 function renderLobby() {
   const resume = st.sessions.length
@@ -101,11 +112,13 @@ function renderLobby() {
     : [h('p', { class: 'empty' }, 'まだ冒険の記録はありません。')];
 
   const chars = st.characters.map((ch, i) => {
-    const issues = charIssues(ch);
+    const issues = charIssues(i);
     const radio = h('input', { type: 'radio', name: 'pick-char', id: `pc-${i}`, checked: st.pickChar === i });
-    radio.addEventListener('change', () => { st.pickChar = i; render(); });
+    radio.addEventListener('change', () => pickCharacter(i));
+    const world = st.worlds.get(ch.worldId ?? DEFAULT_WORLD);
     return h('label', { class: `pick${st.pickChar === i ? ' selected' : ''}`, for: `pc-${i}` },
       h('span', { class: 'pick-title' }, radio, ch.name || '名前なし', ch._sample ? h('span', { class: 'meta' }, '見本') : null),
+      h('span', { class: 'meta' }, `世界：${world?.title ?? ch.worldId ?? '不明'}${ch.worldId ? '' : '（未設定のためアストラとして扱う）'}`),
       h('span', { class: 'pick-desc' }, (ch.concept || '').slice(0, 60)),
       issues.length ? h('span', { class: 'pick-warn' }, `作成ルール上の問題 ${issues.length}件（登録票で直してください）`) : null);
   });
@@ -119,7 +132,8 @@ function renderLobby() {
   });
 
   const chosen = st.characters[st.pickChar];
-  const blocked = !chosen || charIssues(chosen).length > 0 || !st.pickScenario;
+  const blocked = !chosen || charIssues(st.pickChar).length > 0 || !st.pickScenario;
+  const chosenWorld = chosen ? st.worlds.get(chosen.worldId ?? DEFAULT_WORLD) : null;
   return [
     st.lobbyMsg ? h('p', { class: 'status' }, st.lobbyMsg) : null,
     h('div', { class: 'lobby' },
@@ -128,8 +142,9 @@ function renderLobby() {
         h('h3', {}, 'キャラクター'),
         h('p', { class: 'hint' }, '登録票で保存したキャラクターから選びます。冒険中の変化（HPや持ち物）は冒険の記録の中だけに残り、登録票は変わりません。'),
         h('div', { class: 'picks' }, chars),
-        h('h3', {}, 'シナリオ'),
-        h('div', { class: 'picks' }, scenarios),
+        h('h3', {}, `シナリオ（${chosenWorld?.title ?? ''}）`),
+        scenarios.length ? h('div', { class: 'picks' }, scenarios)
+          : h('p', { class: 'hint' }, 'この世界のシナリオはまだありません。「シナリオ工房」で作れます。'),
         h('div', { class: 'row-actions' },
           h('button', { type: 'button', class: 'btn primary', disabled: blocked, onclick: startSession }, '冒険を始める')),
         !st.gm?.available ? h('p', { class: 'hint' }, 'GMのAIは claude.ai 上でこのページを開いたときに動きます。ここでは冒険を始めて画面を確かめることだけができます。') : null,
@@ -143,12 +158,16 @@ function renderLobby() {
 
 async function startSession() {
   const ch = st.characters[st.pickChar];
-  const row = st.scenarios.find((x) => x.id === st.pickScenario);
   try {
-    const scenario = await fetch(new URL(`../../${row.file}`, import.meta.url)).then((r) => r.json());
-    const rules = rulesFor(st.data, scenario);
+    const world = await getWorld(ch.worldId ?? DEFAULT_WORLD);
+    const loaded = await getScenario(st.pickScenario);
+    if (!world || !loaded) throw new Error('世界かシナリオが見つかりません');
+    const { source: _s, updatedAt: _u, ...scenario } = loaded;
+    const { source: _ws, updatedAt: _wu, ...w } = world;
+    const rules = rulesFor(st.data, w, scenario);
     const { _sample, ...pc } = ch;
-    const s = initSession(rules, scenario, pc);
+    pc.worldId ??= w.id;
+    const s = initSession(rules, w, scenario, pc);
     const loc = currentLocation(s);
     const log = [{ i: 0, type: 'intro', at: new Date().toISOString(), narration: `${scenario.start.introduction}\n\n${loc.public}`, location: loc.id }];
     s.logCount = log.length;
@@ -165,7 +184,12 @@ async function startSession() {
 async function openSession(id) {
   try {
     const { state, log } = await st.store.sessions.load(id);
-    Object.assign(st, { sid: id, s: state, rules: rulesFor(st.data, state.scenario), log, error: '', growth: null });
+    if (!state.world) {
+      // ワールドの層を入れる前に始めたセッション：シナリオの舞台のワールドを写す
+      const { source: _s, updatedAt: _u, ...w } = (await getWorld(state.scenario.worldId ?? DEFAULT_WORLD)) ?? {};
+      state.world = w.id ? w : null;
+    }
+    Object.assign(st, { sid: id, s: state, rules: rulesFor(st.data, state.world, state.scenario), log, error: '', growth: null });
     render();
   } catch (e) {
     st.lobbyMsg = `開けませんでした：${e.message ?? e.code ?? e}`;
