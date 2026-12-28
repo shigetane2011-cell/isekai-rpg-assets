@@ -12,7 +12,7 @@ import { looksModern } from '../../engine/fate.mjs';
 import { incidentsOf, incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { thumbImg, characterArt, PAGE_ART } from '../art.mjs';
 import { validateCharacter, derivedValues } from '../../engine/points.mjs';
-import { rulesFor, initSession, currentLocation, presentNpcs, exitsOf, wakeParty } from '../../engine/resolve.mjs';
+import { rulesFor, initSession, currentLocation, presentNpcs, exitsOf, follows, wakeParty } from '../../engine/resolve.mjs';
 import { powersOf, markLine } from '../../engine/powers.mjs';
 import { buildGrowthPrompt, growthBonus } from './prompts.mjs';
 import { playTurn, summarize, SUMMARY_EVERY } from './turn.mjs';
@@ -147,7 +147,7 @@ function renderLobby() {
     radio.addEventListener('change', () => pickCharacter(i));
     const world = st.worlds.get(ch.worldId ?? DEFAULT_WORLD);
     return h('label', { class: `pick${st.pickChar === i ? ' selected' : ''}`, for: `pc-${i}` },
-      thumbImg(characterArt(ch)),
+      thumbImg(characterArt(ch, world)),
       h('span', { class: 'pick-title' }, radio, ch.name || '名前なし', ch._sample ? h('span', { class: 'meta' }, '見本') : null),
       h('span', { class: 'meta' }, `世界：${world?.title ?? ch.worldId ?? '不明'}${ch.worldId ? '' : '（未設定のためアストラとして扱う）'}`),
       h('span', { class: 'pick-desc' }, (ch.concept || '').slice(0, 60)),
@@ -438,7 +438,8 @@ function renderMain() {
 function actForm({ send = submit, label = '行動する', note = null, extra = null } = {}) {
   const s = st.s;
   const d = derivedValues(st.rules, s.pc);
-  const ta = h('textarea', { id: 'act', rows: 2, maxlength: 600, placeholder: 'あなたの行動を書く（例：老婆に、森の星のことを尋ねる）', disabled: st.busy });
+  const someone = presentNpcs(s).find((n) => n.def.kind === 'npc');
+  const ta = h('textarea', { id: 'act', rows: 2, maxlength: 600, placeholder: `あなたの行動を書く（例：${someone ? `${someone.def.name}に、気になっていることを尋ねる` : '周りに変わったところがないか調べる'}）`, disabled: st.busy });
   ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); send(); } });
   const hints = [
     ...presentNpcs(s).filter((n) => n.def.kind === 'npc').map((n) => `${n.def.name}に話しかける`),
@@ -487,6 +488,7 @@ function renderSide() {
       h('h3', {}, 'この場にいる者'),
       npcs.length ? h('ul', { class: 'plain' }, npcs.map(({ def, rt }) => h('li', {}, def.name, ' ',
         rt.tamed ? h('span', { class: 'pill good' }, '配下') : h('span', { class: `pill ${ATTITUDE[rt.attitude]?.[1] ?? ''}` }, ATTITUDE[rt.attitude]?.[0] ?? rt.attitude),
+        follows(s, def) ? [' ', h('span', { class: 'pill good' }, '同行中')] : null,
         rt.hp < (def.statblock?.hp ?? 10) ? h('span', { class: 'meta' }, ` ${hurt(rt, def)}`) : null)))
         : h('p', { class: 'hint' }, '誰もいない'),
       h('h3', {}, '行ける場所'),

@@ -13,6 +13,23 @@
       "pvp": "zones",
       "file": "scenarios/starfall_altar/scenario.json",
       "cover": "altar"
+    },
+    {
+      "id": "first_gate",
+      "version": "0.1.0",
+      "title": "門の開いた朝",
+      "worldId": "reiwa_tokyo",
+      "incidents": [
+        "dungeon"
+      ],
+      "summary": "四月の月曜日、いつもの商店街の、いつもの朝。通学路の横断歩道が沈み、見たこともない石の門が開いた。世界中で同じことが起きているらしい。けれど今いちばん大事なのは、ついさっきまでそこを歩いていた、パン屋の孫のことだ。",
+      "players": {
+        "min": 1,
+        "max": 4
+      },
+      "pvp": "off",
+      "file": "scenarios/first_gate/scenario.json",
+      "cover": "dungeon_gate"
     }
   ]
 }

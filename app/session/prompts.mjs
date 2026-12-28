@@ -1,7 +1,7 @@
 // AI GM に渡すプロンプトの組み立てと、返答の読み取り（docs/ai-gm.md の実装）。
 // ブラウザ・Node 両対応。将来サーバーへ移すときも、このファイルはそのまま使う。
 import { derivedValues, skillValue, skillDef } from '../../engine/points.mjs';
-import { currentLocation, presentNpcs, exitsOf, situationalTraits, urgeTraits, pcCombat, borrowable, isParty, partyOf, pvpHere, standing } from '../../engine/resolve.mjs';
+import { currentLocation, presentNpcs, exitsOf, follows, situationalTraits, urgeTraits, pcCombat, borrowable, isParty, partyOf, pvpHere, standing } from '../../engine/resolve.mjs';
 import { powersOf, costLine, markLine, ownedEffect } from '../../engine/powers.mjs';
 
 const ATTR_NAME = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
@@ -146,7 +146,7 @@ function sceneBlock(rules, s) {
   const npcs = presentNpcs(s).map(({ id, def, rt }) => {
     const sb = def.statblock;
     const hpMax = sb?.hp ?? '?';
-    const now = [rt.tamed ? `${nameOf(s, rt.tamer)}の配下` : null, rt.stunned > 0 ? `動きを封じられている（あと${rt.stunned}回分）` : null].filter(Boolean);
+    const now = [rt.tamed ? `${nameOf(s, rt.tamer)}の配下` : null, follows(s, def) ? '一行について歩いている' : null, rt.stunned > 0 ? `動きを封じられている（あと${rt.stunned}回分）` : null].filter(Boolean);
     const skills = canBorrow ? Object.entries(borrowable(rules, def)).map(([k, v]) => `${k}=${v}`) : [];
     return `- ${id}: ${def.name}（${def.kind === 'monster' ? '魔物' : '人物'}・${[ATTITUDE_NAME[rt.attitude] ?? rt.attitude, ...now].join('・')}・HP ${rt.hp}/${hpMax}）
   見た目: ${def.public}

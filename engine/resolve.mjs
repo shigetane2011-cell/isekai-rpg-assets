@@ -233,6 +233,9 @@ export function evalCond(c, flags) {
   return true;
 }
 
+/** 助けた子どもや道案内のように、いま一行について歩いているNPCか。シナリオの follow（条件）が満たされている間だけついてくる。 */
+export const follows = (s, def) => !!def.follow && evalCond(def.follow, s.flags);
+
 /** 出口と、今通れるかどうか。 */
 export function exitsOf(s) {
   return (currentLocation(s).exits ?? []).map((x) => ({ ...x, open: evalCond(x.condition, s.flags) }));
@@ -1131,7 +1134,7 @@ function restPc(rules, s, pc, night, res) {
 
 /** 場所を移る。配下にした魔物もついてくる。 */
 function moveTo(s, id) {
-  for (const { rt } of presentNpcs(s)) if (rt.tamed) rt.location = id;
+  for (const { def, rt } of presentNpcs(s)) if (rt.tamed || follows(s, def)) rt.location = id;
   s.location = id;
   delete s.fled;
 }
@@ -1293,6 +1296,7 @@ function applyScenarioEffects(rules, s, effects, res, rng) {
       s.npcs[e.spawnNpc] = { hp: npcMaxHp(rules, def), attitude: def.attitude ?? 'neutral', location: e.at ?? s.location, status: 'active' };
     }
     if ('npcAttitude' in e && s.npcs[e.npcAttitude]) s.npcs[e.npcAttitude].attitude = e.value;
+    if ('npcLeaves' in e && s.npcs[e.npcLeaves]?.status === 'active') s.npcs[e.npcLeaves].status = 'gone';
     if ('damage' in e) {
       // to が party なら全員、そうでなければ行動した（先頭の）PCだけ
       for (const { pc } of e.to === 'party' ? partyOf(s).filter((x) => standing(x.pc)) : [{ pc: s.pc }]) {

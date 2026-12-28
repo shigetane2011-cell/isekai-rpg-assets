@@ -301,6 +301,7 @@ export function checkScenario(ctx, scenario, world) {
       if ('giveItem' in e && !itemIds.has(e.giveItem)) errors.push(`${w}: 未定義のアイテム "${e.giveItem}"`);
       if ('spawnNpc' in e && !npcIds.has(e.spawnNpc)) errors.push(`${w}: 未定義のNPC "${e.spawnNpc}"`);
       if ('npcAttitude' in e && !npcIds.has(e.npcAttitude)) errors.push(`${w}: 未定義のNPC "${e.npcAttitude}"`);
+      if ('npcLeaves' in e && !npcIds.has(e.npcLeaves)) errors.push(`${w}: 未定義のNPC "${e.npcLeaves}"`);
       if ('npcAttitude' in e && !ATTITUDES.includes(e.value)) errors.push(`${w}: 態度 "${e.value}" が不正`);
       if ('damage' in e) diceOk(e.damage, w, errors);
     }
@@ -329,6 +330,8 @@ export function checkScenario(ctx, scenario, world) {
     if (!['npc', 'monster'].includes(n.kind)) errors.push(`${w}: kind は npc / monster`);
     for (const it of listOf(n.inventory)) if (!itemIds.has(it)) errors.push(`${w}: 所持品 "${it}" が未定義`);
     if (n.attitude && !ATTITUDES.includes(n.attitude)) errors.push(`${w}: 態度 "${n.attitude}" が不正`);
+    if (n.follow && !condFlags(n.follow).length) errors.push(`${w}: follow（一行について歩く条件）にフラグがない`);
+    checkCond(n.follow, w);
     if (n.statblock) {
       const sb = n.statblock;
       for (const k of ['hp', 'dodge', 'will', 'per']) if (!Number.isInteger(sb[k])) errors.push(`${w}: statblock.${k} が必要`);

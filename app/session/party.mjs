@@ -53,7 +53,7 @@ function joinPanel(t, ctx) {
       fits.length ? h('div', { class: 'picks' }, fits.map(({ ch, i }) => {
         const radio = h('input', { type: 'radio', name: 'join-char', id: `join-${i}`, checked: pick.i === i });
         radio.addEventListener('change', () => ctx.pickJoin(i));
-        return h('label', { class: `pick${pick.i === i ? ' selected' : ''}`, for: `join-${i}` }, thumbImg(characterArt(ch)),
+        return h('label', { class: `pick${pick.i === i ? ' selected' : ''}`, for: `join-${i}` }, thumbImg(characterArt(ch, world)),
           h('span', { class: 'pick-title' }, radio, nameOf(ch), ch._sample ? h('span', { class: 'meta' }, '見本') : null),
           h('span', { class: 'pick-desc' }, (ch.concept || '').slice(0, 60)));
       })) : h('p', { class: 'hint' }, `「${world.title}」のキャラクターが、まだ登録票にありません。`),
@@ -90,7 +90,7 @@ export function renderRoom(t, ctx) {
     h('section', { class: 'sheet' },
       h('div', { class: 'sec' },
         h('h2', {}, `集まった仲間（${seats.length}/${scenario.players?.max ?? 4}人）`),
-        h('ul', { class: 'plain seats' }, seats.map(([id, x]) => h('li', {}, thumbImg(characterArt(x.pc)),
+        h('ul', { class: 'plain seats' }, seats.map(([id, x]) => h('li', {}, thumbImg(characterArt(x.pc, world)),
           h('div', {}, h('b', {}, nameOf(x.pc)), id === t.card.host ? h('span', { class: 'pill' }, '卓を立てた人') : null, id === t.mySeat ? h('span', { class: 'pill good' }, 'あなた') : null,
             x.peeked ? h('span', { class: 'pill warn' }, '制作者として中身を見た人') : null,
             h('p', { class: 'hint' }, (x.pc.concept || '').slice(0, 80))),

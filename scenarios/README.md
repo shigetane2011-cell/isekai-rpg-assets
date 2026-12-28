@@ -8,7 +8,7 @@ scenarios/
     scenario.json
 ```
 
-書き方は `docs/data-schema.md` の「3. シナリオ」を参照。形式の見本は `docs/examples/scenario-minimal.json` にある。追加・修正したら、必ず次のコマンドで点検する。
+書き方は `docs/data-schema.md` の「4. シナリオ」を参照。形式の見本は `docs/examples/scenario-minimal.json` にある。追加・修正したら、必ず次のコマンドで点検する。
 
 ```
 node tools/validate.mjs

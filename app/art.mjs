@@ -1,5 +1,6 @@
 // 絵の割り当て。id は data/backgrounds.json の背景のid。
 import { h } from './dom.mjs';
+import { looksModern } from '../engine/fate.mjs';
 
 export const wide = (id) => `img/wide/${id}.jpg`;
 export const thumb = (id) => `img/thumb/${id}.jpg`;
@@ -13,8 +14,13 @@ const METHOD_ART = {
   animal: 'beast_dawn', corpse: 'crypt', lab_summon: 'laboratory', weapon_summon: 'laboratory', implanted: 'laboratory', bargain: 'pact', inheritance: 'pact',
 };
 export const methodArt = (m) => METHOD_ART[m?.id] ?? ORIGIN_ART[m?.origin];
-/** キャラクターの札の絵。ガチャで引いた後に型を変えていたら、今の型の絵にする。 */
-export const characterArt = (ch) => { const m = ch?.origin?.fate?.method; return m?.origin && m.origin === ch.origin.type ? methodArt(m) : ORIGIN_ART[ch?.origin?.type]; };
+/** キャラクターの札の絵。ガチャで引いた後に型を変えていたら、今の型の絵にする。現代の世界の現地人は、いまの街の絵にする。 */
+export const characterArt = (ch, world) => {
+  const type = ch?.origin?.type;
+  const m = ch?.origin?.fate?.method;
+  const art = m?.origin && m.origin === type ? methodArt(m) : ORIGIN_ART[type];
+  return art === ORIGIN_ART[type] && looksModern(world) ? MODERN_ORIGIN_ART[type] ?? art : art;
+};
 /** チートの分類の絵（id は data/rules/reincarnation.json の groups）。 */
 export const CHEAT_ART = { battle: 'cheat_battle', magic: 'cheat_magic', mind: 'cheat_mind', sense: 'cheat_sense', move: 'cheat_move', life: 'cheat_life' };
 /** 世界ガチャの型の絵。現代ものは、引いた異変の絵にする（id は data/templates/world-gacha.json）。 */

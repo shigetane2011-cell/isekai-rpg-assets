@@ -253,6 +253,12 @@
 
 どちらの場合も、`public`（見た目）、`secret`（秘密）、`motivation`（動機）、`knows`（知っていること）、`attitude`（初期態度）を持たせる。AIがNPCを演じるときの拠り所になる。
 
+助けた子どもや道案内のように、途中から一行について歩くNPCには、`follow` に条件（下の「条件」と同じ形）を書く。条件を満たしている間は、一行が場所を移るときに一緒に移り、画面には「同行中」と出る。満たさなくなれば、その場所に残る。
+
+```json
+"follow": { "all": [{ "flag": "child_with_party", "eq": true }, { "flag": "reached_town", "eq": false }] }
+```
+
 ### 条件と効果の書き方
 
 条件は次の組み合わせで書く。
@@ -264,7 +270,7 @@
 { "not": 条件 }
 ```
 
-効果は配列で書く。`setFlag` / `value`、`moveParty`、`giveItem` / `to`、`takeItem`、`spawnNpc` / `at`、`npcAttitude` / `value`、`damage` / `to` / `armor`、`money` がある。
+効果は配列で書く。`setFlag` / `value`、`moveParty`、`giveItem` / `to`、`takeItem`、`spawnNpc` / `at`、`npcAttitude` / `value`、`npcLeaves`（NPCがその場から去る。倒れているNPCには効かない）、`damage` / `to` / `armor`、`money` がある。`spawnNpc` は、すでにいるNPCを別の場所へ移すときにも使える（HPと態度は初めの値に戻る）。
 
 ### 出来事
 
@@ -273,7 +279,7 @@
   "gmText": "AIへの説明", "effects": [{ "setFlag": "rat_driven_off", "value": true }] }
 ```
 
-`trigger.type` は `enterLocation`（場所に入った）、`flag`（条件を満たした）、`npcDefeated`（NPCを倒した）、`time`（時刻）、`round`（経過ターン数）。発火の判定はコードが行い、`gmText` をAIに渡して描写させる。
+`trigger.type` は `enterLocation`（場所に入った）、`flag`（条件を満たした）、`npcDefeated`（NPCを倒した）、`time`（時刻）、`round`（行動の回数が `round` の数に達した。複数人の卓では、全員がひと通り行動して1回と数える）。1回だけの出来事には `once: true` を付ける。発火の判定はコードが行い、`gmText` をAIに渡して描写させる。
 
 ### 結末
 
