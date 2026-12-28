@@ -9,6 +9,7 @@ import { listScenarios, getScenario, getWorld } from '../catalog.mjs';
 import { createFor } from '../charcreator/main.mjs';
 import { setHero } from '../hero.mjs';
 import { looksModern } from '../../engine/fate.mjs';
+import { incidentsOf, incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { thumbImg, characterArt, PAGE_ART } from '../art.mjs';
 import { validateCharacter, derivedValues } from '../../engine/points.mjs';
 import { rulesFor, initSession, currentLocation, presentNpcs, exitsOf, wakeParty } from '../../engine/resolve.mjs';
@@ -153,19 +154,27 @@ function renderLobby() {
       issues.length ? h('span', { class: 'pick-warn' }, `作成ルール上の問題 ${issues.length}件（登録票で直してください）`) : null);
   });
 
+  const pickedWorld = st.worlds.get(st.characters[st.pickChar]?.worldId ?? DEFAULT_WORLD);
+  const incidentNames = (ids) => incidentsOf(pickedWorld).filter((x) => ids.includes(x.id)).map((x) => x.name).join('＋');
   const scenarios = st.scenarios.map((sc) => {
+    const incident = incidentNames(incidentIdsOf(pickedWorld, sc));
     const radio = h('input', { type: 'radio', name: 'pick-sc', id: `sc-${sc.id}`, checked: st.pickScenario === sc.id });
     radio.addEventListener('change', () => { st.pickScenario = sc.id; render(); });
     return h('label', { class: `pick wide-pick${st.pickScenario === sc.id ? ' selected' : ''}`, for: `sc-${sc.id}` },
       thumbImg(sc.cover),
       h('span', { class: 'pick-title' }, radio, sc.title, h('span', { class: 'meta' }, `${sc.players.min}〜${sc.players.max}人`)),
+      incident ? h('span', { class: 'meta' }, `起きている異変：${incident}`) : null,
       makerSeen.has(sc.id) ? h('span', { class: 'pick-warn' }, '制作者として中身を見たシナリオです') : null,
       h('span', { class: 'pick-desc' }, sc.summary));
   });
 
   const chosen = st.characters[st.pickChar];
   const blocked = !chosen || charIssues(st.pickChar).length > 0 || !st.pickScenario;
-  const chosenWorld = chosen ? st.worlds.get(chosen.worldId ?? DEFAULT_WORLD) : null;
+  const chosenWorld = chosen ? pickedWorld : null;
+  // 想定と違う異変の話でも遊べる。食い違いだけ知らせる
+  const scNow = st.scenarios.find((x) => x.id === st.pickScenario);
+  const happening = scNow ? incidentIdsOf(chosenWorld, scNow) : [];
+  const meant = chosen?.incident && happening.length && !happening.includes(chosen.incident) ? incidentNames([chosen.incident]) : '';
   return [
     st.lobbyMsg ? h('p', { class: 'status' }, st.lobbyMsg) : null,
     h('div', { class: 'lobby' },
@@ -177,6 +186,7 @@ function renderLobby() {
         h('h3', {}, `シナリオ（${chosenWorld?.title ?? ''}）`),
         scenarios.length ? h('div', { class: 'picks' }, scenarios)
           : h('p', { class: 'hint' }, 'この世界のシナリオはまだありません。「シナリオ工房」で作れます。'),
+        meant ? h('p', { class: 'hint', id: 'incident-gap' }, `このキャラクターは「${meant}」に関わる人として作られています。このシナリオで起きているのは「${incidentNames(happening)}」です。そのままでも遊べます（GMが、知られていない例外として扱います）。`) : null,
         h('div', { class: 'row-actions' },
           h('button', { type: 'button', class: 'btn primary', disabled: blocked, onclick: startSession }, 'ひとりで冒険を始める'),
           st.store.tables && st.tables.canWrite !== false ? h('button', { type: 'button', class: 'btn', id: 'btn-table', disabled: blocked || st.starting, onclick: startTable }, 'みんなで遊ぶ卓を立てる') : null),
@@ -289,7 +299,8 @@ async function startSession() {
     const loaded = await getScenario(st.pickScenario);
     if (!world || !loaded) throw new Error('世界かシナリオが見つかりません');
     const { source: _s, updatedAt: _u, ...scenario } = loaded;
-    const { source: _ws, updatedAt: _wu, ...w } = world;
+    const { source: _ws, updatedAt: _wu, ...whole } = world;
+    const w = withIncidents(whole, incidentIdsOf(whole, scenario)); // このシナリオで起きている異変を重ねた世界
     const rules = rulesFor(st.data, w, scenario);
     const { _sample, ...pc } = ch;
     pc.worldId ??= w.id;
@@ -314,7 +325,7 @@ async function openSession(id) {
     if (!state.world) {
       // ワールドの層を入れる前に始めたセッション：シナリオの舞台のワールドを写す
       const { source: _s, updatedAt: _u, ...w } = (await getWorld(state.scenario.worldId ?? DEFAULT_WORLD)) ?? {};
-      state.world = w.id ? w : null;
+      state.world = w.id ? withIncidents(w, incidentIdsOf(w, state.scenario)) : null;
     }
     Object.assign(st, { sid: id, s: state, rules: rulesFor(st.data, state.world, state.scenario), log, error: '', growth: null, follow: false });
     render();

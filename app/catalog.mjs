@@ -76,7 +76,7 @@ export async function listScenarios(worldId = null) {
   const mine = await store.scenarios.list().catch(() => []);
   const all = [
     ...b.scenarios.map((s) => ({ ...s, source: 'builtin' })),
-    ...mine.map((s) => ({ id: s.id, version: s.version, title: s.title, worldId: s.worldId, summary: s.summary, players: s.players, pvp: s.pvp?.mode, cover: s.locations?.find((l) => l.id === s.start?.locationId)?.background, source: 'mine', updatedAt: s.updatedAt })),
+    ...mine.map((s) => ({ id: s.id, version: s.version, title: s.title, worldId: s.worldId, summary: s.summary, players: s.players, pvp: s.pvp?.mode, incidents: s.incidents, cover: s.locations?.find((l) => l.id === s.start?.locationId)?.background, source: 'mine', updatedAt: s.updatedAt })),
   ];
   return worldId ? all.filter((s) => s.worldId === worldId) : all;
 }

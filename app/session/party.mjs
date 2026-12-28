@@ -108,6 +108,7 @@ export function renderRoom(t, ctx) {
         h('h2', {}, scenario.title),
         h('p', {}, scenario.summary),
         h('h3', {}, world.title),
+        world.activeIncidents?.length ? h('p', {}, `起きている異変：${world.activeIncidents.map((x) => x.name).join('＋')}`) : null,
         h('p', { class: 'hint' }, world.summary)),
       pvpPanel(t),
       invite(),

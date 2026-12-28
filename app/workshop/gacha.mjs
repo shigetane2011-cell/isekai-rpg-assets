@@ -1,7 +1,7 @@
 // 世界ガチャの欄：シード値で世界の骨格を引き、AIに下書きさせる前に選び直せる。
 import { h } from '../dom.mjs';
-import { wide, focus, WORLD_TYPE_ART } from '../art.mjs';
-import { AXES, drawWorld, redraw, choose, worldNumber, optionsOf, labelOf, isSecret } from '../../engine/gacha.mjs';
+import { wide, focus, worldTypeArt } from '../art.mjs';
+import { axesOf, drawWorld, redraw, choose, worldNumber, optionsOf, labelOf, isSecret } from '../../engine/gacha.mjs';
 
 export const blankGacha = () => ({ seed: '', typeId: '', draw: null, hide: true });
 
@@ -46,6 +46,8 @@ function resultRows(template, g, { render, busy }) {
   const { number, total } = worldNumber(template, d);
   const fresh = g.fresh;
   g.fresh = null;
+  const axes = axesOf(template, d.type);
+  const art = worldTypeArt(d.type, optionsOf(template, d.type, 'incident')[d.picks.incident]?.id);
   const card = (axis, i) => {
     const label = labelOf(template, d.type, axis);
     const list = optionsOf(template, d.type, axis);
@@ -63,7 +65,7 @@ function resultRows(template, g, { render, busy }) {
     return h('div', {
       class: `gacha-row card-${axis}${hidden ? ' face-down' : ''}${fresh === 'all' || fresh === axis ? ' deal' : ''}`,
       'data-axis': axis,
-      style: `--i:${fresh === 'all' ? i : 0};${axis === 'type' ? `background-image:url("${wide(WORLD_TYPE_ART[d.type])}");background-position:${focus(WORLD_TYPE_ART[d.type])}` : ''}`,
+      style: `--i:${fresh === 'all' ? i : 0};${axis === 'type' ? `background-image:url("${wide(art)}");background-position:${focus(art)}` : ''}`,
     },
     h('span', { class: 'gacha-label' }, label, secret && !hidden ? h('span', { class: 'pill warn' }, '秘密') : null),
     hidden ? h('p', { class: 'gacha-name' }, '伏せてあります') : h('p', { class: 'gacha-name' }, o.name),
@@ -75,7 +77,7 @@ function resultRows(template, g, { render, busy }) {
     h('div', { class: 'gacha-head' },
       h('h2', {}, `「${d.seed}」の世界`),
       h('span', { class: 'gacha-no num' }, g.hide ? `${total.toLocaleString('ja-JP')}通りの中のひとつ` : `No. ${number.toLocaleString('ja-JP')} ／ ${total.toLocaleString('ja-JP')}`)),
-    h('div', { class: 'gacha-rows' }, ['type', ...AXES].map(card)),
+    h('div', { class: `gacha-rows${axes.length > 5 ? ' many' : ''}` }, ['type', ...axes].map(card)),
     d.changed.length ? h('p', { class: 'hint' }, `シード値の結果から変えた要素：${d.changed.map((a) => labelOf(template, d.type, a)).join('、')}`) : null,
   ];
 }

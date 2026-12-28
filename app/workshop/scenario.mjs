@@ -6,7 +6,8 @@ import { createGm } from '../adapters/gm.mjs';
 import { checkRuleData, checkScenario } from '../../engine/validate.mjs';
 import { rulesFor } from '../../engine/resolve.mjs';
 import { listWorlds, getWorld, listScenarios, getScenario, freeId, stripMeta, backgrounds as loadBackgrounds } from '../catalog.mjs';
-import { textField, textArea, issuesBox, aiBox, jsonEditor, sourceTag, toEditor, roleBar } from './shared.mjs';
+import { textField, textArea, issuesBox, aiBox, jsonEditor, sourceTag, toEditor, roleBar, incidentPicker } from './shared.mjs';
+import { MAX_INCIDENTS, incidentsOf, incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { buildScenarioPrompt } from './prompts.mjs';
 import { thumbImg } from '../art.mjs';
 
@@ -17,7 +18,7 @@ const st = {
   ready: false, data: null, ctx: null, bgs: null, store: null, gm: null, example: null,
   worlds: [], worldId: null, world: null, list: [], selected: null, draft: null, dirty: false, msg: '',
   maker: false, peeked: false, // maker：制作者の見え方か　peeked：開いてから一度でも中身を見たか
-  ai: { text: '', busy: false }, opts: { players: '1-4', size: 'normal', pvp: 'off' },
+  ai: { text: '', busy: false }, opts: { players: '1-4', size: 'normal', pvp: 'off', incidents: [] },
 };
 const root = () => $('#view-scenario');
 
@@ -48,11 +49,15 @@ async function setWorld(id, { keepSelection = false } = {}) {
   st.worldId = id;
   st.world = id ? stripMeta(await getWorld(id)) : null;
   st.list = id ? await listScenarios(id) : [];
+  st.opts.incidents = startIncidents(st.world);
   if (!keepSelection || (!unsaved() && !st.list.some((s) => s.id === st.selected?.id))) {
     if (st.list[0]) await select(st.list[0].id); else { st.selected = null; st.draft = null; }
   }
   render();
 }
+
+/** 新しいシナリオで、はじめに選んでおく異変。世界ガチャで2つ同時に起きた世界なら、両方。 */
+const startIncidents = (world) => (world?.gacha && incidentsOf(world).length <= MAX_INCIDENTS ? incidentsOf(world).map((x) => x.id) : incidentIdsOf(world, null));
 
 async function select(id) {
   const s = await getScenario(id);
@@ -154,18 +159,19 @@ function renderEditor() {
   };
   const ai = aiBox(st.ai, {
     title: !st.draft ? 'AIに下書きを作ってもらう（構想をひとことで）' : 'AIに手直しを頼む（日本語の指示で）',
-    placeholder: !st.draft ? '例：王都の地下水路で、行方不明の星の子たちを追う。犯人は教会の一派' : '例：最後の場所にもう一人、交渉で味方にできる人物を足して',
+    placeholder: !st.draft ? incidentsOf(st.world).length ? '例：異変が起きた最初の朝。いつもの通学路で足止めされた人たちと、日が暮れるまでに家へ帰る' : '例：王都の地下水路で、行方不明の星の子たちを追う。犯人は教会の一派' : '例：最後の場所にもう一人、交渉で味方にできる人物を足して',
     buttonLabel: !st.draft ? '下書きを作る' : '手直しする',
     available: st.gm?.available && !ro,
-    extra: !st.draft ? h('div', { class: 'filters' },
+    extra: !st.draft ? [incidentPicker(st.world, st.opts.incidents, { onChange: (ids) => { st.opts.incidents = ids; render(); } }), h('div', { class: 'filters' },
       h('span', { class: 'hint' }, '人数'), sel('players', [['1-1', '1人'], ['1-4', '1〜4人'], ['2-4', '2〜4人']]),
       h('span', { class: 'hint' }, '長さ'), sel('size', [['short', '短め（3〜4か所）'], ['normal', '普通（4〜6か所）']]),
-      h('span', { class: 'hint' }, 'PVP'), sel('pvp', [['off', 'なし'], ['zones', '特定の場所だけ'], ['always', '常時']])) : null,
+      h('span', { class: 'hint' }, 'PVP'), sel('pvp', [['off', 'なし'], ['zones', '特定の場所だけ'], ['always', '常時']]))] : null,
     hint: !st.draft ? `「${st.world?.title}」を舞台に、場所・人物・手がかり・出来事・結末をひとそろい下書きします。` : '指示に関係ない部分は変えずに、手直しした版を作ります。点検の問題を直したいときは「点検の問題を直して」と頼めます。',
     run: async (text, signal) => {
       const [min, max] = st.opts.players.split('-').map(Number);
       const v = validation();
-      const raw = await st.gm.json(buildScenarioPrompt(st.data, rules, st.world, st.bgs, st.example, {
+      const incidents = st.draft ? incidentIdsOf(st.world, st.draft) : st.opts.incidents;
+      const raw = await st.gm.json(buildScenarioPrompt(st.data, rules, withIncidents(st.world, incidents), st.bgs, st.example, {
         pitch: text, players: { min, max }, size: st.opts.size, pvp: st.opts.pvp,
         current: st.draft, errors: st.draft ? v.errors : [],
       }), { tier: 'default', fresh: true, signal });
@@ -173,6 +179,8 @@ function renderEditor() {
       if (!raw || typeof raw !== 'object' || !Array.isArray(raw.locations)) throw new Error('AIの返答をシナリオとして読めませんでした。もう一度試してください。');
       const keepId = st.draft?.id;
       st.draft = { ...raw, worldId: st.world.id };
+      // どの異変が起きているかは、選んだとおりにする
+      if (incidents.length) st.draft.incidents = incidents; else delete st.draft.incidents;
       if (keepId) st.draft.id = keepId;
       if (isNew) st.selected = { id: null, source: 'draft' };
       st.dirty = true;
@@ -209,6 +217,7 @@ function renderEditor() {
     h('div', { class: 'sec' },
       textField(sc, 'title', '題名', { readonly: ro, onChange: () => { st.dirty = true; } }),
       textArea(sc, 'summary', '紹介（参加者に見せる）', { readonly: ro, rows: 2, onChange: () => { st.dirty = true; } }),
+      incidentPicker(st.world, incidentIdsOf(st.world, sc), { readonly: ro, onChange: (ids) => { sc.incidents = ids; st.dirty = true; render(); } }),
       st.maker ? issuesBox(v) : h('p', { class: 'hint' }, v.errors.length ? `点検：問題 ${v.errors.length}件（どこの問題かは、制作者の見え方で分かります）` : '点検：問題なし')),
     h('div', { class: 'sec' }, st.maker ? preview(sc) : publicPreview(sc)),
     !st.maker ? null : h('div', { class: 'sec' }, jsonEditor(sc, {

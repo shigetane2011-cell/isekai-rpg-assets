@@ -6,6 +6,8 @@ export const thumb = (id) => `img/thumb/${id}.jpg`;
 
 /** 転生の型の絵。 */
 export const ORIGIN_ART = { native: 'village', awakened: 'awakening', reborn: 'sacred', transferred: 'platform', summoned: 'altar', possessed: 'noble', other: 'ruins' };
+/** 現代の世界で差し替えるもの（中世の村のままだと、いまの街の人に見えない）。 */
+export const MODERN_ORIGIN_ART = { native: 'shopping_street' };
 /** 転生方法に専用の絵があるもの（id は data/templates/character-gacha.json の methods）。なければ型の絵を使う。 */
 const METHOD_ART = {
   animal: 'beast_dawn', corpse: 'crypt', lab_summon: 'laboratory', weapon_summon: 'laboratory', implanted: 'laboratory', bargain: 'pact', inheritance: 'pact',
@@ -15,8 +17,13 @@ export const methodArt = (m) => METHOD_ART[m?.id] ?? ORIGIN_ART[m?.origin];
 export const characterArt = (ch) => { const m = ch?.origin?.fate?.method; return m?.origin && m.origin === ch.origin.type ? methodArt(m) : ORIGIN_ART[ch?.origin?.type]; };
 /** チートの分類の絵（id は data/rules/reincarnation.json の groups）。 */
 export const CHEAT_ART = { battle: 'cheat_battle', magic: 'cheat_magic', mind: 'cheat_mind', sense: 'cheat_sense', move: 'cheat_move', life: 'cheat_life' };
-/** 世界ガチャの型の絵。 */
-export const WORLD_TYPE_ART = { isekai: 'city', reverse: 'tokyo', dungeon: 'dungeon_gate', story: 'ballroom', bridge: 'closet_door' };
+/** 世界ガチャの型の絵。現代ものは、引いた異変の絵にする（id は data/templates/world-gacha.json）。 */
+const WORLD_TYPE_ART = { isekai: 'city', modern: 'tokyo', story: 'ballroom', bridge: 'closet_door' };
+const INCIDENT_ART = {
+  dungeon: 'dungeon_gate', past_life: 'shopping_street', kaii: 'abandoned_hospital', status_screen: 'awakening', gate: 'closet_door',
+  old_magic: 'altar', merged: 'city', apocalypse: 'wasteland', invitation: 'pact', rewind: 'platform',
+};
+export const worldTypeArt = (typeId, incidentId) => INCIDENT_ART[incidentId] ?? WORLD_TYPE_ART[typeId];
 
 /** 画面そのものの背景（docs/art-order-03.md）。create と lobby は、現代の世界を選んでいるときに Modern の方を使う。 */
 export const PAGE_ART = {

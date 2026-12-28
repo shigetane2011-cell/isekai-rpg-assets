@@ -31,6 +31,9 @@ function raceOptions(template, world) {
 export function fateOptions(template, { origins, rules, world, typeId = null, modern = false }) {
   const allowed = world?.reincarnation?.allowedOrigins ?? origins.map((o) => o.id);
   let methods = template.methods.filter((m) => allowed.includes(m.origin) && (!typeId || m.origin === typeId));
+  // 関わる異変が決まっていれば、その異変で主役になりやすい型から引く
+  const likely = world?.reincarnation?.likelyOrigins ?? [];
+  if (!typeId && methods.some((m) => likely.includes(m.origin))) methods = methods.filter((m) => likely.includes(m.origin));
   if (!typeId && methods.some((m) => m.origin !== 'native')) methods = methods.filter((m) => m.origin !== 'native');
   const cheats = [...rules.reincarnation.values()].filter((t) => t.cheat);
   return {

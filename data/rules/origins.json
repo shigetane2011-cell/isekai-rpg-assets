@@ -29,6 +29,7 @@
       "name": "現地人",
       "description": "この世界で生まれ育った。転生も転移もしていない。この世界の常識と人のつながりを持っている。",
       "examples": "村の猟師の娘／没落貴族の三男／転生者を監視する教会の神官",
+      "modernExamples": "終電続きの会社員／配信を見て育った高校生／異変の噂を追う記者",
       "reincarnated": false,
       "specialSkills": false,
       "suggestedTraits": [

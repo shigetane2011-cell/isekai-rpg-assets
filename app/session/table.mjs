@@ -8,6 +8,7 @@ import {
   runEvents, wakeParty, hasHostile, currentLocation, standing, pvpOf,
 } from '../../engine/resolve.mjs';
 import { makeSeal, whyNoClash, startClash, sealersOf, objectionsLeft, answerPact, auditClash } from '../../engine/pvp.mjs';
+import { incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { makerSeen } from '../adapters/store.mjs';
 import { clashNeeds, stepClash, judgeClash, dropMoves, sealOf, STEP_LABEL } from './clash.mjs';
 import { playTurn, summarize } from './turn.mjs';
@@ -42,12 +43,13 @@ const peeked = (world, scenario) => (makerSeen.has(scenario?.id) || makerSeen.ha
 export async function createTable(store, { world, scenario, character }) {
   const T = store.tables;
   const strip = ({ source: _s, updatedAt: _u, _sample: _p, ...x }) => structuredClone(x);
-  const w = strip(world);
+  const whole = strip(world);
   const sc = strip(scenario);
   if (world.source === 'mine') {
-    w.id = sharedWorldId(w.id, T.me.id);
-    await T.worlds.share(w);
+    whole.id = sharedWorldId(whole.id, T.me.id);
+    await T.worlds.share(whole);
   }
+  const w = withIncidents(whole, incidentIdsOf(whole, sc)); // 卓に写すのは、このシナリオで起きている異変を重ねた世界
   sc.worldId = w.id;
   return T.create({
     card: {

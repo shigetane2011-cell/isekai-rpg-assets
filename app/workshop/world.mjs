@@ -11,13 +11,14 @@ import { buildWorldPrompt } from './prompts.mjs';
 import { blankGacha, gachaPanel } from './gacha.mjs';
 import { setBackdrop } from '../hero.mjs';
 import { thumbImg, PAGE_ART } from '../art.mjs';
-import { describeDraw } from '../../engine/gacha.mjs';
+import { describeDraw, validDraw } from '../../engine/gacha.mjs';
+import { fitIncidents, incidentsOf } from '../../engine/incident.mjs';
 
 const st = {
   ready: false, data: null, ctx: null, bgs: null, store: null, gm: null,
   list: [], selected: null, draft: null, dirty: false, msg: '',
   ai: { text: '', busy: false },
-  template: null, gacha: blankGacha(), maker: false, peeked: false, // maker：制作者の見え方か　peeked：開いてから一度でも秘密を見たか
+  template: null, gacha: blankGacha(), maker: false, peeked: false, openIncidents: new Set(), // maker：制作者の見え方か　peeked：開いてから一度でも秘密を見たか
 };
 const root = () => $('#view-world');
 
@@ -41,6 +42,9 @@ export async function showWorld() {
     root().replaceChildren(h('p', { class: 'hint' }, '読み込み中…'));
     const [{ data }, bgs, store, gm, template] = await Promise.all([loadRules(), loadBackgrounds(), createStore(), createGm(), worldGacha()]);
     Object.assign(st, { data, bgs, store, gm, template, ctx: checkRuleData(data, bgs).ctx, ready: true });
+    // 抽選表が変わったら、前の版のページで引いた結果はもう読めない
+    if (st.gacha.draw && !validDraw(template, st.gacha.draw)) st.gacha.draw = null;
+    if (!template.types.some((t) => t.id === st.gacha.typeId)) st.gacha.typeId = '';
     st.ai.rerender = render;
   }
   await refreshList();
@@ -111,7 +115,11 @@ function renderList() {
 function adopt(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('AIの返答を読めませんでした。もう一度試してください。');
   const blank = blankWorld();
-  return { ...blank, ...raw, reincarnation: { ...blank.reincarnation, ...(raw.reincarnation ?? {}) } };
+  const w = { ...blank, ...raw, reincarnation: { ...blank.reincarnation, ...(raw.reincarnation ?? {}) } };
+  // 異変のない世界なら、空の欄は持たせない
+  if (Array.isArray(w.incidents) && !w.incidents.length) delete w.incidents;
+  if (w.defaultIncident && !incidentsOf(w).some((x) => x.id === w.defaultIncident)) delete w.defaultIncident;
+  return w;
 }
 
 function draftMessage() {
@@ -130,11 +138,13 @@ function renderGacha() {
     hint: 'AIが名前・地域・勢力・歴史・秘密までひとそろい書きます。同じ骨格でも、文章は書くたびに変わります。',
     run: async (text, signal) => {
       const draw = structuredClone(g.draw);
-      const { type, items } = describeDraw(st.template, draw);
+      const { type, items, incidents } = describeDraw(st.template, draw);
       const rules = buildRules(st.data);
       const raw = await st.gm.json(buildWorldPrompt(st.data, rules, st.bgs, { pitch: text, gacha: { template: st.template, draw } }), { tier: 'default', fresh: true, signal });
       signal.throwIfAborted();
       const w = adopt(raw);
+      delete w.incidents;
+      if (incidents.length) w.incidents = fitIncidents(raw.incidents, incidents);
       // 選べる転生の型は抽選表で決まっているので、AIの返答ではなく表の値を使う
       Object.assign(w.reincarnation, { arrivals: type.arrivals, allowedOrigins: st.data.origins.origins.map((o) => o.id).filter((id) => type.allowedOrigins.includes(id)) });
       w.gacha = { seed: draw.seed, type: type.name, items: items.map((i) => ({ label: i.label, name: i.name, secret: i.secret })), hidden: g.hide };
@@ -193,6 +203,8 @@ function renderEditor() {
       signal.throwIfAborted();
       const next = adopt(raw);
       if (!isNew && w.id) next.id = w.id;
+      // 手直しの返答から異変の欄がまるごと抜けていたら、消したのではなく書き漏らしとみなす
+      if (!isNew && raw.incidents === undefined && w.incidents) next.incidents = w.incidents;
       if (w.gacha) next.gacha = w.gacha;
       st.draft = next;
       st.dirty = true;
@@ -247,6 +259,7 @@ function renderEditor() {
       h('div', { class: 'two-col' },
         textArea(w, 'religion', '信仰', { readonly: ro, rows: 3, onChange: changed }),
         textArea(w, 'history', '歴史', { readonly: ro, rows: 3, onChange: changed }))),
+    incidentSection(w, ro, rerender),
     !st.maker ? null
       : h('div', { class: 'sec gm-only' },
         h('h3', {}, 'GMだけが知ること（参加者には見せない）'),
@@ -262,6 +275,58 @@ function renderEditor() {
       }),
       h('p', { class: 'hint' }, `この世界だけの技能 ${(w.ruleExtensions?.skills ?? []).length}・装備 ${(w.ruleExtensions?.equipment ?? []).length}、使えなくした装備 ${(w.ruleRestrictions?.equipment ?? []).length}`),
       h('div', { id: 'world-issues' }, ro ? null : issuesBox(validation()))));
+}
+
+/** 異変の欄。異変のない組み込みの世界では出さない。 */
+function incidentSection(w, ro, rerender) {
+  const list = incidentsOf(w);
+  if (ro && !list.length) return null;
+  const names = (ids) => st.data.origins.origins.filter((o) => ids?.includes(o.id)).map((o) => o.name);
+  const cards = list.map((x) => {
+    const open = h('details', { class: 'incident-more', open: st.openIncidents.has(x) },
+      h('summary', {}, ro ? 'くわしく' : '中身を直す'),
+      h('div', { class: 'incident-body' },
+        ro ? null : textField(x, 'name', '異変の名前', { onChange: changed }),
+        ro ? null : textArea(x, 'summary', '何が起きたか（参加者に見せる）', { rows: 2, onChange: changed }),
+        textArea(x, 'magic', '力の現れ方', { readonly: ro, rows: 2, onChange: changed }),
+        textArea(x, 'fromWorlds', '別の世界から来る者', { readonly: ro, rows: 2, onChange: changed }),
+        textArea(x, 'commonKnowledge', '世間の受け止め方', { readonly: ro, rows: 2, onChange: changed }),
+        ro ? readChips('主役になりやすい転生の型', names(x.origins))
+          : [h('p', { class: 'hint' }, '主役になりやすい転生の型（ほかの型でも遊べます）'), h('div', { class: 'filters' }, originToggles(w, x))],
+        ro && !x.factions?.length ? null : [h('h4', {}, 'この異変で動く勢力'),
+          listEditor(ro ? x.factions : x.factions ??= [], [{ key: 'name', label: '名前' }, { key: 'description', label: '説明', wide: true }, { key: 'stance', label: '異変に関わった者への態度' }], { readonly: ro, addLabel: '勢力を足す', onChange: changed, onStructure: rerender })],
+        ro && !x.glossary?.length ? null : [h('h4', {}, '用語'),
+          listEditor(ro ? x.glossary : x.glossary ??= [], [{ key: 'term', label: '用語' }, { key: 'meaning', label: '意味', wide: true }], { readonly: ro, addLabel: '用語を足す', onChange: changed, onStructure: rerender })],
+        !st.maker ? null : h('div', { class: 'incident-gm' },
+          textArea(x, 'gmGuide', 'GMへの指示（参加者には見せない）', { readonly: ro, rows: 2, onChange: changed }),
+          textArea(x, 'secrets', 'この異変の真相（参加者には見せない）', { readonly: ro, rows: 2, onChange: changed })),
+        ro ? null : h('button', { type: 'button', class: 'btn small', onclick: () => { w.incidents = list.filter((y) => y !== x); if (w.defaultIncident === x.id) delete w.defaultIncident; if (!w.incidents.length) delete w.incidents; rerender(); } }, 'この異変を消す')));
+    open.addEventListener('toggle', () => { if (open.open) st.openIncidents.add(x); else st.openIncidents.delete(x); });
+    return h('div', { class: 'incident-card' }, thumbImg(x.backgrounds?.[0]),
+      h('div', { class: 'incident-text' }, h('b', {}, x.name || '（名前なし）'), h('p', {}, x.summary)), open);
+  });
+  return h('div', { class: 'sec' },
+    h('h3', {}, '異変'),
+    h('p', { class: 'hint' }, list.length ? 'この世界の日常に入り込む出来事です。どれが起きているかは、シナリオごとに1つか2つ選びます。'
+      : '見慣れた日常に非日常が入り込む世界なら、起こりうる出来事をここに分けて書いておくと、シナリオごとに選べます。もとから不思議な世界なら、空のままで構いません。'),
+    list.length ? h('div', { class: 'incidents' }, cards) : null,
+    ro ? null : h('button', { type: 'button', class: 'btn small', onclick: () => {
+      let n = list.length + 1;
+      while (list.some((x) => x.id === `incident_${n}`)) n++;
+      const x = { id: `incident_${n}`, name: '', summary: '', magic: '', fromWorlds: '', commonKnowledge: '', origins: [], factions: [], glossary: [], gmGuide: '', secrets: '' };
+      w.incidents = [...list, x];
+      st.openIncidents.add(x);
+      rerender();
+    } }, '異変を足す'));
+}
+
+function originToggles(w, x) {
+  return st.data.origins.origins.filter((o) => w.reincarnation?.allowedOrigins?.includes(o.id)).map((o) => {
+    const id = `wi-${x.id}-${o.id}`;
+    const cb = h('input', { type: 'checkbox', id, checked: (x.origins ?? []).includes(o.id) });
+    cb.addEventListener('change', () => { x.origins = cb.checked ? [...(x.origins ?? []), o.id] : x.origins.filter((y) => y !== o.id); changed(); });
+    return h('label', { class: 'check', for: id }, cb, o.name);
+  });
 }
 
 const readChips = (label, names) => h('div', { class: 'read' }, h('h4', {}, label), h('div', { class: 'filters' }, names.map((n) => h('span', { class: 'pill' }, n))));

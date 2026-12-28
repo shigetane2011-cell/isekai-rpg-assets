@@ -25,6 +25,13 @@ function catalog(rules, originDef) {
   return { skills, traits, reinc };
 }
 
+/** 異変のある世界で、このキャラクターがどれに関わるか。決めていなければ候補を並べる。 */
+function incidentLine(world, re) {
+  if (world.activeIncidents?.length) return `\n起きている異変: ${world.activeIncidents.map((x) => x.name).join('、')}。この異変が起きた世界の人物にする。主役になりやすい型: ${(re.likelyOrigins ?? []).join('、') || '問わない'}`;
+  if (!world.incidents?.length) return '';
+  return `\n起こりうる異変（シナリオごとに1つか2つ起きる。どれが起きるかは決まっていないので、特定の異変を前提にしすぎない）:\n${world.incidents.map((x) => `- ${x.name}: ${x.summary}`).join('\n')}`;
+}
+
 /** キャラクター作成に使う、世界の短い説明。 */
 export function worldBrief(world) {
   if (!world) return '';
@@ -32,7 +39,7 @@ export function worldBrief(world) {
   return `世界「${world.title}」（${world.genre}）：${world.summary}
 技術: ${world.technology ?? '—'}　魔法: ${world.magic ?? '—'}
 転生者: ${re.arrivals === false ? '来ない' : `${re.fromWorlds ?? ''} ${re.commonKnowledge ?? ''}`}
-勢力: ${(world.factions ?? []).map((f) => f.name).join('、') || '—'}　地域: ${(world.regions ?? []).map((r) => r.name).join('、') || '—'}`;
+勢力: ${(world.factions ?? []).map((f) => f.name).join('、') || '—'}　地域: ${(world.regions ?? []).map((r) => r.name).join('、') || '—'}${incidentLine(world, re)}`;
 }
 
 export function buildSuggestPrompt(data, rules, world, { name, concept, origin, pointsTotal, keep = [], previous, errors }) {

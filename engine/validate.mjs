@@ -1,4 +1,5 @@
 // ルールデータ・ワールド・シナリオの整合性の点検。ブラウザ（ワールド工房・シナリオ工房）と Node（tools/validate.mjs）の両方で使う。
+import { MAX_INCIDENTS, incidentsOf, checkIncidents } from './incident.mjs';
 import { parseDice } from './dice.mjs';
 import { buildRules, validateCharacter } from './points.mjs';
 
@@ -239,6 +240,7 @@ export function checkWorld(ctx, world) {
   for (const g of listOf(w.glossary)) if (!g.term || !g.meaning) errors.push('用語集: term / meaning がない');
   for (const b of listOf(w.backgrounds)) if (!ctx.bgIds.has(b)) errors.push(`背景 "${b}" が data/backgrounds.json にない`);
   if (w.startingPoints !== undefined && !(Number.isInteger(w.startingPoints) && w.startingPoints >= 50 && w.startingPoints <= 500)) errors.push('startingPoints は50〜500の整数');
+  errors.push(...checkIncidents(ctx, w, allowed));
   const wctx = checkExtensions(ctx, w.ruleExtensions, 'ワールド', errors);
   const rr = w.ruleRestrictions ?? {};
   for (const kind of EXT_KINDS) {
@@ -247,7 +249,7 @@ export function checkWorld(ctx, world) {
       if (!known.has(id)) errors.push(`使えなくする${kind} "${id}" は定義されていない`);
     }
   }
-  return { errors, ctx: wctx, notes: [`${w.genre ?? ''} ／ 地域 ${listOf(w.regions).length}・勢力 ${listOf(w.factions).length}・種族 ${listOf(w.peoples).length}・用語 ${listOf(w.glossary).length} ／ 転生の型 ${allowed.length}種${re.arrivals === false ? '（転生者なし）' : ''}`] };
+  return { errors, ctx: wctx, notes: [`${w.genre ?? ''} ／ 地域 ${listOf(w.regions).length}・勢力 ${listOf(w.factions).length}・種族 ${listOf(w.peoples).length}・用語 ${listOf(w.glossary).length}${incidentsOf(w).length ? `・異変 ${incidentsOf(w).length}` : ''} ／ 転生の型 ${allowed.length}種${re.arrivals === false ? '（転生者なし）' : ''}`] };
 }
 
 function condFlags(c, out = []) {
@@ -270,6 +272,11 @@ export function checkScenario(ctx, scenario, world) {
   if (!ctx.data.core.pvp.modes.includes(sc.pvp?.mode)) errors.push(`pvp.mode "${sc.pvp?.mode}" が不正`);
   if (!world) errors.push(`舞台のワールド "${sc.worldId}" が見つからない`);
   else if (world.id !== sc.worldId) errors.push(`worldId "${sc.worldId}" と渡されたワールド "${world.id}" が違う`);
+
+  if (sc.incidents !== undefined && !Array.isArray(sc.incidents)) errors.push('incidents（起きている異変）は配列');
+  const picked = listOf(sc.incidents);
+  if (picked.length > MAX_INCIDENTS) errors.push(`起きている異変は${MAX_INCIDENTS}つまで`);
+  if (world) for (const id of picked) if (!incidentsOf(world).some((x) => x.id === id)) errors.push(`起きている異変 "${id}" が、舞台のワールドにない`);
 
   let base = ctx;
   if (world) {

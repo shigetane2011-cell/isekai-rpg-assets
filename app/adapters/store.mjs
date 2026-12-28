@@ -35,6 +35,8 @@
 //     worlds                       卓で共有した自作の世界（秘密は除く）：list() / get(id) / share(world)
 //   PVP用（後の段階で実装）: seal / reveal
 
+import { openWorld } from '../../engine/incident.mjs';
+
 const LOG_CHUNK = 20;
 const summaryOf = (id, st) => ({ id, scenarioTitle: st.scenario?.title ?? '', pcName: st.pc?.name ?? '', status: st.status, ending: st.ending?.title ?? null, updatedAt: st.updatedAt ?? '' });
 
@@ -397,8 +399,7 @@ async function createTables() {
       async list() { return (await db.collection('worlds').get()).docs.map((d) => ({ ...d.data(), id: d.id })); },
       async get(id) { return doc(await db.doc(`worlds/${id}`).get()); },
       async share(world) {
-        const { secrets: _s, gmGuide: _g, gacha: _r, ...open } = world;
-        await db.doc(`worlds/${world.id}`).set(plainJson({ ...open, sharedBy: me.id, updatedAt: now() }));
+        await db.doc(`worlds/${world.id}`).set(plainJson({ ...openWorld(world), sharedBy: me.id, updatedAt: now() }));
       },
     },
   };

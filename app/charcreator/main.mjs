@@ -2,11 +2,12 @@
 // 数値はすべて engine/points.mjs で計算し、保存とAI呼び出しは app/adapters を通す。
 import { validateCharacter, skillValue, derivedValues, skillDef, traitCost, buildRules, hasPastLife, canTakeSpecial } from '../../engine/points.mjs';
 import { worldExtension } from '../../engine/validate.mjs';
+import { incidentsOf, withIncidents } from '../../engine/incident.mjs';
 import { listWorlds, getWorld, characterGacha } from '../catalog.mjs';
 import { blankFate, fatePanel, fateResult, refitFate } from './fate.mjs';
 import { looksModern } from '../../engine/fate.mjs';
 import { setBackdrop } from '../hero.mjs';
-import { thumbImg, ORIGIN_ART, PAGE_ART } from '../art.mjs';
+import { thumbImg, ORIGIN_ART, MODERN_ORIGIN_ART, PAGE_ART } from '../art.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
@@ -76,6 +77,7 @@ function blankCharacter() {
     concept: '',
     rulesVersion: core.rulesVersion,
     worldId: state.world?.id ?? DEFAULT_WORLD,
+    incident: '', // どの異変に関わる人か（異変のある世界だけ。決めなくてよい）
     pointsTotal: state.world?.startingPoints ?? core.creation.startingPoints,
     attributes: Object.fromEntries(core.attributes.map((a) => [a.id, a.base])),
     derivedBought: { hp: 0, mp: 0, will: 0, per: 0 },
@@ -121,6 +123,13 @@ function moneySpent(ch) {
   return ch.equipment.reduce((s, e) => s + (state.rules.equipment.get(e.id)?.price ?? 0) * (e.qty ?? 1), 0);
 }
 
+/** 選んだ異変を重ねた世界。決めていなければ土台のまま。AIへの依頼と転生ガチャに使う。 */
+const sceneWorld = () => withIncidents(state.world, state.ch?.incident ? [state.ch.incident] : []);
+/** その世界にない異変は、決めていないことにする。 */
+function keepIncident() {
+  if (!incidentsOf(state.world).some((x) => x.id === state.ch.incident)) state.ch.incident = '';
+}
+
 /** 世界を切り替え、その世界のルール（追加・制限）で作り直す。 */
 async function applyWorld(id) {
   let world = await getWorld(id).catch(() => null);
@@ -131,6 +140,7 @@ async function applyWorld(id) {
   state.world = world;
   state.rules = buildRules(state.data, worldExtension(world));
   state.ch.worldId = world.id;
+  keepIncident();
   renderWorldField();
   if (state.fateTemplate) { refitFate(state.fate, fateEnv()); renderFate(); }
   commit();
@@ -144,7 +154,7 @@ function paintBackdrop() {
   setBackdrop('create', state.fate.open ? PAGE_ART.fate ?? base : base);
 }
 
-const fateEnv = () => ({ template: state.fateTemplate, data: state.data, rules: state.rules, world: state.world });
+const fateEnv = () => ({ template: state.fateTemplate, data: state.data, rules: state.rules, world: sceneWorld() });
 
 function renderFate() {
   const sec = $('#fate-sec');
@@ -216,7 +226,11 @@ function renderWorldField() {
   const w = state.world;
   const re = w?.reincarnation ?? {};
   const types = allowedOrigins(state.data, w).map((o) => o.name).join('・');
-  $('#world-hint').textContent = w ? `${w.genre}。${re.arrivals === false ? '転生者の来ない世界。' : `転生者は${re.fromWorlds ?? ''}`} 選べる型：${types}` : '';
+  $('#world-hint').textContent = w ? `${w.genre}。${re.arrivals === false ? '転生者の来ない世界。' : re.fromWorlds ? `転生者は${re.fromWorlds}` : ''} 選べる型：${types}` : '';
+  const list = incidentsOf(w);
+  $('#incident-field').hidden = !list.length;
+  $('#f-incident').replaceChildren(h('option', { value: '' }, '決めない（どの異変のシナリオでも）'), ...list.map((x) => h('option', { value: x.id, selected: x.id === state.ch.incident }, x.name)));
+  $('#incident-hint').textContent = list.find((x) => x.id === state.ch.incident)?.summary ?? 'この世界で起こる出来事です。選ぶと、転生ガチャとAIの案がそれに合わせた内容になります。別の異変のシナリオでも使えます。';
 }
 
 function evaluate() {
@@ -393,14 +407,16 @@ function panelOrigin() {
   const def = originDefOf(state.data, og);
   const pastLife = hasPastLife(def);
   const awakened = !pastLife && canTakeSpecial(def);
+  const modern = looksModern(state.world);
+  const likely = sceneWorld().reincarnation?.likelyOrigins ?? [];
   const types = allowedOrigins(state.data, state.world).map((o) => {
     const radio = h('input', { type: 'radio', name: 'origin-type', id: `ot-${o.id}`, value: o.id, checked: og.type === o.id });
     radio.addEventListener('change', () => { og.type = o.id; commit(); });
     return h('label', { class: `origin-card${og.type === o.id ? ' selected' : ''}`, for: `ot-${o.id}` },
-      thumbImg(ORIGIN_ART[o.id]),
-      h('span', { class: 'origin-name' }, radio, o.name),
+      thumbImg((modern && MODERN_ORIGIN_ART[o.id]) || ORIGIN_ART[o.id]),
+      h('span', { class: 'origin-name' }, radio, o.name, likely.includes(o.id) ? h('span', { class: 'pill good' }, 'この異変でよくある型') : null),
       h('span', { class: 'origin-desc' }, o.description),
-      h('span', { class: 'origin-ex' }, o.examples));
+      h('span', { class: 'origin-ex' }, (modern && o.modernExamples) || o.examples));
   });
 
   const chosen = od.origins.find((o) => o.id === og.type);
@@ -480,7 +496,7 @@ async function fillOrigin() {
   state.originAi = { busy: true, ctl, message: '', isError: false };
   renderPanel();
   try {
-    const prompt = buildOriginPrompt(state.data, state.world, { name: state.ch.name, concept: $('#f-concept').value.trim(), origin: state.ch.origin });
+    const prompt = buildOriginPrompt(state.data, sceneWorld(), { name: state.ch.name, concept: $('#f-concept').value.trim(), origin: state.ch.origin });
     const raw = await state.gm.json(prompt, { tier: 'default', fresh: true, signal: ctl.signal });
     const filled = mergeOrigin(state.data, state.world, state.ch.origin, raw);
     for (const [key, id, label, max] of [['concept', '#f-concept', '人物像', 300], ['name', '#f-name', '名前', 40]]) {
@@ -841,7 +857,7 @@ async function suggest({ fresh = false, fixFrom = null } = {}) {
   const ctl = new AbortController();
   state.ai = { busy: true, ctl, result: null, error: null };
   renderProposal();
-  const prompt = buildSuggestPrompt(state.data, state.rules, state.world, {
+  const prompt = buildSuggestPrompt(state.data, state.rules, sceneWorld(), {
     name: state.ch.name,
     concept,
     origin: state.ch.origin,
@@ -951,7 +967,7 @@ function renderLibrary() {
 function loadCharacter(ch, { sample = false } = {}) {
   state.ch = normalize(structuredClone(ch));
   state.ch.worldId ??= DEFAULT_WORLD;
-  if (state.world?.id !== state.ch.worldId) applyWorld(state.ch.worldId); else renderWorldField();
+  if (state.world?.id !== state.ch.worldId) applyWorld(state.ch.worldId); else { keepIncident(); renderWorldField(); }
   state.isSample = sample;
   $('#f-name').value = state.ch.name;
   $('#f-concept').value = state.ch.concept;
@@ -1010,6 +1026,12 @@ async function boot() {
   state.world = await getWorld(DEFAULT_WORLD);
   state.rules = buildRules(state.data, worldExtension(state.world));
   $('#f-world').addEventListener('change', (e) => applyWorld(e.target.value));
+  $('#f-incident').addEventListener('change', (e) => {
+    state.ch.incident = e.target.value;
+    renderWorldField();
+    if (state.fateTemplate) { refitFate(state.fate, fateEnv()); renderFate(); }
+    commit();
+  });
 
   const draft = readDraft();
   if (draft?.ch) {
@@ -1083,7 +1105,8 @@ export async function createFor(world) {
   await booted;
   state.worldList = await listWorlds({ shared: true }).catch(() => state.worldList);
   if (state.isSample || isPristine(state.ch)) {
-    loadCharacter({ ...blankCharacter(), worldId: world.id });
+    // 卓の世界なら、そこで起きている異変に関わる人として作り始める
+    loadCharacter({ ...blankCharacter(), worldId: world.id, incident: world.activeIncidents?.[0]?.id ?? '' });
     setStatus(`「${world.title}」のキャラクターを白紙から作ります。`);
   } else {
     renderWorldField();

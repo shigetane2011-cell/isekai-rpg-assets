@@ -1,5 +1,7 @@
 // ワールド工房・シナリオ工房で共通の部品。
 import { h, twoStepButton } from '../dom.mjs';
+import { thumbImg } from '../art.mjs';
+import { MAX_INCIDENTS, incidentsOf } from '../../engine/incident.mjs';
 
 /**
  * いまの立場の帯。工房は、はじめは「参加者として」の見え方（秘密は伏せる）で開き、確かめたときだけ「制作者として」に切り替わる。
@@ -120,6 +122,24 @@ export function jsonEditor(value, { label, readonly = false, onApply }) {
         try { onApply(JSON.parse(ta.value)); } catch (e) { msg.textContent = `JSONとして読めません：${e.message}`; msg.className = 'hint status error'; }
       } }, 'この内容を反映する')),
     msg);
+}
+
+/** シナリオで起きている異変を、世界の一覧から1つか2つ選ぶ欄。異変のない世界では出さない。 */
+export function incidentPicker(world, ids, { readonly = false, onChange } = {}) {
+  const list = incidentsOf(world);
+  if (!list.length) return null;
+  if (readonly) return h('div', { class: 'read' }, h('h4', {}, '起きている異変'), h('div', { class: 'filters' }, list.filter((x) => ids.includes(x.id)).map((x) => h('span', { class: 'pill' }, x.name))));
+  const full = ids.length >= MAX_INCIDENTS;
+  return h('fieldset', { class: 'incident-pick' },
+    h('legend', {}, `起きている異変（1つか${MAX_INCIDENTS}つ）`),
+    h('div', { class: 'incident-opts' }, list.map((x) => {
+      const on = ids.includes(x.id);
+      const id = `inc-${x.id}`;
+      // 残り1つは外せない。上限まで選んだら、どれかを外すまで足せない
+      const cb = h('input', { type: 'checkbox', id, checked: on, disabled: on ? ids.length === 1 : full });
+      cb.addEventListener('change', () => onChange(list.map((y) => y.id).filter((y) => (y === x.id ? cb.checked : ids.includes(y)))));
+      return h('label', { class: `incident-opt${on ? ' on' : ''}`, for: id }, thumbImg(x.backgrounds?.[0]), h('span', { class: 'incident-name' }, cb, x.name), h('span', { class: 'hint' }, x.summary));
+    })));
 }
 
 /** 自作か組み込みかの印。 */

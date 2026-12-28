@@ -285,6 +285,32 @@ table.bd tr.total td { border-bottom: 0; font-weight: 700; }
 ul.plain { padding: 0; list-style: none; display: grid; gap: 6px; font-size: 15px; }
 ul.plain li.closed { color: var(--muted); }
 
+/* ---------- 異変 ---------- */
+.incidents { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+.incident-card { background: var(--paper); border-radius: 12px; overflow: hidden; display: grid; }
+.incident-card:has(> details[open]) { grid-column: 1 / -1; }
+:is(.incident-card, .incident-opt) .thumb { aspect-ratio: 16 / 7; }
+.incident-card:has(> details[open]) > .thumb { aspect-ratio: 16 / 4; }
+.incident-text { padding: 14px 18px 4px; display: grid; gap: 4px; font-size: 15px; line-height: 1.7; }
+:is(.incident-text b, .incident-name) { font: 700 18px/1.4 var(--font-display); }
+.incident-more > summary { cursor: pointer; padding: 8px 18px 14px; font-weight: 700; color: var(--accent); }
+.incident-body { padding: 4px 18px 20px; display: grid; gap: 16px; }
+.incident-body h4 { margin: 0; font-size: 14px; color: var(--muted); }
+.incident-body .read-list > div { background: var(--sheet); }
+.incident-body > .btn { justify-self: start; }
+.incident-gm { background: var(--gold-soft); border-radius: 10px; padding: 14px 16px; display: grid; gap: 14px; }
+.incident-pick { border: 0; padding: 0; margin: 0; min-width: 0; }
+.incident-pick legend { font-weight: 700; font-size: 15px; padding: 0; margin-bottom: 8px; }
+.incident-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.incident-opt { background: var(--paper); border-radius: 12px; overflow: hidden; cursor: pointer; display: grid; align-content: start; gap: 4px; padding-bottom: 12px; outline: 3px solid transparent; outline-offset: 1px; }
+.incident-opt > :not(.thumb) { margin-inline: 14px; }
+.incident-opt.on { outline-color: var(--accent); }
+.incident-opt:has(:focus-visible) { outline-color: var(--accent); }
+.incident-opt:not(.on) .thumb { filter: saturate(.65) brightness(.9); }
+.incident-opt:has(input:disabled):not(.on) { cursor: default; opacity: .62; }
+.incident-name { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.incident-name input { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+
 /* ---------- 世界ガチャ ---------- */
 .gacha-form { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; }
 .gacha-form #gacha-seed { font: 700 24px/1.3 var(--font-display); min-height: 60px; }
@@ -294,7 +320,12 @@ ul.plain li.closed { color: var(--muted); }
 .gacha-rows { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
 .gacha-row { grid-column: span 2; border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 4px; min-height: 200px; background: var(--paper); }
 .gacha-row:nth-child(n + 5) { grid-column: span 3; }
-.gacha-row.card-type { grid-column: 1 / -1; min-height: 230px; justify-content: flex-end; color: #fff; background: var(--dusk) center 40% / cover; position: relative; isolation: isolate; overflow: hidden; }
+@media (min-width: 641px) {
+  .gacha-rows.many .gacha-row:nth-child(-n + 3) { grid-column: span 3; }
+  .gacha-rows.many .gacha-row:nth-child(n + 4) { grid-column: span 2; }
+}
+.gacha-rows .gacha-row.card-type:first-child { grid-column: 1 / -1; }
+.gacha-row.card-type { min-height: 230px; justify-content: flex-end; color: #fff; background: var(--dusk) center 40% / cover; position: relative; isolation: isolate; overflow: hidden; }
 .card-type::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, rgb(26 14 46 / .94), rgb(26 14 46 / .4) 75%); }
 .card-type .gacha-note { color: #e5dbf5; max-width: 42em; }
 @media (min-width: 900px) { .fate-method.card-type::before { background: linear-gradient(to right, rgb(26 14 46 / .92) 12%, rgb(26 14 46 / .55) 42%, rgb(26 14 46 / .08) 72%); } }
@@ -476,7 +507,7 @@ ul.clues li::before { content: ""; position: absolute; left: 0; top: .7em; width
   .wide-pick .thumb { grid-row: auto; height: auto; min-height: 0; aspect-ratio: 16 / 9; }
   .art-picks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .gacha-form { grid-template-columns: minmax(0, 1fr); }
-  .gacha-row, .gacha-row:nth-child(n + 5) { grid-column: 1 / -1; min-height: 0; }
+  .gacha-row, .gacha-rows .gacha-row:nth-child(n) { grid-column: 1 / -1; min-height: 0; }
   .gacha-row.card-type { min-height: 210px; }
   .fate-rows .gacha-row:not(.card-type) { grid-column: 1 / -1; min-height: 0; }
   .row-edit, .row-edit:has(> :nth-child(4)) { grid-template-columns: minmax(0, 1fr); padding-bottom: 14px; border-bottom: 1px solid var(--line); }
