@@ -1,8 +1,17 @@
 // ワールド工房・シナリオ工房で共通の部品。
 import { h } from '../dom.mjs';
 
+/** 読むだけのときの表示。空の欄は出さない。 */
+const readText = (label, text) => (String(text ?? '').trim() ? h('div', { class: 'read' }, h('h4', {}, label), h('p', {}, text)) : null);
+
+/** 狭い画面では一覧の下に編集欄が出るので、そこまで送る。 */
+export function toEditor(viewId) {
+  if (matchMedia('(max-width: 960px)').matches) document.querySelector(`#${viewId} .ws-editor`)?.scrollIntoView({ block: 'start' });
+}
+
 /** 1行の記入欄。obj[key] を直接書き換え、変更のたびに onChange を呼ぶ。 */
 export function textField(obj, key, label, { readonly = false, placeholder = '', max = 200, onChange, hint } = {}) {
+  if (readonly) return readText(label, obj[key]);
   const id = `wf-${key}-${Math.random().toString(36).slice(2, 7)}`;
   const input = h('input', { id, value: obj[key] ?? '', placeholder, maxlength: max, disabled: readonly, autocomplete: 'off' });
   input.addEventListener('input', () => { obj[key] = input.value; onChange?.(); });
@@ -11,6 +20,7 @@ export function textField(obj, key, label, { readonly = false, placeholder = '',
 
 /** 複数行の記入欄。 */
 export function textArea(obj, key, label, { readonly = false, placeholder = '', max = 2000, rows = 3, onChange, hint } = {}) {
+  if (readonly) return readText(label, obj[key]);
   const id = `wa-${key}-${Math.random().toString(36).slice(2, 7)}`;
   const ta = h('textarea', { id, placeholder, maxlength: max, disabled: readonly, rows });
   ta.value = obj[key] ?? '';
@@ -22,6 +32,10 @@ export function textArea(obj, key, label, { readonly = false, placeholder = '', 
  * 行を足し引きできる一覧。fields は [{ key, label, wide? }]。行の追加・削除の後は onStructure（描き直し）を呼ぶ。
  */
 export function listEditor(arr, fields, { readonly = false, addLabel = '行を足す', onChange, onStructure, makeRow = () => ({}) } = {}) {
+  if (readonly) {
+    return h('dl', { class: 'read-list' }, arr.map((row) => h('div', {}, h('dt', {}, row[fields[0].key]),
+      ...fields.slice(1).filter((f) => row[f.key]).map((f) => h('dd', {}, f.wide ? row[f.key] : [h('span', { class: 'meta' }, `${f.label}：`), row[f.key]])))));
+  }
   const rows = arr.map((row, i) => h('div', { class: 'row-edit' },
     ...fields.map((f) => {
       const input = h(f.wide ? 'textarea' : 'input', { 'aria-label': f.label, placeholder: f.label, disabled: readonly, rows: f.wide ? 2 : undefined, class: f.wide ? 'wide' : '' });

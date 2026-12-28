@@ -5,7 +5,9 @@ import { h, $, twoStepButton } from '../dom.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
-import { listScenarios, getScenario, getWorld, backgrounds as loadBackgrounds } from '../catalog.mjs';
+import { listScenarios, getScenario, getWorld } from '../catalog.mjs';
+import { setHero } from '../hero.mjs';
+import { thumbImg, ORIGIN_ART } from '../art.mjs';
 import { validateCharacter, derivedValues } from '../../engine/points.mjs';
 import {
   rulesFor, initSession, sanitizeAdjudication, resolveAction, runEvents, applyNarrationEffects,
@@ -26,7 +28,6 @@ const st = {
   data: null,
   store: null,
   gm: null,
-  backgrounds: new Map(),
   scenarios: [],
   worlds: new Map(),   // id → ワールド（一覧の検証用）
   issues: new Map(),   // キャラクターの添字 → 作成ルール上の問題
@@ -46,6 +47,8 @@ const st = {
   live: null, // 処理中の表示 { action, phase, adj, rolls, narration }
   error: '',
   growth: null,
+  follow: false, // 行動した後は、最後の記録を画面の上端に寄せて読ませる
+  resume: null,
 };
 
 const root = () => $('#view-play');
@@ -56,15 +59,26 @@ export async function showPlay() {
   if (!st.ready) {
     root().replaceChildren(h('p', { class: 'hint' }, '読み込み中…'));
     try {
-      const [{ data }, store, gm, bgs] = await Promise.all([loadRules(), createStore(), createGm(), loadBackgrounds()]);
+      const [{ data }, store, gm] = await Promise.all([loadRules(), createStore(), createGm()]);
       Object.assign(st, { data, store, gm, ready: true });
-      for (const b of bgs.backgrounds) st.backgrounds.set(b.id, b.file);
     } catch (e) {
       root().replaceChildren(h('p', { class: 'status error' }, `読み込めませんでした：${e.message ?? e}`));
       return;
     }
   }
+  if (st.resume) {
+    const { sid, act } = st.resume;
+    st.resume = null;
+    await openSession(sid);
+    if (st.s) { const a = $('#act'); if (a && act) a.value = act; return; }
+  }
   if (st.s) render(); else await openLobby();
+}
+
+/** 開いている冒険と書きかけの行動文を引き継ぐ（ページの新しい版が届いたとき）。 */
+export const playState = () => (st.sid ? { sid: st.sid, act: $('#act')?.value ?? '' } : null);
+export function restorePlay(saved) {
+  if (saved?.sid) st.resume = saved;
 }
 
 async function openLobby(msg = '') {
@@ -117,6 +131,7 @@ function renderLobby() {
     radio.addEventListener('change', () => pickCharacter(i));
     const world = st.worlds.get(ch.worldId ?? DEFAULT_WORLD);
     return h('label', { class: `pick${st.pickChar === i ? ' selected' : ''}`, for: `pc-${i}` },
+      thumbImg(ORIGIN_ART[ch.origin?.type]),
       h('span', { class: 'pick-title' }, radio, ch.name || '名前なし', ch._sample ? h('span', { class: 'meta' }, '見本') : null),
       h('span', { class: 'meta' }, `世界：${world?.title ?? ch.worldId ?? '不明'}${ch.worldId ? '' : '（未設定のためアストラとして扱う）'}`),
       h('span', { class: 'pick-desc' }, (ch.concept || '').slice(0, 60)),
@@ -126,7 +141,8 @@ function renderLobby() {
   const scenarios = st.scenarios.map((sc) => {
     const radio = h('input', { type: 'radio', name: 'pick-sc', id: `sc-${sc.id}`, checked: st.pickScenario === sc.id });
     radio.addEventListener('change', () => { st.pickScenario = sc.id; render(); });
-    return h('label', { class: `pick${st.pickScenario === sc.id ? ' selected' : ''}`, for: `sc-${sc.id}` },
+    return h('label', { class: `pick wide-pick${st.pickScenario === sc.id ? ' selected' : ''}`, for: `sc-${sc.id}` },
+      thumbImg(sc.cover),
       h('span', { class: 'pick-title' }, radio, sc.title, h('span', { class: 'meta' }, `${sc.players.min}〜${sc.players.max}人`)),
       h('span', { class: 'pick-desc' }, sc.summary));
   });
@@ -173,8 +189,9 @@ async function startSession() {
     s.logCount = log.length;
     const sid = await st.store.sessions.create(s);
     await st.store.sessions.saveLog(sid, log, 0);
-    Object.assign(st, { sid, s, rules, log, error: '', growth: null });
+    Object.assign(st, { sid, s, rules, log, error: '', growth: null, follow: false });
     render();
+    window.scrollTo({ top: 0 });
   } catch (e) {
     st.lobbyMsg = `始められませんでした：${e.message ?? e.code ?? e}`;
     render();
@@ -189,8 +206,9 @@ async function openSession(id) {
       const { source: _s, updatedAt: _u, ...w } = (await getWorld(state.scenario.worldId ?? DEFAULT_WORLD)) ?? {};
       state.world = w.id ? w : null;
     }
-    Object.assign(st, { sid: id, s: state, rules: rulesFor(st.data, state.world, state.scenario), log, error: '', growth: null });
+    Object.assign(st, { sid: id, s: state, rules: rulesFor(st.data, state.world, state.scenario), log, error: '', growth: null, follow: false });
     render();
+    if (log.length > 1) showLast(); else window.scrollTo({ top: 0 });
   } catch (e) {
     st.lobbyMsg = `開けませんでした：${e.message ?? e.code ?? e}`;
     render();
@@ -201,32 +219,39 @@ async function openSession(id) {
 
 function render() {
   const el = root();
-  if (!st.s) { el.replaceChildren(...renderLobby().filter(Boolean)); return; }
+  if (!st.s) {
+    setHero('play', { art: 'city', title: '冒険', lead: 'キャラクターとシナリオを選んで、GMと物語を始める。' });
+    el.replaceChildren(...renderLobby().filter(Boolean));
+    return;
+  }
+  const loc = currentLocation(st.s);
+  setHero('play', { art: loc.background, title: loc.name, lead: [st.s.scenario.title, st.s.time].filter(Boolean).join('　'), scene: true });
   const keepInput = $('#act')?.value ?? '';
-  el.replaceChildren(renderScene(), h('div', { class: 'play' }, renderMain(), renderSide()));
+  const typing = document.activeElement?.id === 'act';
+  el.replaceChildren(h('div', { class: 'play' }, renderMain(), renderSide()));
   const input = $('#act');
   if (input && !input.value) input.value = keepInput;
-  const logEl = $('#log');
-  if (logEl) logEl.scrollTop = logEl.scrollHeight;
+  if (input && typing && !st.busy) input.focus({ preventScroll: true });
 }
 
-function renderScene() {
-  const s = st.s;
-  const loc = currentLocation(s);
-  const file = st.backgrounds.get(loc.background);
-  return h('header', { class: 'scene', style: file ? `--bg:url("${file}")` : '' },
-    h('div', { class: 'scene-inner' },
-      h('span', { class: 'scene-meta' }, `${s.scenario.title} ／ ${s.time || ''}`),
-      h('h2', { class: 'scene-name' }, loc.name)));
+/** 最後の記録の頭を、画面の上に寄せる。 */
+function showLast() {
+  const last = $('#log')?.lastElementChild;
+  last?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
+
+/** サイコロの目。1〜6を点の並びで描く。 */
+const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+const die = (n) => h('span', { class: 'die' }, Array.from({ length: 9 }, (_, i) => h('i', { class: PIPS[n]?.includes(i) ? 'on' : '' })));
 
 const OUT = { success: '成功', failure: '失敗', hit: '命中', miss: '外れ', defended: '防がれた', fumble: '大失敗', resisted: '抵抗された', urge: '衝動に負けた' };
 
 function rollChips(rolls) {
-  return h('div', { class: 'rolls' }, rolls.map((r) => h('span', { class: `roll ${r.success ? 'ok' : 'ng'}${r.critical ? ` crit-${r.critical}` : ''}`, title: `出目 ${r.dice.join('+')}` },
+  return h('ul', { class: 'rolls' }, rolls.map((r) => h('li', { class: `roll ${r.success ? 'ok' : 'ng'}${r.critical ? ` crit-${r.critical}` : ''}` },
+    h('span', { class: 'dice', role: 'img', 'aria-label': `出目 ${r.dice.join('、')}` }, r.dice.map(die)),
     h('span', { class: 'roll-label' }, r.label),
-    h('span', { class: 'num' }, `${r.total}/${r.effective}`),
-    h('b', {}, r.critical === 'success' ? '決定的成功' : r.critical === 'failure' ? '致命的失敗' : r.success ? '成功' : '失敗'))));
+    h('span', { class: 'roll-num' }, h('b', { class: 'num' }, r.total), ' ／ 目標 ', h('span', { class: 'num' }, r.effective), ' 以下'),
+    h('b', { class: 'roll-out' }, r.critical === 'success' ? '決定的成功' : r.critical === 'failure' ? '致命的失敗' : r.success ? '成功' : '失敗'))));
 }
 
 function adjLine(adj) {
@@ -296,7 +321,8 @@ function renderMain() {
   const entries = st.log.map(renderEntry);
   let input = null;
   if (s.status === 'active') {
-    const ta = h('textarea', { id: 'act', rows: 3, maxlength: 600, placeholder: 'あなたの行動を書く（例：老婆に、森の星のことを尋ねる）', disabled: st.busy });
+    const d = derivedValues(st.rules, s.pc);
+    const ta = h('textarea', { id: 'act', rows: 2, maxlength: 600, placeholder: 'あなたの行動を書く（例：老婆に、森の星のことを尋ねる）', disabled: st.busy });
     ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); submit(); } });
     const hints = [
       ...presentNpcs(s).filter((n) => n.def.kind === 'npc').map((n) => `${n.def.name}に話しかける`),
@@ -304,13 +330,14 @@ function renderMain() {
       ...exitsOf(s).filter((x) => x.open).map((x) => x.label),
     ].slice(0, 5);
     input = h('div', { class: 'act-box' },
-      h('label', { for: 'act', class: 'act-label' }, '行動'),
+      h('div', { class: 'act-top' }, h('label', { for: 'act', class: 'act-label' }, `${s.pc.name || 'あなた'}の行動`),
+        h('span', { class: 'mini-status num' }, `HP ${s.pc.state.hp}/${d.hp}　MP ${s.pc.state.mp}/${d.mp}`)),
       ta,
-      h('div', { class: 'filters' }, hints.map((t) => h('button', { type: 'button', class: 'filter', disabled: st.busy, onclick: () => { const a = $('#act'); a.value = t; a.focus(); } }, t))),
+      h('div', { class: 'filters quick' }, hints.map((t) => h('button', { type: 'button', class: 'filter', disabled: st.busy, onclick: () => { const a = $('#act'); a.value = t; a.focus(); } }, t))),
       h('div', { class: 'row-actions' },
         h('button', { type: 'button', class: 'btn primary', id: 'btn-act', disabled: st.busy || !st.gm?.available, onclick: submit }, st.busy ? '進行中…' : '行動する'),
         st.busy ? h('button', { type: 'button', class: 'btn', onclick: () => st.ctl?.abort() }, '中止') : null,
-        h('span', { class: 'hint' }, 'Ctrl+Enter でも送れます')),
+        h('span', { class: 'hint keys' }, 'Ctrl+Enter でも送れます')),
       !st.gm?.available ? h('p', { class: 'hint' }, 'GMのAIは claude.ai 上でこのページを開いたときに動きます。') : null,
       st.error ? h('p', { class: 'status error' }, st.error) : null);
   } else if (s.status === 'down') {
@@ -322,8 +349,8 @@ function renderMain() {
   } else if (s.status === 'ended') {
     input = renderEnd();
   }
-  return h('main', { class: 'sheet play-main' },
-    h('div', { class: 'log', id: 'log' }, entries, renderLive()),
+  return h('main', { class: 'play-main' },
+    h('div', { class: `log${st.follow ? ' follow' : ''}`, id: 'log' }, entries, renderLive()),
     input);
 }
 
@@ -347,7 +374,7 @@ function renderSide() {
   const d = derivedValues(st.rules, pc);
   const npcs = presentNpcs(s);
   const allClues = s.scenario.locations.flatMap((l) => l.clues ?? []);
-  return h('aside', { class: 'sheet play-side' },
+  return h('aside', { class: 'window play-side', 'aria-label': 'ステータス' },
     h('div', { class: 'sec' },
       h('h2', {}, pc.name || '名前なし'),
       bar('HP', pc.state.hp, d.hp, pc.state.hp <= d.hp / 3 ? 'over' : ''),
@@ -416,8 +443,10 @@ async function submit() {
   const s = st.s;
   const rules = st.rules;
   const ctl = new AbortController();
-  Object.assign(st, { busy: true, ctl, error: '', live: { action: text, phase: 'GMが裁定しています…' } });
+  Object.assign(st, { busy: true, ctl, error: '', follow: true, live: { action: text, phase: 'GMが裁定しています…' } });
+  if (input) input.value = '';
   render();
+  showLast();
 
   // ① 裁定（差し戻しは1回まで）
   let adj;

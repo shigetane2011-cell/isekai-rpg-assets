@@ -11,7 +11,8 @@
         "max": 4
       },
       "pvp": "zones",
-      "file": "scenarios/starfall_altar/scenario.json"
+      "file": "scenarios/starfall_altar/scenario.json",
+      "cover": "altar"
     }
   ]
 }

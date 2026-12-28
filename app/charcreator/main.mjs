@@ -3,6 +3,7 @@
 import { validateCharacter, skillValue, derivedValues, skillDef, traitCost, buildRules, hasPastLife, canTakeSpecial } from '../../engine/points.mjs';
 import { worldExtension } from '../../engine/validate.mjs';
 import { listWorlds, getWorld } from '../catalog.mjs';
+import { thumbImg, ORIGIN_ART } from '../art.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
@@ -217,8 +218,12 @@ function renderSummary() {
   const overCap = Object.entries(r.skillValues).filter(([, v]) => v !== null && v > c.skillValueCap);
   const row = (label, n, note) => h('tr', {}, h('td', {}, label, note ? h('span', { class: 'meta' }, ` ${note}`) : null), h('td', { class: 'n' }, n));
   const aside = $('#summary');
+  const at = state.ch.attributes;
+  const type = originDefOf(state.data, state.ch.origin);
   aside.replaceChildren(
     h('div', { class: 'sec' },
+      h('h2', {}, state.ch.name || '名前なし'),
+      h('p', { class: 'who-line' }, [type?.name, state.world?.title].filter(Boolean).join(' ／ ')),
       h('div', { class: 'meter' },
         h('div', { class: 'big' }, h('span', {}, '残りポイント'), h('strong', { class: over ? 'over num' : 'num' }, b.unspent)),
         h('div', { class: 'bar' }, h('span', { class: over ? 'over' : '', style: `width:${pct}%` })),
@@ -227,6 +232,20 @@ function renderSummary() {
           h('input', { id: 'f-total', type: 'number', min: 50, max: 500, step: 5, value: state.ch.pointsTotal, class: 'num' }),
         ),
       ),
+      h('ul', { class: 'issues', 'aria-label': '確認事項' }, issues),
+      overCap.length ? h('button', { class: 'btn small', type: 'button', id: 'btn-cap', onclick: fixOverCap }, `上限を超えた技能を${c.skillValueCap}以内に下げる`) : null,
+    ),
+    h('div', { class: 'sec' },
+      h('dl', { class: 'stats main-stats' }, [['筋力', at.st], ['敏捷', at.dx], ['知力', at.iq], ['体力', at.ht]].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', { class: 'num' }, v)))),
+      h('dl', { class: 'stats' }, [['HP', d.hp], ['MP', d.mp], ['意志', d.will], ['知覚', d.per], ['速度', d.speed], ['回避', d.dodge], ['筋力ボ', fmtSigned(d.str_bonus)], ['反応', fmtSigned(d.reaction)]]
+        .map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', { class: 'num' }, v)))),
+    ),
+    h('div', { class: 'sec' },
+      h('h3', {}, '得意な技能'),
+      top.length ? h('ul', { class: 'top-skills' }, top) : h('p', { class: 'hint' }, 'まだ技能を取っていません'),
+    ),
+    h('div', { class: 'sec' },
+      h('h3', {}, 'ポイントの内訳'),
       h('table', { class: 'bd' },
         h('tbody', {},
           row('能力値', b.attrs),
@@ -238,20 +257,6 @@ function renderSummary() {
           h('tr', { class: 'total' }, h('td', {}, '使用 ／ 合計'), h('td', { class: 'n' }, `${b.spent} / ${b.total}`)),
         ),
       ),
-    ),
-    h('div', { class: 'sec' },
-      h('h3', {}, '派生値'),
-      h('div', { class: 'derived' },
-        ...[['HP', d.hp], ['MP', d.mp], ['意志', d.will], ['知覚', d.per], ['速度', d.speed], ['回避', d.dodge], ['筋力ボ', fmtSigned(d.str_bonus)], ['反応', fmtSigned(d.reaction)]]
-          .map(([k, v]) => h('div', {}, h('span', {}, k), h('b', {}, v))),
-      ),
-      h('h3', {}, '主な技能'),
-      top.length ? h('ul', { class: 'top-skills' }, top) : h('p', { class: 'hint' }, 'まだ技能を取っていません'),
-    ),
-    h('div', { class: 'sec' },
-      h('h3', {}, `確認事項（${r.errors.length ? `問題 ${r.errors.length}件` : '問題なし'}）`),
-      h('ul', { class: 'issues' }, issues),
-      overCap.length ? h('button', { class: 'btn small', type: 'button', id: 'btn-cap', onclick: fixOverCap }, `上限を超えた技能を${c.skillValueCap}以内に下げる`) : null,
     ),
   );
   $('#f-total').addEventListener('change', (e) => {
@@ -310,6 +315,7 @@ function panelOrigin() {
     const radio = h('input', { type: 'radio', name: 'origin-type', id: `ot-${o.id}`, value: o.id, checked: og.type === o.id });
     radio.addEventListener('change', () => { og.type = o.id; commit(); });
     return h('label', { class: `origin-card${og.type === o.id ? ' selected' : ''}`, for: `ot-${o.id}` },
+      thumbImg(ORIGIN_ART[o.id]),
       h('span', { class: 'origin-name' }, radio, o.name),
       h('span', { class: 'origin-desc' }, o.description),
       h('span', { class: 'origin-ex' }, o.examples));

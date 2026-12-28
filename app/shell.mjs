@@ -1,11 +1,16 @@
 // 画面の切り替え。どれも同じページなので、保存領域を共有する。
 //   #world：ワールド工房（GM役）　#create：転生者登録票（プレイヤー）　#scenario：シナリオ工房（GM役）　#play：冒険
 import './charcreator/main.mjs';
-import { showPlay } from './session/main.mjs';
-import { showWorld } from './workshop/world.mjs';
-import { showScenario } from './workshop/scenario.mjs';
+import { setHero, showHero } from './hero.mjs';
+import { showPlay, playState, restorePlay } from './session/main.mjs';
+import { showWorld, worldState, restoreWorld } from './workshop/world.mjs';
+import { showScenario, scenarioState, restoreScenario } from './workshop/scenario.mjs';
 
 const VIEWS = { world: showWorld, create: null, scenario: showScenario, play: showPlay };
+
+setHero('world', { art: 'wasteland', title: 'ワールド工房', lead: '世界をひとつ引くか、ひとことの構想から書き起こす。' });
+setHero('create', { art: 'altar', title: '転生者登録票', lead: 'どの世界に、どんなあなたで降り立つかを決める。' });
+setHero('scenario', { art: 'night', title: 'シナリオ工房', lead: '世界の上で遊ぶ、一回分の冒険を用意する。' });
 
 function route() {
   const name = location.hash.slice(1);
@@ -17,8 +22,19 @@ function route() {
     const a = document.getElementById(`nav-${v}`);
     if (v === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
+  showHero(view);
   VIEWS[view]?.();
 }
 
-window.addEventListener('hashchange', route);
-route();
+function start(saved) {
+  restoreWorld(saved?.world);
+  restoreScenario(saved?.scenario);
+  restorePlay(saved?.play);
+  window.addEventListener('hashchange', route);
+  route();
+}
+
+// ページの新しい版が届いて読み込み直されても、書きかけの世界・シナリオ・行動文と、開いていた冒険を引き継ぐ
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ world: worldState(), scenario: scenarioState(), play: playState() }));
+if (hot?.ready) hot.ready(start); else start(hot?.data ?? {});

@@ -6,8 +6,9 @@ import { createGm } from '../adapters/gm.mjs';
 import { checkRuleData, checkScenario } from '../../engine/validate.mjs';
 import { rulesFor } from '../../engine/resolve.mjs';
 import { listWorlds, getWorld, listScenarios, getScenario, freeId, stripMeta, backgrounds as loadBackgrounds } from '../catalog.mjs';
-import { textField, textArea, issuesBox, aiBox, jsonEditor, sourceTag } from './shared.mjs';
+import { textField, textArea, issuesBox, aiBox, jsonEditor, sourceTag, toEditor } from './shared.mjs';
 import { buildScenarioPrompt } from './prompts.mjs';
+import { thumbImg } from '../art.mjs';
 
 const EXAMPLE = new URL('../../docs/examples/scenario-minimal.json', import.meta.url);
 const ATT = { hostile: '敵対', unfriendly: '威嚇', neutral: '中立', favorable: '好意的', friendly: '友好的' };
@@ -19,6 +20,15 @@ const st = {
   ai: { text: '', busy: false }, opts: { players: '1-4', size: 'normal', pvp: 'off' },
 };
 const root = () => $('#view-scenario');
+
+/** 書きかけのシナリオを引き継ぐ（ページの新しい版が届いたとき）。 */
+export const scenarioState = () => (st.dirty ? { worldId: st.worldId, selected: st.selected, draft: st.draft, dirty: true } : null);
+export function restoreScenario(saved) {
+  if (saved) Object.assign(st, saved);
+}
+
+/** まだ保存していない下書きを開いているか。 */
+const unsaved = () => ['new', 'draft'].includes(st.selected?.source);
 
 export async function showScenario() {
   if (!st.ready) {
@@ -39,7 +49,7 @@ async function setWorld(id, { keepSelection = false } = {}) {
   st.world = id ? stripMeta(await getWorld(id)) : null;
   st.hide = !!st.world?.gacha?.hidden;
   st.list = id ? await listScenarios(id) : [];
-  if (!keepSelection || !st.list.some((s) => s.id === st.selected?.id)) {
+  if (!keepSelection || (!unsaved() && !st.list.some((s) => s.id === st.selected?.id))) {
     if (st.list[0]) await select(st.list[0].id); else { st.selected = null; st.draft = null; }
   }
   render();
@@ -68,13 +78,13 @@ function renderList() {
   worldSel.addEventListener('change', () => setWorld(worldSel.value));
   const items = st.list.map((s) => h('button', {
     type: 'button', class: `lib-row${st.selected?.id === s.id ? ' selected' : ''}`,
-    onclick: async () => { await select(s.id); render(); },
-  }, h('b', {}, s.title || '（無題）'), h('span', { class: 'meta' }, s.players ? `${s.players.min}〜${s.players.max}人` : ''), sourceTag(s.source)));
+    onclick: async () => { await select(s.id); render(); toEditor('view-scenario'); },
+  }, thumbImg(s.cover), h('span', { class: 'lib-text' }, h('b', {}, s.title || '（無題）'), h('span', { class: 'meta' }, s.players ? `${s.players.min}〜${s.players.max}人` : ''), sourceTag(s.source))));
   return h('section', { class: 'sheet ws-list' }, h('div', { class: 'sec' },
     h('h2', {}, 'シナリオ'),
     h('div', { class: 'field' }, h('label', { for: 'sc-world' }, '舞台の世界'), worldSel),
     h('div', { class: 'lib-rows' }, items.length ? items : h('p', { class: 'hint' }, 'この世界のシナリオはまだありません。')),
-    h('button', { type: 'button', class: 'btn', disabled: !st.world, onclick: () => { st.selected = { id: null, source: 'new' }; st.draft = null; st.msg = ''; resetAi(); render(); } }, '新しいシナリオ')));
+    h('button', { type: 'button', class: 'btn', disabled: !st.world, onclick: () => { st.selected = { id: null, source: 'new' }; st.draft = null; st.msg = ''; resetAi(); render(); toEditor('view-scenario'); } }, '新しいシナリオ')));
 }
 
 function condText(c) {

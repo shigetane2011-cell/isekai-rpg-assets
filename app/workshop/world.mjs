@@ -6,9 +6,10 @@ import { createGm } from '../adapters/gm.mjs';
 import { buildRules } from '../../engine/points.mjs';
 import { checkRuleData, checkWorld, worldExtension } from '../../engine/validate.mjs';
 import { listWorlds, getWorld, freeId, stripMeta, worldGacha, backgrounds as loadBackgrounds } from '../catalog.mjs';
-import { textField, textArea, listEditor, issuesBox, aiBox, jsonEditor, sourceTag } from './shared.mjs';
+import { textField, textArea, listEditor, issuesBox, aiBox, jsonEditor, sourceTag, toEditor } from './shared.mjs';
 import { buildWorldPrompt } from './prompts.mjs';
 import { blankGacha, gachaPanel } from './gacha.mjs';
+import { thumbImg } from '../art.mjs';
 import { describeDraw } from '../../engine/gacha.mjs';
 
 const st = {
@@ -26,6 +27,12 @@ function blankWorld() {
     currency: '銀貨', regions: [], factions: [], peoples: [], religion: '', history: '', glossary: [],
     gmGuide: '', secrets: '', backgrounds: [], startingPoints: 120, ruleExtensions: {}, ruleRestrictions: {},
   };
+}
+
+/** 書きかけの世界と、引いたガチャを引き継ぐ（ページの新しい版が届いたとき）。 */
+export const worldState = () => (st.dirty || st.gacha.draw ? { selected: st.selected, draft: st.draft, dirty: st.dirty, gacha: st.gacha } : null);
+export function restoreWorld(saved) {
+  if (saved) Object.assign(st, saved);
 }
 
 export async function showWorld() {
@@ -56,6 +63,7 @@ function startNew(source) {
   resetAi();
   Object.assign(st, { selected: { id: null, source }, draft: source === 'new' ? blankWorld() : null, dirty: false, msg: '' });
   render();
+  toEditor('view-world');
 }
 
 async function select(id) {
@@ -83,8 +91,8 @@ function changed() {
 function renderList() {
   const items = st.list.map((w) => h('button', {
     type: 'button', class: `lib-row${st.selected?.id === w.id ? ' selected' : ''}`,
-    onclick: async () => { await select(w.id); render(); },
-  }, h('b', {}, w.title || '（無題）'), h('span', { class: 'meta' }, w.genre ?? ''), sourceTag(w.source)));
+    onclick: async () => { await select(w.id); render(); toEditor('view-world'); },
+  }, thumbImg(w.cover), h('span', { class: 'lib-text' }, h('b', {}, w.title || '（無題）'), h('span', { class: 'meta' }, w.genre ?? ''), sourceTag(w.source))));
   return h('section', { class: 'sheet ws-list' }, h('div', { class: 'sec' },
     h('h2', {}, 'ワールド'),
     h('div', { class: 'lib-rows' }, items),
@@ -158,9 +166,10 @@ function renderEditor() {
       const set = new Set(w.backgrounds ?? []);
       if (cb.checked) set.add(b.id); else set.delete(b.id);
       w.backgrounds = st.bgs.backgrounds.map((x) => x.id).filter((x) => set.has(x));
+      cb.closest('.art-pick').classList.toggle('on', cb.checked);
       changed();
     });
-    return h('label', { class: 'check', for: `wb-${b.id}` }, cb, b.label);
+    return h('label', { class: `art-pick${cb.checked ? ' on' : ''}`, for: `wb-${b.id}` }, thumbImg(b.id), h('span', {}, cb, b.label));
   });
 
   const rules = buildRules(st.data, worldExtension(w));
@@ -212,9 +221,9 @@ function renderEditor() {
         textArea(w, 'magic', '魔法・超常', { readonly: ro, rows: 3, onChange: changed }))),
     h('div', { class: 'sec' },
       h('h3', {}, '転生者'),
-      h('label', { class: 'check', for: 'w-arrivals' }, arrivals, 'この世界には、別の世界から人が来る（転生・転移・召喚など）'),
-      h('p', { class: 'hint' }, 'キャラクター作成で選べる転生の型'),
-      h('div', { class: 'filters' }, originChecks),
+      ro ? null : h('label', { class: 'check', for: 'w-arrivals' }, arrivals, 'この世界には、別の世界から人が来る（転生・転移・召喚など）'),
+      ro ? readChips('キャラクター作成で選べる転生の型', st.data.origins.origins.filter((o) => re.allowedOrigins?.includes(o.id)).map((o) => o.name))
+        : [h('p', { class: 'hint' }, 'キャラクター作成で選べる転生の型'), h('div', { class: 'filters' }, originChecks)],
       textArea(re, 'fromWorlds', '転生者はどこから来るか', { readonly: ro, rows: 2, placeholder: '例：地球の現代日本から／剣と魔法の異世界から', onChange: changed }),
       textArea(re, 'commonKnowledge', 'この世界で転生者はどう見られているか', { readonly: ro, rows: 2, onChange: changed })),
     h('div', { class: 'sec' },
@@ -240,15 +249,17 @@ function renderEditor() {
         textArea(w, 'gmGuide', 'GMへの指示', { readonly: ro, rows: 3, onChange: changed }),
         textArea(w, 'secrets', '世界の秘密', { readonly: ro, rows: 3, onChange: changed })),
     h('div', { class: 'sec' },
-      h('h3', {}, '場面の背景画像'),
-      h('div', { class: 'filters' }, bgChecks),
+      h('h3', {}, '場面の絵'),
+      h('div', { class: 'art-picks' }, bgChecks),
       jsonEditor({ ruleExtensions: w.ruleExtensions ?? {}, ruleRestrictions: w.ruleRestrictions ?? {} }, {
         label: 'ルールの追加・制限（上級者向け）', readonly: ro,
         onApply: (obj) => { w.ruleExtensions = obj.ruleExtensions ?? {}; w.ruleRestrictions = obj.ruleRestrictions ?? {}; rerender(); },
       }),
       h('p', { class: 'hint' }, `この世界だけの技能 ${(w.ruleExtensions?.skills ?? []).length}・装備 ${(w.ruleExtensions?.equipment ?? []).length}、使えなくした装備 ${(w.ruleRestrictions?.equipment ?? []).length}`),
-      h('div', { id: 'world-issues' }, issuesBox(validation()))));
+      h('div', { id: 'world-issues' }, ro ? null : issuesBox(validation()))));
 }
+
+const readChips = (label, names) => h('div', { class: 'read' }, h('h4', {}, label), h('div', { class: 'filters' }, names.map((n) => h('span', { class: 'pill' }, n))));
 
 function render() {
   if (!st.ready) return;

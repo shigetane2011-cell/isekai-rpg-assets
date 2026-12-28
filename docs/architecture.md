@@ -22,9 +22,12 @@
 ## 2. 層とファイル配置
 
 ```
-character-creator.html  公開するページ「転生者の卓」（#create：登録票、#play：冒険）
+index.html         公開するページ「転生者の卓」の骨組み（#world、#create、#scenario、#play の4画面）
 app/               画面のコード
-  shell.mjs          画面の切り替え
+  style.css          見た目（色・書体・配置）
+  shell.mjs          画面の切り替えと、書きかけの引き継ぎ
+  hero.mjs           画面の上の大きな絵と見出し
+  art.mjs            絵の割り当て（転生の型、ガチャの型）
   adapters/          差し替え可能な境界（10章）
     store.mjs          保存先（Artifactのdb／端末内）：キャラクター、セッション、ログ
     gm.mjs             AI呼び出し（Artifactのsample）
@@ -50,7 +53,8 @@ scenarios/<id>/    個別シナリオ（後から追加する）
   scenario.json
 docs/              設計書と見本データ
 tools/validate.mjs データの整合性点検
-*.jpg *.png        背景・立ち絵の画像
+img/               画面用（wide）と札用（thumb）に軽くした絵。tools/make-images.py が元の画像から作る
+*.jpg *.png        背景・立ち絵の元の画像
 ```
 
 層は上から「エンジン → ルールデータ → ワールド → シナリオ → セッション」で、キャラクターはワールドに属する。決まりは2つある。1つ目は、下の層は上の層を参照するだけで、変更しないこと。2つ目は、ワールドとシナリオは `ruleExtensions` で技能や装備を**足す**ことと、ワールドが `ruleRestrictions` で合わないものを**使えなくする**ことはできても、エンジンの挙動や本体のルールデータの数値を**変える**ことはできないこと。こうしておけば、どんな世界やシナリオを足しても、判定の公平性とポイントの釣り合いは保たれる。
