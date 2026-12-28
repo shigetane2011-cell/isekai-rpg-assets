@@ -1,6 +1,6 @@
 // 転生ガチャの欄：シード値で転生方法・種族・境遇を引き、5つのチート候補から転生技能を選んでポイントで買う。
 import { h } from '../dom.mjs';
-import { wide, focus, ORIGIN_ART } from '../art.mjs';
+import { wide, focus, thumbImg, methodArt, CHEAT_ART } from '../art.mjs';
 import { fateOptions, fateList, drawFate, chooseFate, redrawFate, fitFate, describeFate, fateRecord, fateTotal, looksModern } from '../../engine/fate.mjs';
 import { traitCost } from '../../engine/points.mjs';
 
@@ -88,7 +88,7 @@ function resultCards(f, env, opts, render) {
     const o = d[axis];
     const select = h('select', { id: `fate-${axis}`, 'aria-label': `${LABEL[axis]}を選ぶ` }, list.map((x) => h('option', { value: x.id, selected: x.id === o.id }, `${x.name}（${x.note}）`)));
     select.addEventListener('change', () => change(chooseFate(opts, fate, axis, select.value), axis));
-    const art = axis === 'method' ? ORIGIN_ART[o.origin] : null;
+    const art = axis === 'method' ? methodArt(o) : null;
     const originName = axis === 'method' ? env.data.origins.origins.find((x) => x.id === o.origin)?.name : null;
     const rare = axis === 'race' && list.length > 1 && o.local === false && list.some((x) => x.local);
     return h('div', {
@@ -116,6 +116,7 @@ function resultCards(f, env, opts, render) {
     const need = def.requiresTrait ? env.rules.traits.get(def.requiresTrait) : null;
     const [effect, price] = splitPrice(def.description);
     return h('label', { class: `cheat${on ? ' selected' : ''}${no ? ' off' : ''}${deal('cheats')}`, for: `cheat-${def.id}`, style: `--i:${fresh === 'all' ? i + 3 : i}` },
+      thumbImg(CHEAT_ART[def.group]),
       h('span', { class: 'cheat-top' }, h('span', { class: 'gacha-label' }, groups[def.group] ?? ''), h('b', { class: 'cheat-cost num' }, cost, h('small', {}, def.costPerLevel ? 'pt〜' : 'pt'))),
       h('span', { class: 'cheat-name' }, box, def.name),
       h('span', { class: 'cheat-note' }, `${def.cheat.name !== def.name ? `${def.cheat.name}：` : ''}${def.cheat.note}`),

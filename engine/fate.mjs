@@ -108,7 +108,7 @@ export function fateRecord(opts, fate) {
   const short = (x) => ({ name: x.name, note: x.note });
   return {
     seed: fate.seed,
-    method: short(d.method), race: short(d.race), job: short(d.job),
+    method: { id: d.method.id, origin: d.method.origin, ...short(d.method) }, race: short(d.race), job: short(d.job),
     traits: [...new Set([...d.job.traits, ...d.race.traits, ...d.method.traits])],
     skills: d.job.skills ?? [],
   };

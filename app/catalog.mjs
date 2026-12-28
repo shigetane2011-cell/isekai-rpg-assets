@@ -24,8 +24,10 @@ function fetchFile(path) {
   return fileCache.get(path).then((x) => structuredClone(x));
 }
 
+/** 場所や世界の背景に選べる絵の一覧（札や画面の飾り用の絵は除く）。 */
 export async function backgrounds() {
-  return (await builtin()).backgrounds;
+  const { backgrounds: b } = await builtin();
+  return { ...b, backgrounds: b.backgrounds.filter((x) => x.scene !== false) };
 }
 
 let gachaPromise = null;

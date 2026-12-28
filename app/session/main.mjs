@@ -9,7 +9,7 @@ import { listScenarios, getScenario, getWorld } from '../catalog.mjs';
 import { createFor } from '../charcreator/main.mjs';
 import { setHero } from '../hero.mjs';
 import { looksModern } from '../../engine/fate.mjs';
-import { thumbImg, ORIGIN_ART, PAGE_ART } from '../art.mjs';
+import { thumbImg, characterArt, PAGE_ART } from '../art.mjs';
 import { validateCharacter, derivedValues } from '../../engine/points.mjs';
 import { rulesFor, initSession, currentLocation, presentNpcs, exitsOf, wakeParty } from '../../engine/resolve.mjs';
 import { powersOf, markLine } from '../../engine/powers.mjs';
@@ -146,7 +146,7 @@ function renderLobby() {
     radio.addEventListener('change', () => pickCharacter(i));
     const world = st.worlds.get(ch.worldId ?? DEFAULT_WORLD);
     return h('label', { class: `pick${st.pickChar === i ? ' selected' : ''}`, for: `pc-${i}` },
-      thumbImg(ORIGIN_ART[ch.origin?.type]),
+      thumbImg(characterArt(ch)),
       h('span', { class: 'pick-title' }, radio, ch.name || '名前なし', ch._sample ? h('span', { class: 'meta' }, '見本') : null),
       h('span', { class: 'meta' }, `世界：${world?.title ?? ch.worldId ?? '不明'}${ch.worldId ? '' : '（未設定のためアストラとして扱う）'}`),
       h('span', { class: 'pick-desc' }, (ch.concept || '').slice(0, 60)),

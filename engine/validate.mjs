@@ -133,7 +133,7 @@ export function checkRuleData(data, backgrounds) {
   const tagSet = new Set(Object.keys(data.skills.tags));
   const bandIds = new Set(data.core.combat.rangeBands.map((b) => b.id));
   const ctx = { data, tagSet, bandIds, traitIds: new Set(), skillIds: null, allEquip: new Set(data.equipment.equipment.map((e) => e.id)), equipIds: new Set(),
-    bgIds: new Set((backgrounds?.backgrounds ?? []).map((b) => b.id)), originIds: new Set(), arrivalIds: new Set() };
+    bgIds: new Set((backgrounds?.backgrounds ?? []).filter((b) => b.scene !== false).map((b) => b.id)), originIds: new Set(), arrivalIds: new Set() };
   const preTraitIds = new Set([...data.traits.traits, ...data.reincarnation.reincarnation].map((t) => t.id));
   ctx.skillIds = checkSkills(data.skills.skills, tagSet, preTraitIds, errors);
   checkTraitList(data.traits.traits, ['advantage', 'disadvantage'], ctx, errors);

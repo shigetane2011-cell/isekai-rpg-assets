@@ -88,7 +88,7 @@
 
 ### backgrounds.json
 
-シナリオが使う背景画像の一覧。シナリオは画像ファイル名ではなく `id` で指定する。画像の置き場所が変わっても、ここを直すだけで済む。
+シナリオが使う背景画像の一覧。シナリオは画像ファイル名ではなく `id` で指定する。画像の置き場所が変わっても、ここを直すだけで済む。`scene: false` の絵は札や画面の飾り用で、場所や世界の背景の選択肢には出さず、指定すると点検でエラーになる。
 
 ## 2. キャラクター
 
@@ -123,7 +123,7 @@
 }
 ```
 
-転生ガチャで作ったキャラクターは `origin.fate` に引いた結果 `{ seed, method, race, job, traits, skills, cheats }` を持つ。`method`・`race`・`job` は `{ name, note }`、`traits`・`skills` は勧めるもののid、`cheats` はガチャで選んだ転生技能のid（AIの配分案でも外さない）。`present.race`（種族）は描写のための文字で、数値には影響しない。
+転生ガチャで作ったキャラクターは `origin.fate` に引いた結果 `{ seed, method, race, job, traits, skills, cheats }` を持つ。`method`・`race`・`job` は `{ name, note }`（`method` は札の絵を選ぶための `id` と `origin` も持つ）、`traits`・`skills` は勧めるもののid、`cheats` はガチャで選んだ転生技能のid（AIの配分案でも外さない）。`present.race`（種族）は描写のための文字で、数値には影響しない。
 
 冒険の間だけの記録は `state` に入る：`used`（力ごとの使った回数）、`marks`（反動や変身などの一時的な印。`{ name, until, left, mods }`）、`borrowed`（奪った・真似た技能）。
 

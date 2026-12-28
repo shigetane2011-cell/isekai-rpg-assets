@@ -293,6 +293,7 @@ ul.plain li.closed { color: var(--muted); }
 .gacha-row.card-type { grid-column: 1 / -1; min-height: 230px; justify-content: flex-end; color: #fff; background: var(--dusk) center 40% / cover; position: relative; isolation: isolate; overflow: hidden; }
 .card-type::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, rgb(26 14 46 / .94), rgb(26 14 46 / .4) 75%); }
 .card-type .gacha-note { color: #e5dbf5; max-width: 42em; }
+@media (min-width: 900px) { .fate-method.card-type::before { background: linear-gradient(to right, rgb(26 14 46 / .92) 12%, rgb(26 14 46 / .55) 42%, rgb(26 14 46 / .08) 72%); } }
 .gacha-label { font-size: 14px; font-weight: 700; color: var(--accent); display: flex; justify-content: space-between; gap: 8px; }
 .card-type .gacha-label { color: #ffc199; }
 .gacha-name { font: 700 24px/1.35 var(--font-display); text-wrap: balance; }
@@ -315,11 +316,12 @@ ul.plain li.closed { color: var(--muted); }
 #fate-sec .gacha-row { background-color: var(--ground); }
 #fate-sec .gacha-row.card-type { background-color: var(--dusk); }
 .fate-rows .gacha-row:not(.card-type) { grid-column: span 3; min-height: 180px; }
-.card-type .pill { background: rgb(255 255 255 / .18); color: #fff; }
+.card-type .pill { background: rgb(26 14 46 / .72); color: #fff; }
 #fate-sec h3 { font: 700 22px/1.4 var(--font-display); }
 .cheat-sum b { font-size: 28px; line-height: 1; color: var(--gold); }
 .cheats { display: grid; grid-template-columns: repeat(auto-fit, minmax(208px, 1fr)); gap: 14px; }
 .cheat { display: flex; flex-direction: column; gap: 6px; background: var(--ground); border-radius: 14px; padding: 16px; cursor: pointer; outline: 3px solid transparent; outline-offset: 2px; font-size: 14px; line-height: 1.65; }
+.cheat .thumb { width: calc(100% + 32px); max-width: none; margin: -16px -16px 6px; aspect-ratio: 16 / 9; border-radius: 14px 14px 0 0; }
 .cheat:hover { outline-color: var(--line); }
 .cheat:has(:focus-visible) { outline-color: var(--accent); }
 .cheat.selected { outline-color: var(--gold); background: var(--gold-soft); }
@@ -347,7 +349,7 @@ ul.plain li.closed { color: var(--muted); }
 .lobby h3 { margin-top: 10px; }
 .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
 .picks:has(.wide-pick) { grid-template-columns: minmax(0, 1fr); }
-.pick { grid-template-columns: 120px minmax(0, 1fr); padding: 0 0 14px; column-gap: 0; grid-template-rows: auto; }
+.pick { grid-template-columns: 120px minmax(0, 1fr); padding: 0 0 14px; column-gap: 0; grid-template-rows: repeat(5, auto) 1fr; }
 .pick .thumb { grid-row: 1 / span 6; height: calc(100% + 14px); aspect-ratio: auto; min-height: 120px; }
 .pick > :nth-child(2) { margin-top: 14px; }
 .wide-pick { grid-template-columns: minmax(0, 42%) minmax(0, 1fr); }

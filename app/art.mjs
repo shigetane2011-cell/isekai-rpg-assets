@@ -6,6 +6,15 @@ export const thumb = (id) => `img/thumb/${id}.jpg`;
 
 /** 転生の型の絵。 */
 export const ORIGIN_ART = { native: 'village', awakened: 'awakening', reborn: 'sacred', transferred: 'platform', summoned: 'altar', possessed: 'noble', other: 'ruins' };
+/** 転生方法に専用の絵があるもの（id は data/templates/character-gacha.json の methods）。なければ型の絵を使う。 */
+const METHOD_ART = {
+  animal: 'beast_dawn', corpse: 'crypt', lab_summon: 'laboratory', weapon_summon: 'laboratory', implanted: 'laboratory', bargain: 'pact', inheritance: 'pact',
+};
+export const methodArt = (m) => METHOD_ART[m?.id] ?? ORIGIN_ART[m?.origin];
+/** キャラクターの札の絵。ガチャで引いた後に型を変えていたら、今の型の絵にする。 */
+export const characterArt = (ch) => { const m = ch?.origin?.fate?.method; return m?.origin && m.origin === ch.origin.type ? methodArt(m) : ORIGIN_ART[ch?.origin?.type]; };
+/** チートの分類の絵（id は data/rules/reincarnation.json の groups）。 */
+export const CHEAT_ART = { battle: 'cheat_battle', magic: 'cheat_magic', mind: 'cheat_mind', sense: 'cheat_sense', move: 'cheat_move', life: 'cheat_life' };
 /** 世界ガチャの型の絵。 */
 export const WORLD_TYPE_ART = { isekai: 'city', reverse: 'tokyo', dungeon: 'dungeon_gate', story: 'ballroom', bridge: 'closet_door' };
 
@@ -24,6 +33,8 @@ const FOCUS = {
   ruins: [40, 38], sacred: [60, 45], underworld: [45, 45], village: [55, 42], wasteland: [72, 30],
   closet_door: [46, 36], explorer_hall: [48, 14], ballroom: [60, 27], awakening: [61, 32], steam_city: [56, 16],
   dungeon_gate: [66, 34], platform: [52, 42], school: [54, 36], shopping_street: [50, 46], tokyo: [50, 34],
+  beast_dawn: [75, 30], laboratory: [68, 36], crypt: [70, 50], pact: [70, 45],
+  cheat_battle: [50, 40], cheat_magic: [50, 45], cheat_mind: [50, 45], cheat_sense: [50, 42], cheat_move: [52, 30], cheat_life: [50, 62],
 };
 export const focusOf = (id) => FOCUS[id] ?? [50, 42];
 export const focus = (id) => { const [x, y] = focusOf(id); return `${x}% ${y}%`; };

@@ -1,5 +1,5 @@
 {
-  "note": "シナリオは場所の背景を id で指定する。file は元の画像、wide は画面全体に敷く背景用（幅は最大2048）、thumb は札用（480×300）。",
+  "note": "シナリオは場所の背景を id で指定する。file は元の画像、wide は画面全体に敷く背景用（幅は最大2048）、thumb は札用（480×300）。 scene が false のものは札や画面の飾りで、場所の背景には選べない。",
   "backgrounds": [
     {
       "id": "village",
@@ -154,6 +154,82 @@
       "label": "現代の大都市",
       "wide": "img/wide/tokyo.jpg",
       "thumb": "img/thumb/tokyo.jpg"
+    },
+    {
+      "id": "beast_dawn",
+      "file": "beast_dawn.jpg",
+      "label": "朝霧の水辺",
+      "wide": "img/wide/beast_dawn.jpg",
+      "thumb": "img/thumb/beast_dawn.jpg"
+    },
+    {
+      "id": "laboratory",
+      "file": "laboratory.jpg",
+      "label": "地下の研究室",
+      "wide": "img/wide/laboratory.jpg",
+      "thumb": "img/thumb/laboratory.jpg"
+    },
+    {
+      "id": "crypt",
+      "file": "crypt.jpg",
+      "label": "月夜の墓所",
+      "wide": "img/wide/crypt.jpg",
+      "thumb": "img/thumb/crypt.jpg"
+    },
+    {
+      "id": "pact",
+      "file": "pact.jpg",
+      "label": "闇に差す光の手",
+      "wide": "img/wide/pact.jpg",
+      "thumb": "img/thumb/pact.jpg"
+    },
+    {
+      "id": "cheat_battle",
+      "file": "cheat_battle.jpg",
+      "label": "チート：戦い",
+      "scene": false,
+      "wide": "img/wide/cheat_battle.jpg",
+      "thumb": "img/thumb/cheat_battle.jpg"
+    },
+    {
+      "id": "cheat_magic",
+      "file": "cheat_magic.jpg",
+      "label": "チート：魔力と奇跡",
+      "scene": false,
+      "wide": "img/wide/cheat_magic.jpg",
+      "thumb": "img/thumb/cheat_magic.jpg"
+    },
+    {
+      "id": "cheat_mind",
+      "file": "cheat_mind.jpg",
+      "label": "チート：心と人づきあい",
+      "scene": false,
+      "wide": "img/wide/cheat_mind.jpg",
+      "thumb": "img/thumb/cheat_mind.jpg"
+    },
+    {
+      "id": "cheat_sense",
+      "file": "cheat_sense.jpg",
+      "label": "チート：見抜く・調べる",
+      "scene": false,
+      "wide": "img/wide/cheat_sense.jpg",
+      "thumb": "img/thumb/cheat_sense.jpg"
+    },
+    {
+      "id": "cheat_move",
+      "file": "cheat_move.jpg",
+      "label": "チート：移動と隠密",
+      "scene": false,
+      "wide": "img/wide/cheat_move.jpg",
+      "thumb": "img/thumb/cheat_move.jpg"
+    },
+    {
+      "id": "cheat_life",
+      "file": "cheat_life.jpg",
+      "label": "チート：暮らしと道具",
+      "scene": false,
+      "wide": "img/wide/cheat_life.jpg",
+      "thumb": "img/thumb/cheat_life.jpg"
     }
   ],
   "portraits": [
