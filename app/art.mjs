@@ -31,6 +31,8 @@ const FOCUS = {
   closet_door: [46, 36], explorer_hall: [48, 14], ballroom: [60, 27], awakening: [61, 32], steam_city: [56, 16],
   dungeon_gate: [66, 34], platform: [52, 42], school: [54, 36], shopping_street: [50, 46], tokyo: [50, 34],
   beast_dawn: [75, 30], laboratory: [68, 36], crypt: [70, 50], pact: [70, 45],
+  port: [68, 36], snow_mountain: [74, 24], crystal_cave: [60, 34], throne_room: [58, 30], bazaar: [68, 30],
+  sky_island: [68, 30], prison: [53, 37], highway: [62, 40], apartment: [58, 38], abandoned_hospital: [53, 44],
   cheat_battle: [50, 40], cheat_magic: [50, 45], cheat_mind: [50, 45], cheat_sense: [50, 42], cheat_move: [52, 30], cheat_life: [50, 62],
   bg_world: [54, 33], bg_create: [70, 34], bg_create_modern: [61, 28], bg_scenario: [55, 31], bg_lobby: [78, 38], bg_lobby_modern: [50, 28],
   bg_fate: [52, 32], bg_ending: [66, 31], bg_down: [56, 12, 1.4], bg_road: [60, 30],

@@ -184,6 +184,76 @@
       "thumb": "img/thumb/pact.jpg"
     },
     {
+      "id": "port",
+      "file": "port.jpg",
+      "label": "夕暮れの港",
+      "wide": "img/wide/port.jpg",
+      "thumb": "img/thumb/port.jpg"
+    },
+    {
+      "id": "snow_mountain",
+      "file": "snow_mountain.jpg",
+      "label": "吹雪の峠",
+      "wide": "img/wide/snow_mountain.jpg",
+      "thumb": "img/thumb/snow_mountain.jpg"
+    },
+    {
+      "id": "crystal_cave",
+      "file": "crystal_cave.jpg",
+      "label": "水晶の洞窟と地底湖",
+      "wide": "img/wide/crystal_cave.jpg",
+      "thumb": "img/thumb/crystal_cave.jpg"
+    },
+    {
+      "id": "throne_room",
+      "file": "throne_room.jpg",
+      "label": "玉座の間",
+      "wide": "img/wide/throne_room.jpg",
+      "thumb": "img/thumb/throne_room.jpg"
+    },
+    {
+      "id": "bazaar",
+      "file": "bazaar.jpg",
+      "label": "灯籠の夜市",
+      "wide": "img/wide/bazaar.jpg",
+      "thumb": "img/thumb/bazaar.jpg"
+    },
+    {
+      "id": "sky_island",
+      "file": "sky_island.jpg",
+      "label": "雲の上の浮島",
+      "wide": "img/wide/sky_island.jpg",
+      "thumb": "img/thumb/sky_island.jpg"
+    },
+    {
+      "id": "prison",
+      "file": "prison.jpg",
+      "label": "地下の牢獄",
+      "wide": "img/wide/prison.jpg",
+      "thumb": "img/thumb/prison.jpg"
+    },
+    {
+      "id": "highway",
+      "file": "highway.jpg",
+      "label": "麦畑の街道",
+      "wide": "img/wide/highway.jpg",
+      "thumb": "img/thumb/highway.jpg"
+    },
+    {
+      "id": "apartment",
+      "file": "apartment.jpg",
+      "label": "夜の一人暮らしの部屋",
+      "wide": "img/wide/apartment.jpg",
+      "thumb": "img/thumb/apartment.jpg"
+    },
+    {
+      "id": "abandoned_hospital",
+      "file": "abandoned_hospital.jpg",
+      "label": "廃病院の廊下",
+      "wide": "img/wide/abandoned_hospital.jpg",
+      "thumb": "img/thumb/abandoned_hospital.jpg"
+    },
+    {
       "id": "cheat_battle",
       "file": "cheat_battle.jpg",
       "label": "チート：戦い",

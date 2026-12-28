@@ -164,9 +164,9 @@ function renderEditor() {
   const bgChecks = st.bgs.backgrounds.map((b) => {
     const cb = h('input', { type: 'checkbox', id: `wb-${b.id}`, checked: (w.backgrounds ?? []).includes(b.id), disabled: ro });
     cb.addEventListener('change', () => {
-      const set = new Set(w.backgrounds ?? []);
-      if (cb.checked) set.add(b.id); else set.delete(b.id);
-      w.backgrounds = st.bgs.backgrounds.map((x) => x.id).filter((x) => set.has(x));
+      // 先頭は世界の表紙になるので、いまの並びは崩さない
+      w.backgrounds = (w.backgrounds ?? []).filter((x) => x !== b.id);
+      if (cb.checked) w.backgrounds.push(b.id);
       cb.closest('.art-pick').classList.toggle('on', cb.checked);
       changed();
     });

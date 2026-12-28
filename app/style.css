@@ -270,7 +270,7 @@ table.bd tr.total td { border-bottom: 0; font-weight: 700; }
 .art-pick .thumb { aspect-ratio: 16 / 9; }
 .art-pick:not(.on) .thumb { filter: grayscale(.85) brightness(.8); }
 .art-pick span { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
-.art-pick input { width: 18px; height: 18px; accent-color: var(--accent); }
+.art-pick input { flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
 .issues-box { display: grid; gap: 8px; }
 .sc-preview { display: grid; gap: 14px; }
 .sc-preview h3 { margin-top: 14px; }
