@@ -29,15 +29,17 @@ function pcBlock(rules, data, s) {
   const items = (pc.equipment ?? []).map((e) => `${e.id}(${rules.equipment.get(e.id)?.name ?? e.id}${(e.qty ?? 1) > 1 ? `×${e.qty}` : ''}${e.equipped ? '・装備中' : ''})`);
   const og = pc.origin ?? {};
   const ot = data.origins?.origins.find((o) => o.id === og.type);
+  const past = ot?.reincarnated !== false;
   const originLines = [
     ot ? `転生の型: ${ot.name}。GMの観点: ${ot.gmHooks}` : null,
-    og.past?.world ? `前世の世界: ${og.past.world}` : null,
-    og.past?.occupation ? `前世: ${[og.past.name, og.past.age, og.past.occupation].filter(Boolean).join('、')}` : null,
-    og.past?.trigger ? `転生のきっかけ: ${og.past.trigger}` : null,
-    og.encounter?.words ? `転生の場面: ${og.encounter.words}` : null,
+    past && og.past?.world ? `前世の世界: ${og.past.world}` : null,
+    past && og.past?.occupation ? `前世: ${[og.past.name, og.past.age, og.past.occupation].filter(Boolean).join('、')}` : null,
+    past && og.past?.trigger ? `転生のきっかけ: ${og.past.trigger}` : null,
+    past && og.encounter?.words ? `転生の場面: ${og.encounter.words}` : null,
+    og.type === 'awakened' && og.awakening ? `力に目覚めたきっかけ: ${og.awakening}` : null,
     og.present?.standing || og.present?.appearance ? `今: ${[og.present.appearance, og.present.age, og.present.standing].filter(Boolean).join('、')}` : null,
-    og.regret ? `前世の心残り: ${og.regret}` : null,
-    og.goal ? `今世の目的: ${og.goal}` : null,
+    og.regret ? `${ot?.reincarnated === false ? '' : '前世の'}心残り: ${og.regret}` : null,
+    og.goal ? `${ot?.reincarnated === false ? '' : '今世の'}目的: ${og.goal}` : null,
   ].filter(Boolean);
   return `## PC：${pc.name || '名前なし'}
 人物像: ${pc.concept || '（未記入）'}

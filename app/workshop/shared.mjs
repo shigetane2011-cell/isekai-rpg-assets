@@ -49,15 +49,15 @@ export function issuesBox(result) {
 
 /**
  * 「AIに頼む」欄。mode は 'draft'（構想から下書き）か 'revise'（指示で手直し）。
- * run(text, signal) は Promise を返す。結果の反映は呼び出し側が行う。
+ * run(text, signal) は Promise を返す。結果の反映は呼び出し側が行う。optional なら、何も書かなくても頼める。
  */
-export function aiBox(state, { title, placeholder, buttonLabel, available, run, extra = null, hint }) {
+export function aiBox(state, { title, placeholder, buttonLabel, available, run, extra = null, hint, optional = false }) {
   const id = `ai-${Math.random().toString(36).slice(2, 7)}`;
   const ta = h('textarea', { id, rows: 3, maxlength: 1500, placeholder, disabled: state.busy });
   ta.value = state.text ?? '';
   ta.addEventListener('input', () => { state.text = ta.value; });
   const go = async () => {
-    if (!ta.value.trim() || state.busy) return;
+    if ((!optional && !ta.value.trim()) || state.busy) return;
     const ctl = new AbortController();
     Object.assign(state, { busy: true, ctl, message: '', isError: false });
     state.rerender?.();
@@ -65,7 +65,7 @@ export function aiBox(state, { title, placeholder, buttonLabel, available, run, 
       const msg = await run(ta.value.trim(), ctl.signal);
       Object.assign(state, { busy: false, ctl: null, message: msg ?? '', isError: false });
     } catch (e) {
-      Object.assign(state, { busy: false, ctl: null, message: e.code === 'cancelled' ? '中止しました。' : (e.message ?? String(e)), isError: e.code !== 'cancelled' });
+      Object.assign(state, { busy: false, ctl: null, ...(e.code === 'cancelled' || ctl.signal.aborted ? { message: '中止しました。', isError: false } : { message: e.message ?? String(e), isError: true }) });
     }
     state.rerender?.();
   };

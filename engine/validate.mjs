@@ -91,7 +91,7 @@ export function checkRuleData(data, backgrounds) {
   const tagSet = new Set(Object.keys(data.skills.tags));
   const bandIds = new Set(data.core.combat.rangeBands.map((b) => b.id));
   const ctx = { data, tagSet, bandIds, traitIds: new Set(), skillIds: null, equipIds: new Set(),
-    bgIds: new Set((backgrounds?.backgrounds ?? []).map((b) => b.id)), originIds: new Set() };
+    bgIds: new Set((backgrounds?.backgrounds ?? []).map((b) => b.id)), originIds: new Set(), arrivalIds: new Set() };
   const preTraitIds = new Set([...data.traits.traits, ...data.reincarnation.reincarnation].map((t) => t.id));
   ctx.skillIds = checkSkills(data.skills.skills, tagSet, preTraitIds, errors);
   checkTraitList(data.traits.traits, ['advantage', 'disadvantage'], ctx, errors);
@@ -108,7 +108,8 @@ export function checkRuleData(data, backgrounds) {
     if (ctx.originIds.has(o.id)) errors.push(`転生の型 ${o.id}: id 重複`);
     ctx.originIds.add(o.id);
     if (!o.name || !o.description || !o.gmHooks) errors.push(`転生の型 ${o.id}: name / description / gmHooks がない`);
-    if (typeof o.reincarnated !== 'boolean') errors.push(`転生の型 ${o.id}: reincarnated は true/false`);
+    if (typeof o.reincarnated !== 'boolean' || typeof o.specialSkills !== 'boolean') errors.push(`転生の型 ${o.id}: reincarnated / specialSkills は true/false`);
+    if (o.reincarnated) ctx.arrivalIds.add(o.id);
     for (const t of o.suggestedTraits ?? []) if (!ctx.traitIds.has(t)) errors.push(`転生の型 ${o.id}: 勧める特徴 "${t}" が未定義`);
   }
   for (const t of data.traits.traits.filter((x) => x.grantedBy)) {
@@ -166,7 +167,7 @@ export function checkWorld(ctx, world) {
   const allowed = listOf(re.allowedOrigins);
   if (!allowed.length) errors.push('reincarnation.allowedOrigins（選べる転生の型）が空');
   for (const o of allowed) if (!ctx.originIds.has(o)) errors.push(`選べる転生の型 "${o}" は定義されていない`);
-  if (re.arrivals === false && allowed.some((o) => o !== 'native')) errors.push('転生者が来ない世界では、選べる型は現地人（native）だけにする');
+  if (re.arrivals === false && allowed.some((o) => ctx.arrivalIds.has(o))) errors.push('転生者が来ない世界では、選べる型は現地人（native）と覚醒者（awakened）だけにする');
   for (const [key, label] of [['regions', '地域'], ['factions', '勢力'], ['peoples', '種族・民']]) {
     const ids = new Set();
     for (const x of listOf(w[key])) {

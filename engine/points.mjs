@@ -55,6 +55,11 @@ function levelOf(def, entry) {
   return entry.level ?? (def.costPerLevel ? def.minLevel ?? 1 : 0);
 }
 
+/** 前世のある型か（前世の欄と「前世の知識」の前提）。型が未選択なら、あるものとして扱う。 */
+export const hasPastLife = (originDef) => originDef?.reincarnated !== false;
+/** 転生技能（覚醒者では「覚醒スキル」）を取れる型か。 */
+export const canTakeSpecial = (originDef) => originDef?.specialSkills !== false;
+
 /** 転生の型によって自動で付く特徴（現地人の「土地の者」など）。 */
 export function grantedTraits(rules, ch) {
   const type = ch.origin?.type;
@@ -229,8 +234,13 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
   if (originType && rules.allowedOrigins && !rules.allowedOrigins.includes(originType)) {
     errors.push(`この世界では、転生の型「${originDef?.name ?? originType}」は選べません`);
   }
-  if (originDef && originDef.reincarnated === false && (ch.reincarnation ?? []).length) {
+  if (originDef && !canTakeSpecial(originDef) && (ch.reincarnation ?? []).length) {
     errors.push(`${originDef.name}は転生技能を取れません（転生していないため）`);
+  } else if (originDef && !hasPastLife(originDef)) {
+    for (const e of ch.reincarnation ?? []) {
+      const def = rules.reincarnation.get(e.id);
+      if (def?.requiresPastLife) errors.push(`${originDef.name}には前世がないので、「${def.name}」は取れません`);
+    }
   }
 
   if (previous) {

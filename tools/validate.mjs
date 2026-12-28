@@ -8,6 +8,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildRules, validateCharacter, isValidSkillPoints } from '../engine/points.mjs';
 import { checkRuleData, checkWorld, checkScenario, worldExtension } from '../engine/validate.mjs';
+import { checkTemplate } from '../engine/gacha.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
@@ -26,6 +27,10 @@ const data = Object.fromEntries(['core', 'skills', 'traits', 'reincarnation', 'e
 const backgrounds = readJson(join(ROOT, 'data/backgrounds.json'));
 const base = checkRuleData(data, backgrounds);
 report('ルールデータ', base.errors, base.notes);
+{
+  const r = checkTemplate(readJson(join(ROOT, 'data/templates/world-gacha.json')), base.ctx.originIds);
+  report('世界ガチャの抽選表 data/templates/world-gacha.json', r.errors, r.notes);
+}
 
 // 組み込みのワールド（シナリオの点検で参照する）
 const worlds = new Map();

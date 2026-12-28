@@ -4,6 +4,7 @@ import { createStore } from './adapters/store.mjs';
 const WORLD_INDEX = new URL('../worlds/index.json', import.meta.url);
 const SCENARIO_INDEX = new URL('../scenarios/index.json', import.meta.url);
 const BACKGROUNDS = new URL('../data/backgrounds.json', import.meta.url);
+const WORLD_GACHA = new URL('../data/templates/world-gacha.json', import.meta.url);
 
 let builtinPromise = null;
 function builtin() {
@@ -23,6 +24,13 @@ function fetchFile(path) {
 
 export async function backgrounds() {
   return (await builtin()).backgrounds;
+}
+
+let gachaPromise = null;
+/** 世界ガチャの抽選表。 */
+export function worldGacha() {
+  gachaPromise ??= fetch(WORLD_GACHA).then((r) => r.json());
+  return gachaPromise;
 }
 
 /** ワールドの一覧。各要素は { id, title, genre, summary, source: 'builtin' | 'mine' }。 */

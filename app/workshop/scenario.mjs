@@ -15,6 +15,7 @@ const ATT = { hostile: '敵対', unfriendly: '威嚇', neutral: '中立', favora
 const st = {
   ready: false, data: null, ctx: null, bgs: null, store: null, gm: null, example: null,
   worlds: [], worldId: null, world: null, list: [], selected: null, draft: null, dirty: false, msg: '',
+  hide: false,
   ai: { text: '', busy: false }, opts: { players: '1-4', size: 'normal', pvp: 'off' },
 };
 const root = () => $('#view-scenario');
@@ -36,6 +37,7 @@ export async function showScenario() {
 async function setWorld(id, { keepSelection = false } = {}) {
   st.worldId = id;
   st.world = id ? stripMeta(await getWorld(id)) : null;
+  st.hide = !!st.world?.gacha?.hidden;
   st.list = id ? await listScenarios(id) : [];
   if (!keepSelection || !st.list.some((s) => s.id === st.selected?.id)) {
     if (st.list[0]) await select(st.list[0].id); else { st.selected = null; st.draft = null; }
@@ -49,6 +51,12 @@ async function select(id) {
   st.draft = s ? stripMeta(s) : null;
   st.dirty = false;
   st.msg = '';
+  resetAi();
+}
+
+/** 考え中のAIを止めて、欄を空に戻す。別のシナリオへ移った後に、前の結果で上書きされないようにする。 */
+function resetAi() {
+  st.ai.ctl?.abort();
   st.ai = { text: '', busy: false, rerender: render };
 }
 
@@ -66,7 +74,7 @@ function renderList() {
     h('h2', {}, 'シナリオ'),
     h('div', { class: 'field' }, h('label', { for: 'sc-world' }, '舞台の世界'), worldSel),
     h('div', { class: 'lib-rows' }, items.length ? items : h('p', { class: 'hint' }, 'この世界のシナリオはまだありません。')),
-    h('button', { type: 'button', class: 'btn', disabled: !st.world, onclick: () => { st.selected = { id: null, source: 'new' }; st.draft = null; st.msg = ''; st.ai = { text: '', busy: false, rerender: render }; render(); } }, '新しいシナリオ')));
+    h('button', { type: 'button', class: 'btn', disabled: !st.world, onclick: () => { st.selected = { id: null, source: 'new' }; st.draft = null; st.msg = ''; resetAi(); render(); } }, '新しいシナリオ')));
 }
 
 function condText(c) {
@@ -135,6 +143,7 @@ function renderEditor() {
         pitch: text, players: { min, max }, size: st.opts.size, pvp: st.opts.pvp,
         current: st.draft, errors: st.draft ? v.errors : [],
       }), { tier: 'default', fresh: true, signal });
+      signal.throwIfAborted();
       if (!raw || typeof raw !== 'object' || !Array.isArray(raw.locations)) throw new Error('AIの返答をシナリオとして読めませんでした。もう一度試してください。');
       const keepId = st.draft?.id;
       st.draft = { ...raw, worldId: st.world.id };
@@ -173,8 +182,12 @@ function renderEditor() {
       textField(sc, 'title', '題名', { readonly: ro, onChange: () => { st.dirty = true; } }),
       textArea(sc, 'summary', '紹介（プレイヤーに見せる）', { readonly: ro, rows: 2, onChange: () => { st.dirty = true; } }),
       issuesBox(v)),
-    h('div', { class: 'sec' }, preview(sc)),
-    h('div', { class: 'sec' }, jsonEditor(sc, {
+    st.hide ? h('div', { class: 'sec gm-only' },
+      h('h3', {}, 'シナリオの中身'),
+      h('p', { class: 'hint' }, '秘密を伏せた世界なので、中身も伏せてあります。このまま保存すれば、結末を知らずに冒険できます。'),
+      h('div', { class: 'row-actions' }, twoStepButton('中身を見る', '本当に見る（ネタバレします）', () => { st.hide = false; render(); }, 'btn small')))
+      : h('div', { class: 'sec' }, preview(sc)),
+    st.hide ? null : h('div', { class: 'sec' }, jsonEditor(sc, {
       label: 'JSONを直接編集する（上級者向け）', readonly: ro,
       onApply: (obj) => { const keepId = sc.id; st.draft = { ...obj, worldId: st.world.id }; if (keepId) st.draft.id = keepId; st.dirty = true; render(); },
     })));
@@ -182,9 +195,9 @@ function renderEditor() {
 
 function render() {
   if (!st.ready) return;
-  root().replaceChildren(
-    h('p', { class: 'reinc-banner spoiler' }, h('b', {}, 'GM役のための画面です。'), ' シナリオの秘密と結末がすべて見えます。プレイヤーとして遊ぶ予定のシナリオは開かないでください。'),
-    h('div', { class: 'workshop' }, renderList(), renderEditor()));
+  root().replaceChildren(...[
+    st.hide ? null : h('p', { class: 'reinc-banner spoiler' }, h('b', {}, 'GM役のための画面です。'), ' シナリオの秘密と結末がすべて見えます。プレイヤーとして遊ぶ予定のシナリオは開かないでください。'),
+    h('div', { class: 'workshop' }, renderList(), renderEditor())].filter(Boolean));
 }
 
 async function save() {

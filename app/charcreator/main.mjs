@@ -1,13 +1,13 @@
 // 転生者登録票（キャラクター作成画面）。
 // 数値はすべて engine/points.mjs で計算し、保存とAI呼び出しは app/adapters を通す。
-import { validateCharacter, skillValue, derivedValues, skillDef, traitCost, buildRules } from '../../engine/points.mjs';
+import { validateCharacter, skillValue, derivedValues, skillDef, traitCost, buildRules, hasPastLife, canTakeSpecial } from '../../engine/points.mjs';
 import { worldExtension } from '../../engine/validate.mjs';
 import { listWorlds, getWorld } from '../catalog.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
 import { buildSuggestPrompt, sanitizeProposal, capSkills, makePastKnowledgeSkill, PAST_KNOWLEDGE_SKILL_ID,
-  ORIGIN_FIELDS, blankOrigin, getField, setField, buildOriginPrompt, mergeOrigin, allowedOrigins } from './suggest.mjs';
+  ORIGIN_FIELDS, blankOrigin, getField, setField, buildOriginPrompt, mergeOrigin, allowedOrigins, originDefOf, fieldLabel } from './suggest.mjs';
 
 const DEFAULT_WORLD = 'astra';
 
@@ -303,7 +303,9 @@ function stepper(id, value, min, max, onChange, label) {
 function panelOrigin() {
   const og = state.ch.origin;
   const od = state.data.origins;
-  const native = od.origins.find((o) => o.id === og.type)?.reincarnated === false;
+  const def = originDefOf(state.data, og);
+  const pastLife = hasPastLife(def);
+  const awakened = !pastLife && canTakeSpecial(def);
   const types = allowedOrigins(state.data, state.world).map((o) => {
     const radio = h('input', { type: 'radio', name: 'origin-type', id: `ot-${o.id}`, value: o.id, checked: og.type === o.id });
     radio.addEventListener('change', () => { og.type = o.id; commit(); });
@@ -341,7 +343,7 @@ function panelOrigin() {
     const el = f.multiline ? h('textarea', { ...attrs, rows: 2 }) : h('input', { ...attrs, autocomplete: 'off' });
     if (f.multiline) el.value = getField(og, f.path);
     el.addEventListener('input', () => { setField(og, f.path, el.value); commit({ panel: false }); });
-    return h('div', { class: 'field' }, h('label', { for: id }, f.label), el);
+    return h('div', { class: 'field' }, h('label', { for: id }, fieldLabel(f, def)), el);
   };
   const group = (title, paths, extra = []) => h('div', { class: 'origin-group' }, h('h3', {}, title), ...extra,
     ...ORIGIN_FIELDS.filter((f) => paths.includes(f.path.join('.'))).map(field));
@@ -356,12 +358,14 @@ function panelOrigin() {
     h('h3', {}, '転生の型'),
     h('div', { class: 'origin-types', role: 'radiogroup', 'aria-label': '転生の型' }, types),
     suggestion,
-    native ? h('p', { class: 'reinc-banner' }, '現地人はこの世界の生まれなので、前世や転生の場面の欄はありません。転生技能は取れず、代わりに特徴「土地の者」（この世界の地理・法と慣習・礼儀作法・情報収集+2、住人への反応+1）が自動で付きます。') : null,
+    !canTakeSpecial(def) ? h('p', { class: 'reinc-banner' }, '現地人はこの世界の生まれなので、前世や転生の場面の欄はありません。転生技能は取れず、代わりに特徴「土地の者」（この世界の地理・法と慣習・礼儀作法・情報収集+2、住人への反応+1）が自動で付きます。') : null,
+    awakened ? h('p', { class: 'reinc-banner' }, '覚醒者はこの世界の生まれで、前世はありません。代わりに、転生技能を「覚醒スキル」として取れます（「前世の知識」だけは取れません）。') : null,
     h('div', { class: 'origin-grid' },
-      native ? null : group('前世', ['past.world', 'past.name', 'past.age', 'past.occupation', 'past.trigger']),
-      native ? null : group('転生の場面', ['encounter.words'], [h('div', { class: 'field' }, h('label', { for: 'f-origin-who' }, '会った相手'), who)]),
+      !pastLife ? null : group('前世', ['past.world', 'past.name', 'past.age', 'past.occupation', 'past.trigger']),
+      !pastLife ? null : group('転生の場面', ['encounter.words'], [h('div', { class: 'field' }, h('label', { for: 'f-origin-who' }, '会った相手'), who)]),
+      awakened ? group('力に目覚めた日', ['awakening']) : null,
       group('今の自分', ['present.appearance', 'present.age', 'present.standing']),
-      group(native ? '心残りと目的（これまでの人生で）' : '心残りと目的', ['regret', 'goal']),
+      group(pastLife ? '心残りと目的' : '心残りと目的（これまでの人生で）', ['regret', 'goal']),
     ),
     h('div', { class: 'row-actions' }, aiBtn, aiStop),
     h('p', { class: `hint${ai.isError ? ' status error' : ''}` }, ai.message || (state.gm?.available
@@ -645,15 +649,19 @@ function panelTraits() {
 function panelReinc() {
   const used = state.ch.reincarnation.reduce((s, e) => s + traitCost(state.rules.reincarnation.get(e.id), e), 0);
   const lim = state.data.core.creation.reincarnationLimit;
-  if (state.rules.origins.get(state.ch.origin?.type)?.reincarnated === false) {
+  const def = originDefOf(state.data, state.ch.origin);
+  const word = hasPastLife(def) ? '転生技能' : '覚醒スキル';
+  if (!canTakeSpecial(def)) {
     return [h('div', { class: 'reinc-banner' }, h('b', {}, '現地人は転生技能を取れません。'), ' 転生の型を現地人以外にすると取れるようになります。')];
   }
   return [
     h('div', { class: 'reinc-banner' },
-      h('b', {}, '転生技能はキャラクター作成時にしか取得できません。'),
+      h('b', {}, `${word}はキャラクター作成時にしか取得できません。`),
       ` 冒険の途中で新しく得ることはできず、レベルのあるものだけ後から強化できます。合計 ${lim}pt まで（現在 `,
       h('span', { class: 'num' }, used), 'pt）。'),
-    h('div', { class: 'list' }, [...state.rules.reincarnation.values()].map((t) => traitRow(t, 'reincarnation'))),
+    h('div', { class: 'list' }, [...state.rules.reincarnation.values()]
+      .filter((t) => hasPastLife(def) || !t.requiresPastLife || state.ch.reincarnation.some((e) => e.id === t.id))
+      .map((t) => traitRow(t, 'reincarnation'))),
   ];
 }
 

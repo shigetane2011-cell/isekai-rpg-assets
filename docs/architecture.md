@@ -35,6 +35,7 @@ app/               画面のコード
 engine/            エンジン（ブラウザ・Node 両対応の ES module）
   dice.mjs           ダイス、3d6判定、対抗判定、反応判定、共同乱数
   points.mjs         ポイント計算、技能値、キャラクター検証
+  gacha.mjs          世界ガチャ（シード値から世界の骨格を引く）
   resolve.mjs        セッションの解決：裁定の検証、判定・戦闘・魔法・移動・危険・出来事・結末
 data/
   rules/             ルールデータ
@@ -43,6 +44,7 @@ data/
     traits.json        特徴 71種（有利41・欠点30）
     reincarnation.json 転生技能 14種
     equipment.json     装備 36種
+  templates/         抽選表（world-gacha.json：世界ガチャ）
   backgrounds.json   背景画像の一覧
 scenarios/<id>/    個別シナリオ（後から追加する）
   scenario.json

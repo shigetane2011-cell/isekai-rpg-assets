@@ -115,7 +115,7 @@
 }
 ```
 
-`worldId` はキャラクターの世界で、技能・特徴・装備はその世界のルール（ワールドの追加・制限を反映したもの）で計算する。`type` は `data/rules/origins.json` の転生の型（現地人 `native`、生まれ直し `reborn`、転移 `transferred`、召喚 `summoned`、憑依 `possessed`、その他 `other`）で、世界の `allowedOrigins` にあるものだけ選べる。`past.world` は前世の世界で、転生の向きは問わない。現地人は前世の欄を持たず、転生技能を取れず、特徴「土地の者」（`grantedBy: native`）が自動で付く、`encounter.who` は同じファイルの `encounters` のid。型ごとに「よくある特徴」（`suggestedTraits`）と、GMが物語に使う観点（`gmHooks`）が定義されている。`concept` は人物像（性格や振る舞い）を書く欄で、前世や転生の事情は `origin` に書く。
+`worldId` はキャラクターの世界で、技能・特徴・装備はその世界のルール（ワールドの追加・制限を反映したもの）で計算する。`type` は `data/rules/origins.json` の転生の型（現地人 `native`、覚醒者 `awakened`、生まれ直し `reborn`、転移 `transferred`、召喚 `summoned`、憑依 `possessed`、その他 `other`）で、世界の `allowedOrigins` にあるものだけ選べる。`past.world` は前世の世界で、転生の向きは問わない。現地人は前世の欄を持たず、転生技能を取れず、特徴「土地の者」（`grantedBy: native`）が自動で付く。覚醒者は前世の欄の代わりに `awakening`（覚醒のきっかけ）を持ち、転生技能を「覚醒スキル」として取れる（`requiresPastLife` の付いた「前世の知識」は取れない）。型の定義の `reincarnated` は前世があるか、`specialSkills` は転生技能を取れるかを表す、`encounter.who` は同じファイルの `encounters` のid。型ごとに「よくある特徴」（`suggestedTraits`）と、GMが物語に使う観点（`gmHooks`）が定義されている。`concept` は人物像（性格や振る舞い）を書く欄で、前世や転生の事情は `origin` に書く。
 
 `skills` には技能値ではなく**使ったポイント**を書く。技能値は毎回コードが計算する（`engine/points.mjs` の `skillValue`）。こうしておけば、ルールデータのコストを調整したときにキャラクターを書き直さずに済む。`state` のHP・MPが `null` なら最大値として扱う。
 
@@ -130,7 +130,7 @@
 | `formatVersion` / `id` / `version` / `title` | ○ | `id` は英小文字・数字・_ |
 | `summary` / `genre` | ○ | 紹介とジャンル（プレイヤーに見せる） |
 | `tone` / `technology` / `magic` | | 雰囲気、技術の水準、魔法や超常の扱い |
-| `reincarnation` | ○ | `{ arrivals, allowedOrigins, fromWorlds, commonKnowledge }`。別の世界から人が来るか、選べる転生の型、どこから来るか、どう見られているか。`arrivals: false` なら選べる型は `native` だけ |
+| `reincarnation` | ○ | `{ arrivals, allowedOrigins, fromWorlds, commonKnowledge }`。別の世界から人が来るか、選べる転生の型、どこから来るか、どう見られているか。`arrivals: false` なら選べる型は `native` と `awakened` だけ |
 | `currency` | | 通貨（ルール上の銀貨との換算を書く） |
 | `regions` / `factions` / `peoples` | | `{ id, name, description }` の配列。勢力には `stance`（転生者への態度） |
 | `religion` / `history` / `glossary` | | 信仰、歴史、用語集 `{ term, meaning }` |
@@ -139,6 +139,17 @@
 | `startingPoints` | | キャラクターの初期ポイント（省略時120） |
 | `ruleExtensions` | | この世界だけの技能・特徴・転生技能・装備（idは `x_` で始める） |
 | `ruleRestrictions` | | この世界で使えなくする技能・特徴・装備のid（例：現代の東京では大剣や板金鎧を使えない） |
+| `gacha` | | 世界ガチャから作った世界だけが持つ記録 `{ seed, type, items, hidden }`。`hidden` なら、工房で秘密とシナリオの中身を伏せて表示する |
+
+### 世界ガチャの抽選表
+
+`data/templates/world-gacha.json` は、シード値から世界の骨格を引くための表である。型1の選択肢と主要脅威の30種は、note記事「異世界転生ガチャ」のテンプレによる。
+
+- `types`：世界の型（異世界へ／異世界から現代へ／現代にダンジョンが出現／ゲームや物語の中の世界／現代と異世界を行き来する）。型ごとに、書き方の指針（`guide`）、転生者が来るか（`arrivals`）、選べる転生の型（`allowedOrigins`）、要素の呼び替え（`labels`）、選択肢（`options`）を持つ。
+- `threats`：主要脅威30種。全部の型で共通。
+- `axes`：要素の一覧。`secret: true` の要素（魔王の実態、神々の関与）は、真相をGMだけの欄に書かせる。
+
+組み合わせは 5型 × 5×5×5×30×5 ＝ 93,750通り。抽選は `engine/gacha.mjs` がコードで行い、AIには引かせない。要素ごとに独立した乱数を使うので、同じシード値なら必ず同じ骨格になり、要素どうしは連動しない。選択肢を足したり直したりするときは、この表だけを変える（数が変わると、同じシード値の結果も変わる）。
 
 ルールは「本体 → ワールド → シナリオ」の順に重ねる（`engine/points.mjs` の `buildRules(data, ワールドの拡張, シナリオの拡張)`）。ワールドが使えなくしたものは、シナリオでも使えない。ワールドとシナリオの拡張のidは衝突してはならない。
 

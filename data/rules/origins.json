@@ -1,12 +1,27 @@
 {
   "rulesVersion": "0.1.0",
-  "note": "キャラクターがその世界にいる理由（転生の型）。向きは問わない（剣と魔法の世界へ来ても、異世界から現代日本へ来てもよい）。ポイント上の効果は持たない。ただし native（現地人）は転生技能を取れず、代わりに特徴 local_born が自動で付く。suggestedTraits は作成画面で「この型によくある特徴」として示すだけ。gmHooks はAIのGMが物語のきっかけに使う。",
+  "note": "キャラクターがその世界にいる理由（転生の型）。向きは問わない（剣と魔法の世界へ来ても、異世界から現代日本へ来てもよい）。reincarnated は前世があるか、specialSkills は転生技能（覚醒者では「覚醒スキル」と呼ぶ）を取れるか。現地人は転生技能を取れず、代わりに特徴 local_born が自動で付く。suggestedTraits は作成画面で「この型によくある特徴」として示すだけ。gmHooks はAIのGMが物語のきっかけに使う。",
   "encounters": [
-    { "id": "goddess", "label": "女神・神" },
-    { "id": "system", "label": "謎の声・システム" },
-    { "id": "summoner", "label": "召喚した人々" },
-    { "id": "none", "label": "誰にも会わなかった" },
-    { "id": "other", "label": "その他" }
+    {
+      "id": "goddess",
+      "label": "女神・神"
+    },
+    {
+      "id": "system",
+      "label": "謎の声・システム"
+    },
+    {
+      "id": "summoner",
+      "label": "召喚した人々"
+    },
+    {
+      "id": "none",
+      "label": "誰にも会わなかった"
+    },
+    {
+      "id": "other",
+      "label": "その他"
+    }
   ],
   "origins": [
     {
@@ -15,8 +30,31 @@
       "description": "この世界で生まれ育った。転生も転移もしていない。この世界の常識と人のつながりを持っている。",
       "examples": "村の猟師の娘／没落貴族の三男／転生者を監視する教会の神官",
       "reincarnated": false,
-      "suggestedTraits": ["status", "contacts", "patron", "wealth", "vow"],
+      "specialSkills": false,
+      "suggestedTraits": [
+        "status",
+        "contacts",
+        "patron",
+        "wealth",
+        "vow"
+      ],
       "gmHooks": "この世界に家族・故郷・属する集団がある。転生者たちを外から見る立場として、驚き・反発・好奇心・保護者役などを物語に使う。"
+    },
+    {
+      "id": "awakened",
+      "name": "覚醒者",
+      "description": "この世界で生まれ育ち、ある日、人にはない力に目覚めた。前世はない。ダンジョン、事故、血筋、実験など、きっかけは問わない。",
+      "examples": "ダンジョンで死にかけて力に目覚めた高校生／適性検査で異常値を出した会社員",
+      "reincarnated": false,
+      "specialSkills": true,
+      "suggestedTraits": [
+        "hero_aptitude",
+        "regeneration",
+        "secret",
+        "enemy",
+        "debt"
+      ],
+      "gmHooks": "この世界に家族・学校・職場がある。力に目覚める前の自分を知る人がいる。力の代償、力を欲しがる者、日常が壊れていくことを物語に使う。"
     },
     {
       "id": "reborn",
@@ -24,7 +62,14 @@
       "description": "前の世界で死に、この世界で赤子として生まれ直した。前世の記憶を持ったまま、この世界で育ってきた。",
       "examples": "幼い頃から記憶があった／ある日、前世の記憶が戻った",
       "reincarnated": true,
-      "suggestedTraits": ["status", "wealth", "patron", "eidetic_memory", "secret"],
+      "specialSkills": true,
+      "suggestedTraits": [
+        "status",
+        "wealth",
+        "patron",
+        "eidetic_memory",
+        "secret"
+      ],
       "gmHooks": "この世界に家族と故郷がある。前世の記憶を持つことを周囲に隠しているか、知られているかで扱いが変わる。"
     },
     {
@@ -33,7 +78,13 @@
       "description": "前の世界での姿のまま、ある日この世界に来てしまった。事故の直後、扉をくぐった先、眠りから覚めたら、など。",
       "examples": "トラックにはねられた直後／魔法陣の暴発で見知らぬ街に飛ばされた",
       "reincarnated": true,
-      "suggestedTraits": ["outsider", "omni_lingual", "past_knowledge", "pocket_dimension"],
+      "specialSkills": true,
+      "suggestedTraits": [
+        "outsider",
+        "omni_lingual",
+        "past_knowledge",
+        "pocket_dimension"
+      ],
       "gmHooks": "この世界での身元がない。元の世界の持ち物を少しだけ持っていてよい。帰れるのかどうかは誰も知らない。"
     },
     {
@@ -42,7 +93,14 @@
       "description": "この世界の誰かに、儀式や魔法や技術で呼び出された。勇者召喚、生贄の儀、手違いの召喚、実験の事故など。",
       "examples": "王国の勇者召喚に巻き込まれた／研究所の転送実験で呼び出された",
       "reincarnated": true,
-      "suggestedTraits": ["patron", "enemy", "vow", "hero_aptitude", "status"],
+      "specialSkills": true,
+      "suggestedTraits": [
+        "patron",
+        "enemy",
+        "vow",
+        "hero_aptitude",
+        "status"
+      ],
       "gmHooks": "呼び出した者には目的がある。その目的は善意とは限らない。召喚者との関係（恩、義務、逃亡）を物語に使う。"
     },
     {
@@ -51,7 +109,14 @@
       "description": "この世界に生きていた誰かの体に、ある日意識が入り込んだ。元の持ち主の記憶は少ないか、ない。",
       "examples": "処刑寸前の悪役令嬢の体で目覚めた／事故で意識不明だった会社員の体に入った",
       "reincarnated": true,
-      "suggestedTraits": ["secret", "bad_reputation", "enemy", "contacts", "status"],
+      "specialSkills": true,
+      "suggestedTraits": [
+        "secret",
+        "bad_reputation",
+        "enemy",
+        "contacts",
+        "status"
+      ],
       "gmHooks": "体の元の持ち主の人間関係・評判・借りを引き継ぐ。周囲は中身が変わったことを知らない。"
     },
     {
@@ -60,6 +125,7 @@
       "description": "上のどれにも当てはまらない経緯。自由に書く。",
       "examples": "夢の中だけこの世界にいる／何度も死に戻っている",
       "reincarnated": true,
+      "specialSkills": true,
       "suggestedTraits": [],
       "gmHooks": "プレイヤーの書いた経緯に従う。"
     }

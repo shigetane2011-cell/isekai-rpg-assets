@@ -5,14 +5,17 @@ import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
 import { buildRules } from '../../engine/points.mjs';
 import { checkRuleData, checkWorld, worldExtension } from '../../engine/validate.mjs';
-import { listWorlds, getWorld, freeId, stripMeta, backgrounds as loadBackgrounds } from '../catalog.mjs';
+import { listWorlds, getWorld, freeId, stripMeta, worldGacha, backgrounds as loadBackgrounds } from '../catalog.mjs';
 import { textField, textArea, listEditor, issuesBox, aiBox, jsonEditor, sourceTag } from './shared.mjs';
 import { buildWorldPrompt } from './prompts.mjs';
+import { blankGacha, gachaPanel } from './gacha.mjs';
+import { describeDraw } from '../../engine/gacha.mjs';
 
 const st = {
   ready: false, data: null, ctx: null, bgs: null, store: null, gm: null,
   list: [], selected: null, draft: null, dirty: false, msg: '',
   ai: { text: '', busy: false },
+  template: null, gacha: blankGacha(), reveal: false,
 };
 const root = () => $('#view-world');
 
@@ -28,17 +31,31 @@ function blankWorld() {
 export async function showWorld() {
   if (!st.ready) {
     root().replaceChildren(h('p', { class: 'hint' }, '読み込み中…'));
-    const [{ data }, bgs, store, gm] = await Promise.all([loadRules(), loadBackgrounds(), createStore(), createGm()]);
-    Object.assign(st, { data, bgs, store, gm, ctx: checkRuleData(data, bgs).ctx, ready: true });
+    const [{ data }, bgs, store, gm, template] = await Promise.all([loadRules(), loadBackgrounds(), createStore(), createGm(), worldGacha()]);
+    Object.assign(st, { data, bgs, store, gm, template, ctx: checkRuleData(data, bgs).ctx, ready: true });
     st.ai.rerender = render;
   }
   await refreshList();
-  if (!st.draft && st.list[0]) await select(st.list[0].id);
+  if (!st.draft && !st.selected && st.list[0]) await select(st.list[0].id);
   render();
 }
 
 async function refreshList() {
   st.list = await listWorlds().catch(() => []);
+}
+
+/** 考え中のAIを止めて、欄を空に戻す。別のワールドへ移った後に、前の結果で上書きされないようにする。 */
+function resetAi() {
+  st.ai.ctl?.abort();
+  st.ai = { text: '', busy: false, rerender: render };
+  st.reveal = false;
+}
+
+/** 新しく作り始める。source は 'new'（構想や白紙から）か 'gacha'（世界ガチャから）。 */
+function startNew(source) {
+  resetAi();
+  Object.assign(st, { selected: { id: null, source }, draft: source === 'new' ? blankWorld() : null, dirty: false, msg: '' });
+  render();
 }
 
 async function select(id) {
@@ -47,7 +64,7 @@ async function select(id) {
   st.draft = w ? stripMeta(w) : null;
   st.dirty = false;
   st.msg = '';
-  st.ai = { text: '', busy: false, rerender: render };
+  resetAi();
 }
 
 const readonly = () => st.selected?.source === 'builtin';
@@ -71,14 +88,55 @@ function renderList() {
   return h('section', { class: 'sheet ws-list' }, h('div', { class: 'sec' },
     h('h2', {}, 'ワールド'),
     h('div', { class: 'lib-rows' }, items),
-    h('button', { type: 'button', class: 'btn', onclick: () => { st.selected = { id: null, source: 'new' }; st.draft = blankWorld(); st.dirty = false; st.msg = ''; st.ai = { text: '', busy: false, rerender: render }; render(); } }, '新しいワールド')));
+    h('button', { type: 'button', class: 'btn primary', id: 'btn-gacha', onclick: () => startNew('gacha') }, '世界ガチャで作る'),
+    h('button', { type: 'button', class: 'btn', onclick: () => startNew('new') }, '構想や白紙から作る')));
+}
+
+/** AIが返したワールドを、抜けた欄を補って編集用の形にする。 */
+function adopt(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('AIの返答を読めませんでした。もう一度試してください。');
+  const blank = blankWorld();
+  return { ...blank, ...raw, reincarnation: { ...blank.reincarnation, ...(raw.reincarnation ?? {}) } };
+}
+
+function draftMessage() {
+  const n = validation().errors.length;
+  return n ? `下書きができました。点検で問題が ${n}件 見つかりました。直してから保存してください（「手直しを頼む」で「点検の問題を直して」と頼めます）。` : '下書きができました。内容を確かめて保存してください。';
+}
+
+function renderGacha() {
+  const g = st.gacha;
+  const ai = aiBox(st.ai, {
+    title: '足したい希望があれば（なくてもよい）',
+    placeholder: '例：海の上の町を舞台にしたい。暗すぎないように',
+    buttonLabel: 'この骨格で世界を書いてもらう',
+    available: st.gm?.available,
+    optional: true,
+    hint: 'AIが名前・地域・勢力・歴史・秘密までひとそろい書きます。同じ骨格でも、文章は書くたびに変わります。',
+    run: async (text, signal) => {
+      const draw = structuredClone(g.draw);
+      const { type, items } = describeDraw(st.template, draw);
+      const rules = buildRules(st.data);
+      const raw = await st.gm.json(buildWorldPrompt(st.data, rules, st.bgs, { pitch: text, gacha: { template: st.template, draw } }), { tier: 'default', fresh: true, signal });
+      signal.throwIfAborted();
+      const w = adopt(raw);
+      // 選べる転生の型は抽選表で決まっているので、AIの返答ではなく表の値を使う
+      Object.assign(w.reincarnation, { arrivals: type.arrivals, allowedOrigins: st.data.origins.origins.map((o) => o.id).filter((id) => type.allowedOrigins.includes(id)) });
+      w.gacha = { seed: draw.seed, type: type.name, items: items.map((i) => ({ label: i.label, name: i.name, secret: i.secret })), hidden: g.hide };
+      Object.assign(st, { draft: w, selected: { id: null, source: 'new' }, dirty: true });
+      st.ai.text = '';
+      return draftMessage();
+    },
+  });
+  return gachaPanel(st.template, g, { render, ai, busy: st.ai.busy });
 }
 
 function renderEditor() {
+  if (st.selected?.source === 'gacha') return renderGacha();
   const w = st.draft;
   if (!w) return h('section', { class: 'sheet' }, h('div', { class: 'sec' }, h('p', { class: 'hint' }, '左の一覧から選ぶか、新しいワールドを作ってください。')));
   const ro = readonly();
-  const isNew = st.selected?.source === 'new';
+  const isNew = st.selected?.source === 'new' && !w.title;
   const re = w.reincarnation ??= {};
   const rerender = () => { st.dirty = true; render(); };
 
@@ -93,7 +151,7 @@ function renderEditor() {
     return h('label', { class: 'check', for: `wo-${o.id}` }, cb, o.name);
   });
   const arrivals = h('input', { type: 'checkbox', id: 'w-arrivals', checked: re.arrivals !== false, disabled: ro });
-  arrivals.addEventListener('change', () => { re.arrivals = arrivals.checked; if (!arrivals.checked) re.allowedOrigins = ['native']; rerender(); });
+  arrivals.addEventListener('change', () => { re.arrivals = arrivals.checked; if (!arrivals.checked) re.allowedOrigins = (re.allowedOrigins ?? []).filter((x) => !st.ctx.arrivalIds.has(x)); if (!re.allowedOrigins?.length) re.allowedOrigins = ['native']; rerender(); });
   const bgChecks = st.bgs.backgrounds.map((b) => {
     const cb = h('input', { type: 'checkbox', id: `wb-${b.id}`, checked: (w.backgrounds ?? []).includes(b.id), disabled: ro });
     cb.addEventListener('change', () => {
@@ -115,13 +173,14 @@ function renderEditor() {
     run: async (text, signal) => {
       const v = validation();
       const raw = await st.gm.json(buildWorldPrompt(st.data, rules, st.bgs, { pitch: text, current: isNew ? null : w, errors: isNew ? [] : v.errors }), { tier: 'default', fresh: true, signal });
-      if (!raw || typeof raw !== 'object') throw new Error('AIの返答を読めませんでした。もう一度試してください。');
-      const keepId = w.id;
-      st.draft = { ...blankWorld(), ...raw, reincarnation: { ...blankWorld().reincarnation, ...(raw.reincarnation ?? {}) } };
-      if (!isNew && keepId) st.draft.id = keepId;
+      signal.throwIfAborted();
+      const next = adopt(raw);
+      if (!isNew && w.id) next.id = w.id;
+      if (w.gacha) next.gacha = w.gacha;
+      st.draft = next;
       st.dirty = true;
-      const after = validation();
-      return after.errors.length ? `下書きができました。点検で問題が ${after.errors.length}件 見つかりました。直してから保存してください（「手直しを頼む」で「点検の問題を直して」と頼めます）。` : '下書きができました。内容を確かめて保存してください。';
+      st.ai.text = '';
+      return draftMessage();
     },
   });
 
@@ -136,6 +195,7 @@ function renderEditor() {
   return h('section', { class: 'sheet ws-editor' },
     h('div', { class: 'sec' },
       h('div', { class: 'ws-head' }, h('h2', {}, w.title || '（無題のワールド）'), sourceTag(st.selected?.source === 'builtin' ? 'builtin' : 'mine')),
+      w.gacha ? h('p', { class: 'hint' }, `世界ガチャのシード値「${w.gacha.seed}」から（${w.gacha.type}）`) : null,
       st.msg ? h('p', { class: 'status' }, st.msg) : null,
       h('div', { class: 'row-actions' }, actions),
       ro ? null : aiDraft),
@@ -169,10 +229,16 @@ function renderEditor() {
       h('div', { class: 'two-col' },
         textArea(w, 'religion', '信仰', { readonly: ro, rows: 3, onChange: changed }),
         textArea(w, 'history', '歴史', { readonly: ro, rows: 3, onChange: changed }))),
-    h('div', { class: 'sec gm-only' },
-      h('h3', {}, 'GMだけが知ること（プレイヤーには見せない）'),
-      textArea(w, 'gmGuide', 'GMへの指示', { readonly: ro, rows: 3, onChange: changed }),
-      textArea(w, 'secrets', '世界の秘密', { readonly: ro, rows: 3, onChange: changed })),
+    w.gacha?.hidden && !st.reveal
+      ? h('div', { class: 'sec gm-only' },
+        h('h3', {}, 'GMだけが知ること'),
+        h('p', { class: 'hint' }, 'この世界の秘密は伏せてあります。GMのAIには渡るので、知らないまま遊べます。'),
+        h('div', { class: 'row-actions' }, twoStepButton('秘密を見る', '本当に見る（ネタバレします）', () => { st.reveal = true; render(); }, 'btn small')))
+      : h('div', { class: 'sec gm-only' },
+        h('h3', {}, 'GMだけが知ること（プレイヤーには見せない）'),
+        w.gacha ? h('p', { class: 'hint' }, `世界ガチャの骨格：${w.gacha.type}／${w.gacha.items.map((i) => `${i.label}「${i.name}」`).join('、')}`) : null,
+        textArea(w, 'gmGuide', 'GMへの指示', { readonly: ro, rows: 3, onChange: changed }),
+        textArea(w, 'secrets', '世界の秘密', { readonly: ro, rows: 3, onChange: changed })),
     h('div', { class: 'sec' },
       h('h3', {}, '場面の背景画像'),
       h('div', { class: 'filters' }, bgChecks),
