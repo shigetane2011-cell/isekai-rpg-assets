@@ -19,7 +19,7 @@ export function refusal(problems) {
  * clash は対決のとき、同時に出された全員の行動 { PCのid: 文 }。
  */
 export async function adjudicate({ rules, data, gm, s, log, text, signal, clash = null, onRetry = () => {} }) {
-  const ask = (problems) => gm.json(buildAdjudicationPrompt(rules, data, s, log, text, problems, clash), { tier: 'default', effort: 'low', fresh: true, signal });
+  const ask = (problems) => gm.json(buildAdjudicationPrompt(rules, data, s, log, text, problems, clash), { tier: 'default', effort: 'low', signal });
   const san = sanitizeAdjudication(rules, s, await ask());
   if (!san.problems.length) return san.adj;
   onRetry();
@@ -74,7 +74,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   let effects = [];
   try {
     const full = await gm.text(buildNarrationPrompt(rules, data, s, log, text, adj, res, gmTexts), {
-      tier: 'default', fresh: true, signal,
+      tier: 'default', signal,
       onText: ({ text: t }) => onProgress({ narration: splitNarration(t).narration }),
     });
     const sp = splitNarration(full);
@@ -110,7 +110,7 @@ export async function summarize(gm, s, log) {
   const actions = log.filter((e) => ['action', 'clash'].includes(e.type));
   if (actions.length - (s.summaryUpTo ?? 0) < SUMMARY_EVERY) return false;
   try {
-    const text = await gm.text(buildSummaryPrompt(s, actions.slice(s.summaryUpTo ?? 0)), { tier: 'quick', fresh: true });
+    const text = await gm.text(buildSummaryPrompt(s, actions.slice(s.summaryUpTo ?? 0)), { tier: 'quick' });
     s.summary = text.trim().slice(0, 1200);
     s.summaryUpTo = actions.length;
     return true;

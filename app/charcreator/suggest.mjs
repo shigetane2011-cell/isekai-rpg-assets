@@ -42,13 +42,14 @@ export function worldBrief(world) {
 勢力: ${(world.factions ?? []).map((f) => f.name).join('、') || '—'}　地域: ${(world.regions ?? []).map((r) => r.name).join('、') || '—'}${incidentLine(world, re)}`;
 }
 
-export function buildSuggestPrompt(data, rules, world, { name, concept, origin, pointsTotal, keep = [], previous, errors }) {
+export function buildSuggestPrompt(data, rules, world, { name, concept, origin, pointsTotal, keep = [], previous, errors, another = null }) {
   const c = data.core.creation;
   const originDef = originDefOf(data, origin);
   const cat = catalog(rules, originDef);
   const fix = previous && errors?.length
     ? `\n\n## 修正の依頼\n前回の案には次の問題があった。問題を解消した案を出し直すこと。\n${errors.map((e) => `- ${e}`).join('\n')}\n前回の案:\n${JSON.stringify(previous)}`
-    : '';
+    : another ? `\n\n## 別の案の依頼\nプレイヤーは次の案をもう見ていて、違う案を求めている。設定文に合うことは守ったうえで、能力値の振り方・得意な技能・特徴の組み合わせのうち、少なくとも2つをはっきり変えること。\n見せた案:\n${JSON.stringify(another)}`
+      : '';
   return `あなたはポイント制TRPGのキャラクター作成を手伝う。プレイヤーの設定文に合うポイント配分案を1つ作る。
 
 ## ルール

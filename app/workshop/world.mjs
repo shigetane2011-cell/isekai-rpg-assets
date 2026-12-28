@@ -146,7 +146,7 @@ function renderGacha() {
       const draw = structuredClone(g.draw);
       const { type, items, incidents } = describeDraw(st.template, draw);
       const rules = buildRules(st.data);
-      const raw = await gm.json(buildWorldPrompt(st.data, rules, st.bgs, { pitch: text, gacha: { template: st.template, draw } }), { tier: 'default', fresh: true, signal });
+      const raw = await gm.json(buildWorldPrompt(st.data, rules, st.bgs, { pitch: text, gacha: { template: st.template, draw } }), { tier: 'default', signal });
       signal.throwIfAborted();
       const w = adopt(raw);
       delete w.incidents;
@@ -205,7 +205,7 @@ function renderEditor() {
     hint: isNew ? '書いた構想から、世界の設定一式を下書きします。下書きは保存するまで残りません。' : '指示に関係ない部分は変えずに、手直しした版を作ります。気に入らなければ保存せずに選び直せば元に戻ります。',
     run: async (text, signal, gm) => {
       const v = validation();
-      const raw = await gm.json(buildWorldPrompt(st.data, rules, st.bgs, { pitch: text, current: isNew ? null : w, errors: isNew ? [] : v.errors }), { tier: 'default', fresh: true, signal });
+      const raw = await gm.json(buildWorldPrompt(st.data, rules, st.bgs, { pitch: text, current: isNew ? null : w, errors: isNew ? [] : v.errors }), { tier: 'default', signal });
       signal.throwIfAborted();
       const next = adopt(raw);
       if (!isNew && w.id) next.id = w.id;

@@ -5,8 +5,9 @@
 // Gm の形:
 //   available         boolean
 //   reason            available が false のとき、使えない理由（画面にそのまま出せる文）
-//   json(prompt, { tier, effort, fresh, signal, onText }) → Promise<any>     失敗時は GmError を投げる
-//   text(prompt, { tier, effort, fresh, signal, onText }) → Promise<string>
+//   json(prompt, { tier, effort, signal, onText }) → Promise<any>     失敗時は GmError を投げる
+//   text(prompt, { tier, effort, signal, onText }) → Promise<string>
+//   同じ内容で頼んでも、必ず新しく考えさせる。sample は何も言わないと、5分間は前の答えをそのまま返す
 //
 // GmError: { code, message, permanent }  permanent=true なら、この画面ではAI機能を隠す。
 
@@ -46,10 +47,9 @@ export async function createArtifactGm() {
   const sample = await use('sample');
   if (!sample) return unavailable(NOT_READY);
 
-  const opts = ({ tier = 'default', fresh = false, signal, onText, effort } = {}) => {
-    const o = { modelTier: tier };
+  const opts = ({ tier = 'default', signal, onText, effort } = {}) => {
+    const o = { modelTier: tier, cache: false };
     if (effort) o.effort = effort;
-    if (fresh) o.cache = false;
     if (signal) o.signal = signal;
     if (onText) o.onText = onText;
     return o;

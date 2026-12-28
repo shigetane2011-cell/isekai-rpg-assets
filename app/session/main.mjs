@@ -605,7 +605,7 @@ async function suggestGrowth() {
   st.growth = { busy: true };
   render();
   try {
-    const raw = await st.gm.json(buildGrowthPrompt(st.rules, st.s, st.log), { tier: 'default', effort: 'low', fresh: true });
+    const raw = await st.gm.json(buildGrowthPrompt(st.rules, st.s, st.log), { tier: 'default', effort: 'low' });
     const bonus = growthBonus(st.rules, st.s.pc);
     const max = st.rules.core.growth.perSessionMax;
     st.growth = { points: Math.max(0, Math.min(max, Math.round(Number(raw?.points) || 0))) + bonus, bonus, reason: String(raw?.reason ?? '').slice(0, 300) };

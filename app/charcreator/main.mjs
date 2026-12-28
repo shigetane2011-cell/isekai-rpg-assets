@@ -227,7 +227,7 @@ function renderWorldField() {
   const w = state.world;
   const re = w?.reincarnation ?? {};
   const types = allowedOrigins(state.data, w).map((o) => o.name).join('・');
-  $('#world-hint').textContent = w ? `${w.genre}。${re.arrivals === false ? '転生者の来ない世界。' : re.fromWorlds ? `転生者は${re.fromWorlds}` : ''} 選べる型：${types}` : '';
+  $('#world-hint').textContent = w ? `${w.genre}。${re.arrivals === false ? '転生者の来ない世界。' : re.fromWorlds ? `${re.fromWorlds.startsWith('転生者') ? '' : '転生者は'}${re.fromWorlds}` : ''} 選べる型：${types}` : '';
   const list = incidentsOf(w);
   $('#incident-field').hidden = !list.length;
   $('#f-incident').replaceChildren(h('option', { value: '' }, '決めない（どの異変のシナリオでも）'), ...list.map((x) => h('option', { value: x.id, selected: x.id === state.ch.incident }, x.name)));
@@ -503,7 +503,7 @@ async function fillOrigin() {
   try {
     const gm = state.gm = await readyGm(ctl.signal);
     const prompt = buildOriginPrompt(state.data, sceneWorld(), { name: ch.name, concept: $('#f-concept').value.trim(), origin: ch.origin });
-    const raw = await gm.json(prompt, { tier: 'default', fresh: true, signal: ctl.signal });
+    const raw = await gm.json(prompt, { tier: 'default', signal: ctl.signal });
     if (state.ch !== ch) return; // 待っている間に、別のキャラクターを開いた
     const filled = mergeOrigin(state.data, state.world, ch.origin, raw);
     for (const [key, id, label, max] of [['concept', '#f-concept', '人物像', 300], ['name', '#f-name', '名前', 40]]) {
@@ -862,7 +862,12 @@ function panelGear() {
 /** ガチャで選んだ転生技能。AIの配分案でも外さない。 */
 const keptCheats = () => state.ch.reincarnation.filter((e) => state.ch.origin?.fate?.cheats?.includes(e.id) && state.rules.reincarnation.has(e.id));
 
-async function suggest({ fresh = false, fixFrom = null } = {}) {
+/** 配分案で入れ替わる項目。反映する前の値を取っておき、戻せるようにする。 */
+const ALLOCATION = ['attributes', 'derivedBought', 'skills', 'traits', 'reincarnation', 'customSkills'];
+const allocationOf = (ch) => structuredClone(Object.fromEntries(ALLOCATION.map((k) => [k, ch[k]])));
+
+/** 配分案を頼み、できたらそのまま登録票に反映する。fixFrom は、ルールに合わなかった案を直してもらうとき。 */
+async function suggest({ fixFrom = null } = {}) {
   if (state.ai.busy) return;
   const concept = $('#f-concept').value.trim();
   if (!concept && !state.ch.origin?.type) {
@@ -874,7 +879,11 @@ async function suggest({ fresh = false, fixFrom = null } = {}) {
   }
   const ctl = new AbortController();
   const ch = state.ch;
-  state.ai = { busy: true, since: Date.now(), ctl, result: null, error: null };
+  // 同じ設定のまま押し直したら、前に見せた案を渡して違う案を頼む
+  const about = JSON.stringify([ch.worldId, ch.incident, concept, ch.origin]);
+  const { shown } = state.ai;
+  const another = !fixFrom && shown?.about === about ? shown.raw : null;
+  state.ai = { busy: true, since: Date.now(), ctl, result: null, error: null, shown };
   renderProposal();
   let next;
   try {
@@ -887,21 +896,23 @@ async function suggest({ fresh = false, fixFrom = null } = {}) {
       keep: keptCheats(),
       previous: fixFrom?.raw ?? null,
       errors: fixFrom?.errors ?? null,
+      another,
     });
-    const raw = await gm.json(prompt, { tier: 'default', fresh: fresh || !!fixFrom, signal: ctl.signal });
+    const raw = await gm.json(prompt, { tier: 'default', signal: ctl.signal });
     if (state.ch !== ch) return; // 待っている間に、別のキャラクターを開いた
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('配分案の形になっていない');
     const s = sanitizeProposal(state.rules, state.data, raw, { ...ch }, keptCheats());
     s.character.money = moneyBudget(s.character) - moneySpent(s.character);
     const v = validateCharacter(state.rules, s.character, { phase: 'creation' });
-    next = { result: { ...s, raw, validation: v }, error: null };
+    next = { result: { ...s, raw, validation: v, before: null, same: false }, error: null, shown: { about, raw } };
   } catch (e) {
     if (state.ch !== ch) return;
     next = { result: null, error: { code: e?.code, message: aiErrorText(e), soft: ctl.signal.aborted } };
   }
-  state.ai = { busy: false, ctl: null, ...next };
-  renderProposal();
-  ensureSeen($('#proposal'), !!next.error, next.error?.message ?? '配分案ができました。「人物像」の下に出ています。');
+  state.ai = { busy: false, ctl: null, shown, ...next };
+  // ルールに合う案は、そのまま登録票に入れる。合わない案は、直してもらうか選んでもらう
+  if (next.result && !next.result.validation.errors.length) applyProposal(); else renderProposal();
+  ensureSeen($('#proposal'), !!next.error || !next.result?.before, next.error?.message ?? (next.result.before ? '配分案を登録票に反映しました。' : '配分案に、作成ルールに合わないところがあります。まだ反映していません。'));
 }
 
 function renderProposal() {
@@ -910,7 +921,7 @@ function renderProposal() {
   $('#btn-stop').hidden = !ai.busy;
   $('#btn-suggest').disabled = ai.busy;
   $('#ai-hint').textContent = state.gm && !state.gm.available ? `${state.gm.reason}手動での作成はそのままできます。`
-    : 'AIが設定に合うポイント配分を提案します。案は自動では反映されません。';
+    : 'AIが設定に合うポイント配分を考えて、登録票に反映します。気に入らなければ、元の配分に戻せます。';
   if (ai.busy) { box.replaceChildren(waitLine(ai.since, '配分を考えています…')); return; }
   if (ai.error) {
     box.replaceChildren(h('p', { class: ai.error.soft ? 'hint' : 'status error' }, ai.error.message));
@@ -928,34 +939,60 @@ function renderProposal() {
     return `${def.name}${e.level !== undefined && def.costPerLevel ? ` Lv${e.level}` : ''}${opt ? `（${opt}）` : ''}${e.detail ? `：${e.detail}` : ''}`;
   });
   const a = r.character.attributes;
+  // 反映する前の配分にあって、案にはないもの
+  const was = r.before;
+  const gone = !was ? [] : [
+    ...Object.keys(was.skills).filter((id) => was.skills[id] > 0 && !r.character.skills[id]).map((id) => skillDef(state.rules, was, id)?.name),
+    ...['traits', 'reincarnation'].flatMap((k) => was[k].filter((e) => !r.character[k].some((x) => x.id === e.id)).map((e) => state.rules[k].get(e.id)?.name)),
+  ].filter(Boolean);
   box.replaceChildren(h('div', { class: 'proposal' },
-    h('b', {}, `配分案（使用 ${b.spent} / ${b.total}pt）`),
+    h('b', {}, `${r.before ? '配分案を登録票に反映しました' : '配分案（まだ反映していません）'}（使用 ${b.spent} / ${b.total}pt）`),
+    r.same ? h('p', {}, 'いまの配分と同じ案になりました。「人物像」に得意なことや苦手なことを書き足すと、変わりやすくなります。') : null,
     r.rationale ? h('p', { class: 'rationale' }, r.rationale) : null,
     h('ul', {},
-      h('li', {}, `能力値：筋力${a.st} 敏捷${a.dx} 知力${a.iq} 体力${a.ht}`),
+      h('li', {}, `能力値：${['st', 'dx', 'iq', 'ht'].map((k) => `${ATTR_NAME[k]}${was && was.attributes[k] !== a[k] ? `${was.attributes[k]}→` : ''}${a[k]}`).join(' ')}`),
       h('li', {}, `技能：${skills.join('、') || 'なし'}`),
       h('li', {}, `特徴・欠点：${names(r.character.traits, state.rules.traits).join('、') || 'なし'}`),
       h('li', {}, `転生技能：${names(r.character.reincarnation, state.rules.reincarnation).join('、') || 'なし'}`),
+      gone.length ? h('li', {}, `外したもの：${gone.join('、')}`) : null,
     ),
     v.errors.length ? h('ul', { class: 'issues' }, v.errors.map((e) => h('li', { class: 'error' }, e))) : h('p', { class: 'hint' }, '作成ルール上の問題はありません。'),
     r.dropped.length ? h('p', { class: 'hint' }, `案から除いたもの：${r.dropped.join('、')}`) : null,
     r.adjusted?.length ? h('p', { class: 'hint' }, `技能値の上限（${state.data.core.creation.skillValueCap}）を超えていたため下げたもの：${r.adjusted.map((a) => `${skillDef(state.rules, r.character, a.id)?.name ?? a.id} ${a.from}→${a.to}pt（技能値${a.value}）`).join('、')}`) : null,
     h('div', { class: 'row-actions' },
-      h('button', { class: 'btn primary', type: 'button', onclick: applyProposal }, 'この案を反映する'),
-      v.errors.length ? h('button', { class: 'btn', type: 'button', onclick: () => suggest({ fixFrom: { raw: r.raw, errors: v.errors } }) }, '問題を直してもらう') : null,
-      h('button', { class: 'btn', type: 'button', onclick: () => suggest({ fresh: true }) }, '別の案'),
+      v.errors.length ? h('button', { class: 'btn primary', type: 'button', onclick: () => suggest({ fixFrom: { raw: r.raw, errors: v.errors } }) }, '問題を直してもらう') : null,
+      r.before ? (r.same ? null : h('button', { class: 'btn', type: 'button', id: 'btn-undo', onclick: undoProposal }, '反映する前に戻す'))
+        : h('button', { class: `btn${v.errors.length ? '' : ' primary'}`, type: 'button', id: 'btn-apply', onclick: applyProposal }, v.errors.length ? 'このまま反映する' : 'この案を反映する'),
+      h('button', { class: 'btn', type: 'button', onclick: () => suggest() }, '別の案'),
       h('button', { class: 'btn', type: 'button', onclick: () => { state.ai.result = null; renderProposal(); } }, '閉じる'),
     ),
   ));
 }
 
 function applyProposal() {
-  const c = state.ai.result.character;
-  for (const k of ['attributes', 'derivedBought', 'skills', 'traits', 'reincarnation', 'customSkills']) state.ch[k] = structuredClone(c[k]);
-  state.ai.result = null;
+  const r = state.ai.result;
+  const before = allocationOf(state.ch);
+  const after = allocationOf(r.character);
+  Object.assign(state.ch, after);
+  r.before = before;
+  r.same = sameAllocation(before, after);
   renderProposal();
   commit();
-  setStatus('配分案を反映しました。各タブで調整できます。');
+}
+
+function undoProposal() {
+  const r = state.ai.result;
+  Object.assign(state.ch, structuredClone(r.before));
+  r.before = null;
+  renderProposal();
+  commit();
+}
+
+/** 並び順の違いは気にせず、同じ配分か。 */
+function sameAllocation(x, y) {
+  const key = (o) => JSON.stringify([o.attributes, o.derivedBought, o.skills].map((m) => Object.entries(m).filter(([, v]) => v).sort(([p], [q]) => p.localeCompare(q)))
+    .concat([o.traits, o.reincarnation].map((l) => l.map((e) => `${e.id}/${e.level ?? ''}/${e.option ?? ''}`).sort())));
+  return key(x) === key(y);
 }
 
 // ---------- 保存・読み込み ----------

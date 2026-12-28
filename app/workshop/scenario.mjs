@@ -178,7 +178,7 @@ function renderEditor() {
       const raw = await gm.json(buildScenarioPrompt(st.data, rules, withIncidents(st.world, incidents), st.bgs, st.example, {
         pitch: text, players: { min, max }, size: st.opts.size, pvp: st.opts.pvp,
         current: st.draft, errors: st.draft ? v.errors : [],
-      }), { tier: 'default', fresh: true, signal });
+      }), { tier: 'default', signal });
       signal.throwIfAborted();
       if (!raw || typeof raw !== 'object' || !Array.isArray(raw.locations)) throw new Error('AIの返答をシナリオとして読めませんでした。もう一度試してください。');
       const keepId = st.draft?.id;

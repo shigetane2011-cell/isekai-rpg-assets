@@ -151,7 +151,7 @@ const STEPS = {
     let effects = [];
     try {
       const full = await gm.text(buildClashNarrationPrompt(rules, data, s, log, parts, gmTexts), {
-        tier: 'default', fresh: true, signal, onText: ({ text: t }) => onProgress({ narration: splitNarration(t).narration }),
+        tier: 'default', signal, onText: ({ text: t }) => onProgress({ narration: splitNarration(t).narration }),
       });
       const sp = splitNarration(full);
       narration = sp.narration;
