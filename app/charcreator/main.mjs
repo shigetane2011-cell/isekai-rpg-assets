@@ -4,7 +4,9 @@ import { validateCharacter, skillValue, derivedValues, skillDef, traitCost, buil
 import { worldExtension } from '../../engine/validate.mjs';
 import { listWorlds, getWorld, characterGacha } from '../catalog.mjs';
 import { blankFate, fatePanel, fateResult, refitFate } from './fate.mjs';
-import { thumbImg, ORIGIN_ART } from '../art.mjs';
+import { looksModern } from '../../engine/fate.mjs';
+import { setBackdrop } from '../hero.mjs';
+import { thumbImg, ORIGIN_ART, PAGE_ART } from '../art.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
@@ -136,12 +138,19 @@ async function applyWorld(id) {
 
 // ---------- 転生ガチャ ----------
 
+/** 背景の絵。ガチャを開いている間は運命の間、ふだんは世界に合わせた受付。 */
+function paintBackdrop() {
+  const base = looksModern(state.world) ? PAGE_ART.createModern : PAGE_ART.create;
+  setBackdrop('create', state.fate.open ? PAGE_ART.fate ?? base : base);
+}
+
 const fateEnv = () => ({ template: state.fateTemplate, data: state.data, rules: state.rules, world: state.world });
 
 function renderFate() {
   const sec = $('#fate-sec');
   const f = state.fate;
   sec.hidden = !f.open;
+  paintBackdrop();
   $('#btn-fate').setAttribute('aria-expanded', String(f.open));
   if (!f.open || !state.fateTemplate) return;
   const focused = document.activeElement?.closest('#fate-sec') ? document.activeElement.id : '';
@@ -200,6 +209,7 @@ function clearFate() {
 }
 
 function renderWorldField() {
+  paintBackdrop();
   const sel = $('#f-world');
   if (!sel) return;
   sel.replaceChildren(...state.worldList.map((w) => h('option', { value: w.id, selected: w.id === state.ch.worldId }, `${w.title}${w.source === 'mine' ? '（自作）' : ''}`)));

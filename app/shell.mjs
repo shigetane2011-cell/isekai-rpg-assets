@@ -2,15 +2,16 @@
 //   #world：ワールド工房（GM役）　#create：転生者登録票（プレイヤー）　#scenario：シナリオ工房（GM役）　#play：冒険
 import './charcreator/main.mjs';
 import { setHero, showHero } from './hero.mjs';
+import { PAGE_ART } from './art.mjs';
 import { showPlay, playState, restorePlay } from './session/main.mjs';
 import { showWorld, worldState, restoreWorld } from './workshop/world.mjs';
 import { showScenario, scenarioState, restoreScenario } from './workshop/scenario.mjs';
 
 const VIEWS = { world: showWorld, create: null, scenario: showScenario, play: showPlay };
 
-setHero('world', { art: 'wasteland', title: 'ワールド工房', lead: '世界をひとつ引くか、ひとことの構想から書き起こす。' });
-setHero('create', { art: 'altar', title: '転生者登録票', lead: 'どの世界に、どんなあなたで降り立つかを決める。' });
-setHero('scenario', { art: 'night', title: 'シナリオ工房', lead: '世界の上で遊ぶ、一回分の冒険を用意する。' });
+setHero('world', { art: PAGE_ART.world, title: 'ワールド工房', lead: '世界をひとつ引くか、ひとことの構想から書き起こす。' });
+setHero('create', { art: PAGE_ART.create, title: '転生者登録票', lead: 'どの世界に、どんなあなたで降り立つかを決める。' });
+setHero('scenario', { art: PAGE_ART.scenario, title: 'シナリオ工房', lead: '世界の上で遊ぶ、一回分の冒険を用意する。' });
 
 function route() {
   const name = location.hash.slice(1);

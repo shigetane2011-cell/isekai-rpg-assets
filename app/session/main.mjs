@@ -7,7 +7,8 @@ import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
 import { listScenarios, getScenario, getWorld } from '../catalog.mjs';
 import { setHero } from '../hero.mjs';
-import { thumbImg, ORIGIN_ART } from '../art.mjs';
+import { looksModern } from '../../engine/fate.mjs';
+import { thumbImg, ORIGIN_ART, PAGE_ART } from '../art.mjs';
 import { validateCharacter, derivedValues } from '../../engine/points.mjs';
 import {
   rulesFor, initSession, sanitizeAdjudication, resolveAction, runEvents, applyNarrationEffects,
@@ -221,12 +222,14 @@ async function openSession(id) {
 function render() {
   const el = root();
   if (!st.s) {
-    setHero('play', { art: 'city', title: '冒険', lead: 'キャラクターとシナリオを選んで、GMと物語を始める。' });
+    const world = st.worlds?.get(st.characters?.[st.pickChar]?.worldId ?? DEFAULT_WORLD);
+    setHero('play', { art: looksModern(world) ? PAGE_ART.lobbyModern : PAGE_ART.lobby, title: '冒険', lead: 'キャラクターとシナリオを選んで、GMと物語を始める。' });
     el.replaceChildren(...renderLobby().filter(Boolean));
     return;
   }
   const loc = currentLocation(st.s);
-  setHero('play', { art: loc.background, title: loc.name, lead: [st.s.scenario.title, st.s.time].filter(Boolean).join('　'), scene: true });
+  const art = (st.s.status === 'down' && PAGE_ART.down) || (st.s.status === 'ended' && PAGE_ART.ending) || loc.background || PAGE_ART.road;
+  setHero('play', { art, title: loc.name, lead: [st.s.scenario.title, st.s.time].filter(Boolean).join('　'), scene: true });
   const keepInput = $('#act')?.value ?? '';
   const typing = document.activeElement?.id === 'act';
   el.replaceChildren(h('div', { class: 'play' }, renderMain(), renderSide()));
@@ -391,7 +394,7 @@ function renderMain() {
   } else if (s.status === 'ended') {
     input = renderEnd();
   }
-  return h('main', { class: 'play-main' },
+  return h('main', { class: 'sheet play-main' },
     h('div', { class: `log${st.follow ? ' follow' : ''}`, id: 'log' }, entries, renderLive()),
     input);
 }

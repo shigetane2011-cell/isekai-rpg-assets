@@ -1,13 +1,20 @@
-// 画面の上に置く大きな絵と見出し。画面ごとに覚えておき、表示中の画面の分だけを出す。
-import { wide, focus } from './art.mjs';
+// 画面全体に敷く背景の絵と、上の見出し。画面ごとに覚えておき、表示中の画面の分だけを出す。
+import { h } from './dom.mjs';
+import { wide, focus, focusOf } from './art.mjs';
 
 const heroes = new Map();
 const $ = (id) => document.getElementById(id);
 
-/** ある画面の絵と見出しを決める。{ art, title, lead, scene }。scene なら場面として大きく出す。 */
+/** ある画面の絵と見出しを決める。{ art, title, lead, scene }。scene なら場面として見出しの場所を広く取る。 */
 export function setHero(view, hero) {
   heroes.set(view, hero);
   if (document.body.dataset.view === view) showHero(view);
+}
+
+/** 絵だけを差し替える。空なら今の絵のまま。 */
+export function setBackdrop(view, art) {
+  const o = heroes.get(view);
+  if (o && art && o.art !== art) setHero(view, { ...o, art });
 }
 
 export function showHero(view) {
@@ -16,13 +23,30 @@ export function showHero(view) {
   $('hero-title').textContent = o.title;
   $('hero-lead').textContent = o.lead ?? '';
   $('hero').classList.toggle('scene', !!o.scene);
-  const pic = $('hero-pic');
-  if (pic.dataset.art === (o.art ?? '')) return;
-  pic.dataset.art = o.art ?? '';
-  pic.style.backgroundImage = o.art ? `url("${wide(o.art)}")` : '';
-  pic.style.backgroundPosition = focus(o.art);
-  // 絵が変わったときだけ、ゆっくり現れる
-  pic.classList.remove('arrive');
-  void pic.offsetWidth;
-  pic.classList.add('arrive');
+  paint(o.art ?? '');
+}
+
+/** 見せたい所が見出しの後ろ（上から約4分の1）に来るように、絵の高さと位置を決めて敷く。 */
+function paint(art) {
+  const box = $('backdrop');
+  if (box.dataset.art === art) return;
+  box.dataset.art = art;
+  const old = [...box.children];
+  if (!art) { box.replaceChildren(); return; }
+  const y = focusOf(art)[1] / 100;
+  const at = 0.25;
+  const tall = Math.min(1.4, Math.max(1, (1 - at) / (1 - y)));
+  const top = Math.min(0, Math.max(1 - tall, at - tall * y));
+  const layer = h('div', { class: 'backdrop-pic', style: `height:${(tall * 100).toFixed(1)}lvh;top:${(top * 100).toFixed(1)}lvh;background-position:${focus(art)}` });
+  // 読み終えてから重ねて、前の絵からゆっくり移り変わらせる
+  const img = new Image();
+  img.onload = () => {
+    if (box.dataset.art !== art) return;
+    layer.style.backgroundImage = `url("${img.src}")`;
+    box.append(layer);
+    const clear = () => old.forEach((x) => x.remove());
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) clear();
+    else layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000, easing: 'ease-out' }).finished.then(clear, clear);
+  };
+  img.src = wide(art);
 }

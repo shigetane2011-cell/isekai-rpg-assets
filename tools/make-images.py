@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""data/backgrounds.json に載っている絵から、画面用（幅1600）と札用（480×300）を作る。
+"""data/backgrounds.json に載っている絵から、画面用（幅は最大2048）と札用（480×300）を作る。
 
 使い方: python3 tools/make-images.py        まだ無いものだけ作る
         python3 tools/make-images.py --all  全部作り直す
@@ -30,7 +30,7 @@ def main():
         os.makedirs(os.path.dirname(thumb), exist_ok=True)
         im = Image.open(os.path.join(ROOT, b['file'])).convert('RGB')
         big = im.copy()
-        big.thumbnail((1600, 1600), Image.LANCZOS)
+        big.thumbnail((2048, 2048), Image.LANCZOS)
         big.save(wide, quality=80, optimize=True, progressive=True)
         # 札は 16:10。少し上寄りで切り抜く
         w, h = im.size

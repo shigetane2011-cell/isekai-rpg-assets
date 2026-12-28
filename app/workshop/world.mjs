@@ -9,7 +9,8 @@ import { listWorlds, getWorld, freeId, stripMeta, worldGacha, backgrounds as loa
 import { textField, textArea, listEditor, issuesBox, aiBox, jsonEditor, sourceTag, toEditor } from './shared.mjs';
 import { buildWorldPrompt } from './prompts.mjs';
 import { blankGacha, gachaPanel } from './gacha.mjs';
-import { thumbImg } from '../art.mjs';
+import { setBackdrop } from '../hero.mjs';
+import { thumbImg, PAGE_ART } from '../art.mjs';
 import { describeDraw } from '../../engine/gacha.mjs';
 
 const st = {
@@ -263,6 +264,7 @@ const readChips = (label, names) => h('div', { class: 'read' }, h('h4', {}, labe
 
 function render() {
   if (!st.ready) return;
+  setBackdrop('world', st.selected?.source === 'gacha' ? PAGE_ART.fate ?? PAGE_ART.world : PAGE_ART.world);
   root().replaceChildren(h('div', { class: 'workshop' }, renderList(), renderEditor()));
 }
 
