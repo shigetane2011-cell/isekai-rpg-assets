@@ -223,7 +223,7 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
     } catch (e) {
       const mine = lost ? { code: 'lost', message: 'ほかの参加者が引き継いだため、この端末での処理を止めました。' } : e;
       if (!ok) {
-        t.error = mine.code === 'cancelled' ? '' : writeError(mine);
+        t.error = mine.code === 'cancelled' ? mine.message ?? '' : writeError(mine);
         paused = !['busy', 'lost', 'cancelled'].includes(mine.code);
         onFail?.(mine);
       }

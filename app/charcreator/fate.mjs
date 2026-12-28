@@ -1,5 +1,5 @@
 // 転生ガチャの欄：シード値で転生方法・種族・境遇を引き、5つのチート候補から転生技能を選んでポイントで買う。
-import { h } from '../dom.mjs';
+import { h, notify } from '../dom.mjs';
 import { wide, focus, thumbImg, methodArt, CHEAT_ART } from '../art.mjs';
 import { fateOptions, fateList, drawFate, chooseFate, redrawFate, fitFate, describeFate, fateRecord, fateTotal, looksModern } from '../../engine/fate.mjs';
 import { traitCost } from '../../engine/points.mjs';
@@ -39,10 +39,12 @@ export function fatePanel(f, env, { render, actions }) {
   seed.addEventListener('input', () => { f.seed = seed.value; });
   const draw = () => {
     if (!f.seed.trim()) f.seed = randomSeed();
+    const before = JSON.stringify(f.draw);
     f.draw = drawFate(opts, f.seed);
     f.picked = [];
     f.fresh = 'all';
     render();
+    if (JSON.stringify(f.draw) === before) notify('同じシード値なので、同じ結果です。変えたいときは、シード値を書き換えるか「おまかせで引く」を押してください。');
   };
   seed.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); draw(); } });
   const allowed = world?.reincarnation?.allowedOrigins;

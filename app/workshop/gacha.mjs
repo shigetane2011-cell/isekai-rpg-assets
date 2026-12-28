@@ -1,5 +1,5 @@
 // 世界ガチャの欄：シード値で世界の骨格を引き、AIに下書きさせる前に選び直せる。
-import { h } from '../dom.mjs';
+import { h, notify } from '../dom.mjs';
 import { wide, focus, worldTypeArt } from '../art.mjs';
 import { axesOf, drawWorld, redraw, choose, worldNumber, optionsOf, labelOf, isSecret } from '../../engine/gacha.mjs';
 
@@ -13,9 +13,11 @@ export function gachaPanel(template, g, { render, ai, busy }) {
   seed.addEventListener('input', () => { g.seed = seed.value; });
   const draw = () => {
     if (!g.seed.trim()) g.seed = randomSeed();
+    const before = JSON.stringify(g.draw);
     g.draw = drawWorld(template, g.seed, g.typeId || null);
     g.fresh = 'all';
     render();
+    if (JSON.stringify(g.draw) === before) notify('同じシード値なので、同じ結果です。変えたいときは、シード値を書き換えるか「おまかせで引く」を押してください。');
   };
   seed.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); draw(); } });
   const type = h('select', { id: 'gacha-type', disabled: busy }, h('option', { value: '' }, '型もシード値に任せる'),

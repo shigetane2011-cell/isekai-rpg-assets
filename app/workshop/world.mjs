@@ -40,7 +40,12 @@ export function restoreWorld(saved) {
 export async function showWorld() {
   if (!st.ready) {
     root().replaceChildren(h('p', { class: 'hint' }, '読み込み中…'));
-    const [{ data }, bgs, store, gm, template] = await Promise.all([loadRules(), loadBackgrounds(), createStore(), createGm(), worldGacha()]);
+    let loaded;
+    try { loaded = await Promise.all([loadRules(), loadBackgrounds(), createStore(), createGm(), worldGacha()]); } catch (e) {
+      root().replaceChildren(h('p', { class: 'status error' }, `読み込めませんでした。ページを読み込み直してください。（${e.message ?? e}）`));
+      return;
+    }
+    const [{ data }, bgs, store, gm, template] = loaded;
     Object.assign(st, { data, bgs, store, gm, template, ctx: checkRuleData(data, bgs).ctx, ready: true });
     // 抽選表が変わったら、前の版のページで引いた結果はもう読めない
     if (st.gacha.draw && !validDraw(template, st.gacha.draw)) st.gacha.draw = null;
@@ -58,6 +63,7 @@ async function refreshList() {
 
 /** 考え中のAIを止めて、欄を空に戻す。別のワールドへ移った後に、前の結果で上書きされないようにする。 */
 function resetAi() {
+  st.ai.dropped = true;
   st.ai.ctl?.abort();
   st.ai = { text: '', busy: false, rerender: render };
   Object.assign(st, { maker: false, peeked: false }); // 別の世界を、うっかり制作者の見え方で開かない
@@ -133,14 +139,14 @@ function renderGacha() {
     title: '足したい希望があれば（なくてもよい）',
     placeholder: '例：海の上の町を舞台にしたい。暗すぎないように',
     buttonLabel: 'この設定で世界を書いてもらう',
-    available: st.gm?.available,
+    gm: st.gm,
     optional: true,
     hint: '名前・地域・勢力・歴史・秘密まで、AIがまとめて書きます。同じ設定でも、文章は毎回変わります。',
-    run: async (text, signal) => {
+    run: async (text, signal, gm) => {
       const draw = structuredClone(g.draw);
       const { type, items, incidents } = describeDraw(st.template, draw);
       const rules = buildRules(st.data);
-      const raw = await st.gm.json(buildWorldPrompt(st.data, rules, st.bgs, { pitch: text, gacha: { template: st.template, draw } }), { tier: 'default', fresh: true, signal });
+      const raw = await gm.json(buildWorldPrompt(st.data, rules, st.bgs, { pitch: text, gacha: { template: st.template, draw } }), { tier: 'default', fresh: true, signal });
       signal.throwIfAborted();
       const w = adopt(raw);
       delete w.incidents;
@@ -195,11 +201,11 @@ function renderEditor() {
     title: isNew ? 'AIに下書きを作ってもらう（構想をひとことで）' : 'AIに手直しを頼む（日本語の指示で）',
     placeholder: isNew ? '例：魔法が電気の代わりになっている大正時代風の帝都。異世界から勇者や魔王が転生してくる' : '例：勢力をひとつ増やして、転生者を狩る秘密結社にする',
     buttonLabel: isNew ? '下書きを作る' : '手直しする',
-    available: st.gm?.available && !ro,
+    gm: st.gm,
     hint: isNew ? '書いた構想から、世界の設定一式を下書きします。下書きは保存するまで残りません。' : '指示に関係ない部分は変えずに、手直しした版を作ります。気に入らなければ保存せずに選び直せば元に戻ります。',
-    run: async (text, signal) => {
+    run: async (text, signal, gm) => {
       const v = validation();
-      const raw = await st.gm.json(buildWorldPrompt(st.data, rules, st.bgs, { pitch: text, current: isNew ? null : w, errors: isNew ? [] : v.errors }), { tier: 'default', fresh: true, signal });
+      const raw = await gm.json(buildWorldPrompt(st.data, rules, st.bgs, { pitch: text, current: isNew ? null : w, errors: isNew ? [] : v.errors }), { tier: 'default', fresh: true, signal });
       signal.throwIfAborted();
       const next = adopt(raw);
       if (!isNew && w.id) next.id = w.id;

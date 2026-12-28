@@ -1,5 +1,5 @@
 // 複数人の卓の画面：卓の一覧、控室、一行の欄、相談、手番の案内。進行そのものは table.mjs が持つ。
-import { h, twoStepButton } from '../dom.mjs';
+import { h, twoStepButton, notify } from '../dom.mjs';
 import { derivedValues } from '../../engine/points.mjs';
 import { partyOf, pvpHere } from '../../engine/resolve.mjs';
 import { thumbImg, characterArt } from '../art.mjs';
@@ -239,7 +239,7 @@ export function talkPanel(t) {
   const send = () => {
     const el = document.querySelector('#say');
     const text = el?.value.trim();
-    if (!text) return;
+    if (!text) { el?.focus(); notify('相談の欄が空です。伝えたいことを書いてから送ってください。'); return; }
     el.value = '';
     t.say(text);
   };

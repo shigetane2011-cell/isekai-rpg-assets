@@ -1,5 +1,5 @@
 // PC同士の対決の画面：卓の設定、対決を始めるボタン、段階ごとの欄、契約の返事。進行は table.mjs と clash.mjs が持つ。
-import { h, twoStepButton } from '../dom.mjs';
+import { h, twoStepButton, notify } from '../dom.mjs';
 import { ownedEffect, usesLeft } from '../../engine/powers.mjs';
 import { pvpHere, clashIn } from '../../engine/resolve.mjs';
 import { sealersOf, votersOf, forecast } from '../../engine/pvp.mjs';
@@ -101,7 +101,7 @@ function sealBody(t, ctx, need, c) {
   if (t.prefilled !== c.no) { t.prefilled = c.no; t.rerolls = new Set(); ta.value = t.clashDraft(); }
   const send = (hold) => {
     const text = hold ? '' : ta.value.trim();
-    if (!hold && !text) { ta.focus(); return; }
+    if (!hold && !text) { ta.focus(); notify('行動が空です。書いてから出すか、「何もせず身を守る」を選んでください。', true); return; }
     ctx.seal({ text, hold, reroll: hold ? [] : [...t.rerolls] });
   };
   ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); send(false); } });

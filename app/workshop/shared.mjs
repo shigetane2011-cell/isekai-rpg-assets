@@ -1,5 +1,6 @@
 // ワールド工房・シナリオ工房で共通の部品。
-import { h, twoStepButton } from '../dom.mjs';
+import { h, twoStepButton, ensureSeen, waitLine } from '../dom.mjs';
+import { readyGm } from '../adapters/gm.mjs';
 import { thumbImg } from '../art.mjs';
 import { MAX_INCIDENTS, incidentsOf } from '../../engine/incident.mjs';
 
@@ -77,35 +78,52 @@ export function issuesBox(result) {
 
 /**
  * 「AIに頼む」欄。mode は 'draft'（構想から下書き）か 'revise'（指示で手直し）。
- * run(text, signal) は Promise を返す。結果の反映は呼び出し側が行う。optional なら、何も書かなくても頼める。
+ * run(text, signal, gm) は Promise を返す。結果の反映は呼び出し側が行う。optional なら、何も書かなくても頼める。
+ * ボタンは考え中のほかは無効にしない。空欄のときやAIを使えないときは、押したらすぐ下に理由を出す。
  */
-export function aiBox(state, { title, placeholder, buttonLabel, available, run, extra = null, hint, optional = false }) {
+export function aiBox(state, { title, placeholder, buttonLabel, gm, run, extra = null, hint, optional = false }) {
   const id = `ai-${Math.random().toString(36).slice(2, 7)}`;
+  const noteId = state.noteId ??= `${id}-note`;
   const ta = h('textarea', { id, rows: 3, maxlength: 1500, placeholder, disabled: state.busy });
   ta.value = state.text ?? '';
-  ta.addEventListener('input', () => { state.text = ta.value; });
+  const usual = gm && !gm.available ? gm.reason : hint;
+  const note = h('p', { id: noteId, class: `hint${state.message && state.isError ? ' status error' : ''}` }, state.message || usual);
+  ta.addEventListener('input', () => {
+    state.text = ta.value;
+    if (state.empty) { Object.assign(state, { empty: false, message: '', isError: false }); note.className = 'hint'; note.textContent = usual; }
+  });
   const go = async () => {
-    if ((!optional && !ta.value.trim()) || state.busy) return;
+    if (state.busy) return;
+    if (!optional && !ta.value.trim()) {
+      Object.assign(state, { empty: true, message: '上の欄が空です。作りたいものや直したいところを一言書いてから、もう一度押してください。', isError: true });
+      note.className = 'hint status error';
+      note.textContent = state.message;
+      ta.focus();
+      ensureSeen(note, true);
+      return;
+    }
     const ctl = new AbortController();
-    Object.assign(state, { busy: true, ctl, message: '', isError: false });
+    Object.assign(state, { busy: true, since: Date.now(), ctl, message: '', isError: false, empty: false });
     state.rerender?.();
     try {
-      const msg = await run(ta.value.trim(), ctl.signal);
+      const msg = await run(ta.value.trim(), ctl.signal, await readyGm(ctl.signal));
       Object.assign(state, { busy: false, ctl: null, message: msg ?? '', isError: false });
     } catch (e) {
-      Object.assign(state, { busy: false, ctl: null, ...(e.code === 'cancelled' || ctl.signal.aborted ? { message: '中止しました。', isError: false } : { message: e.message ?? String(e), isError: true }) });
+      const stopped = ctl.signal.aborted;
+      Object.assign(state, { busy: false, ctl: null, message: stopped ? '中止しました。' : e instanceof TypeError ? '返ってきた内容を読み取れませんでした。もう一度押してください。' : e.message ?? String(e), isError: !stopped });
+      if (state.dropped) return; // 別のものへ移って捨てられた依頼は、何も知らせない
     }
     state.rerender?.();
+    ensureSeen(document.getElementById(noteId), state.isError, state.message);
   };
   return h('div', { class: 'ai-box' },
     h('label', { for: id, class: 'act-label' }, title),
     ta,
     extra,
     h('div', { class: 'row-actions' },
-      h('button', { type: 'button', class: 'btn primary', disabled: state.busy || !available, onclick: go }, state.busy ? '考えています…（1〜3分かかることがあります）' : buttonLabel),
+      h('button', { type: 'button', class: 'btn primary', disabled: state.busy, onclick: go }, state.busy ? '考えています…' : buttonLabel),
       state.busy ? h('button', { type: 'button', class: 'btn', onclick: () => state.ctl?.abort() }, '中止') : null),
-    state.message ? h('p', { class: `hint${state.isError ? ' status error' : ''}` }, state.message)
-      : h('p', { class: 'hint' }, available ? hint : 'AIは claude.ai 上でこのページを開いたときに使えます。'));
+    state.busy ? waitLine(state.since ?? Date.now(), '考えています…1〜3分かかることがあります。') : note);
 }
 
 /** JSONを直接編集する欄（上級者向け）。適用で onApply(obj) を呼ぶ。 */
@@ -119,7 +137,7 @@ export function jsonEditor(value, { label, readonly = false, onApply }) {
     h('div', { class: 'field', style: 'margin-top:8px' }, h('label', { for: id }, 'JSON'), ta),
     readonly ? null : h('div', { class: 'row-actions' },
       h('button', { type: 'button', class: 'btn small', onclick: () => {
-        try { onApply(JSON.parse(ta.value)); } catch (e) { msg.textContent = `JSONとして読めません：${e.message}`; msg.className = 'hint status error'; }
+        try { onApply(JSON.parse(ta.value)); } catch (e) { msg.textContent = e instanceof SyntaxError ? `JSONの形になっていません（${e.message}）` : `反映できませんでした：${e.message}`; msg.className = 'hint status error'; ensureSeen(msg, true); }
       } }, 'この内容を反映する')),
     msg);
 }

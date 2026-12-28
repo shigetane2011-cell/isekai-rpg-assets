@@ -10,7 +10,8 @@ import { setBackdrop } from '../hero.mjs';
 import { thumbImg, ORIGIN_ART, MODERN_ORIGIN_ART, PAGE_ART } from '../art.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
-import { createGm } from '../adapters/gm.mjs';
+import { createGm, readyGm } from '../adapters/gm.mjs';
+import { ensureSeen, waitLine } from '../dom.mjs';
 import { buildSuggestPrompt, sanitizeProposal, capSkills, makePastKnowledgeSkill, PAST_KNOWLEDGE_SKILL_ID,
   ORIGIN_FIELDS, blankOrigin, fateLines, getField, setField, buildOriginPrompt, mergeOrigin, allowedOrigins, originDefOf, fieldLabel } from './suggest.mjs';
 
@@ -271,6 +272,8 @@ function setStatus(text, isError = false) {
   const el = $('#status');
   el.textContent = text;
   el.classList.toggle('error', isError);
+  // 画面を下へ送っていると上の欄は見えないので、そのときは画面の下にも出す
+  if (!$('#view-create').hidden) ensureSeen(el, isError);
 }
 
 /** 押すと「本当に〜」に変わり、4秒以内にもう一度押すと実行するボタン。 */
@@ -461,7 +464,7 @@ function panelOrigin() {
     ...ORIGIN_FIELDS.filter((f) => paths.includes(f.path.join('.'))).map(field));
 
   const ai = state.originAi;
-  const aiBtn = h('button', { type: 'button', class: 'btn', id: 'btn-origin-ai', disabled: ai.busy || !state.gm?.available, onclick: fillOrigin },
+  const aiBtn = h('button', { type: 'button', class: 'btn', id: 'btn-origin-ai', disabled: ai.busy, onclick: fillOrigin },
     ai.busy ? '考えています…' : '空欄をAIに考えてもらう');
   const aiStop = ai.busy ? h('button', { type: 'button', class: 'btn', onclick: () => ai.ctl?.abort() }, '中止') : null;
 
@@ -469,7 +472,7 @@ function panelOrigin() {
     fate ? h('div', { class: 'fate-note' },
       h('div', {}, h('b', {}, `引いた運命「${fate.seed}」`), h('ul', { class: 'plain' }, fateLines(fate).map((l) => h('li', {}, l)))),
       h('div', { class: 'row-actions' },
-        state.gm?.available ? h('button', { type: 'button', class: 'btn small primary', id: 'btn-fate-ai', disabled: state.originAi.busy, onclick: fillOrigin }, state.originAi.busy ? '考えています…' : '名前と経緯をAIに考えてもらう') : null,
+        h('button', { type: 'button', class: 'btn small primary', id: 'btn-fate-ai', disabled: state.originAi.busy, onclick: fillOrigin }, state.originAi.busy ? '考えています…' : '名前と経緯をAIに考えてもらう'),
         h('button', { type: 'button', class: 'btn small', onclick: clearFate }, '運命を外す'))) : null,
     h('p', { class: 'hint' }, 'あなたがどうやってこの世界に来たのか。ポイントには影響しませんが、GMはこの経緯を物語のきっかけに使います。'),
     h('h3', {}, '転生の型'),
@@ -485,33 +488,41 @@ function panelOrigin() {
       group(pastLife ? '心残りと目的' : '心残りと目的（これまでの人生で）', ['regret', 'goal']),
     ),
     h('div', { class: 'row-actions' }, aiBtn, aiStop),
-    h('p', { class: `hint${ai.isError ? ' status error' : ''}` }, ai.message || (state.gm?.available
-      ? '書いた欄はそのまま残し、空いている欄だけを人物像と経緯に合わせて埋めます。名前と人物像も、空いていれば考えます。'
-      : 'AIで空欄を埋める機能は claude.ai 上でこのページを開いたときに使えます。')),
+    ai.busy ? waitLine(ai.since) : h('p', { id: 'origin-note', class: `hint${ai.isError ? ' status error' : ''}` }, ai.message || (state.gm && !state.gm.available ? state.gm.reason
+      : '書いた欄はそのまま残し、空いている欄だけを人物像と経緯に合わせて埋めます。名前と人物像も、空いていれば考えます。')),
   ];
 }
 
 async function fillOrigin() {
+  if (state.originAi.busy) return;
   const ctl = new AbortController();
-  state.originAi = { busy: true, ctl, message: '', isError: false };
+  const ch = state.ch;
+  state.originAi = { busy: true, since: Date.now(), ctl, message: '', isError: false };
   renderPanel();
+  let done;
   try {
-    const prompt = buildOriginPrompt(state.data, sceneWorld(), { name: state.ch.name, concept: $('#f-concept').value.trim(), origin: state.ch.origin });
-    const raw = await state.gm.json(prompt, { tier: 'default', fresh: true, signal: ctl.signal });
-    const filled = mergeOrigin(state.data, state.world, state.ch.origin, raw);
+    const gm = state.gm = await readyGm(ctl.signal);
+    const prompt = buildOriginPrompt(state.data, sceneWorld(), { name: ch.name, concept: $('#f-concept').value.trim(), origin: ch.origin });
+    const raw = await gm.json(prompt, { tier: 'default', fresh: true, signal: ctl.signal });
+    if (state.ch !== ch) return; // 待っている間に、別のキャラクターを開いた
+    const filled = mergeOrigin(state.data, state.world, ch.origin, raw);
     for (const [key, id, label, max] of [['concept', '#f-concept', '人物像', 300], ['name', '#f-name', '名前', 40]]) {
-      if (state.ch[key].trim() || typeof raw?.[key] !== 'string' || !raw[key].trim()) continue;
-      state.ch[key] = $(id).value = raw[key].trim().slice(0, max);
+      if (ch[key].trim() || typeof raw?.[key] !== 'string' || !raw[key].trim()) continue;
+      ch[key] = $(id).value = raw[key].trim().slice(0, max);
       filled.unshift(label);
     }
-    state.originAi = { busy: false, ctl: null, isError: false,
-      message: filled.length ? `埋めた欄：${filled.join('、')}。自由に書き換えてください。` : '埋める欄がありませんでした。' };
-    commit();
+    done = { isError: false, message: filled.length ? `埋めた欄：${filled.join('、')}。自由に書き換えてください。` : '埋める欄がありませんでした。書き直したい欄は、空にしてから押してください。' };
   } catch (e) {
-    state.originAi = { busy: false, ctl: null, isError: e.code !== 'cancelled', message: e.code === 'cancelled' ? '中止しました。' : e.message };
-    renderPanel();
+    if (state.ch !== ch) return;
+    done = { isError: !ctl.signal.aborted, message: aiErrorText(e) };
   }
+  state.originAi = { busy: false, ctl: null, ...done };
+  commit();
+  ensureSeen($('#origin-note'), done.isError, done.message);
 }
+
+/** AIに頼んで失敗したときの文。code があるのは app/adapters/gm.mjs からのもので、そのまま出せる。 */
+const aiErrorText = (e) => (typeof e?.code === 'string' && e.message ? e.message : '返ってきた内容を読み取れませんでした。もう一度押してください。');
 
 function panelAttrs() {
   const core = state.data.core;
@@ -852,47 +863,57 @@ function panelGear() {
 const keptCheats = () => state.ch.reincarnation.filter((e) => state.ch.origin?.fate?.cheats?.includes(e.id) && state.rules.reincarnation.has(e.id));
 
 async function suggest({ fresh = false, fixFrom = null } = {}) {
+  if (state.ai.busy) return;
   const concept = $('#f-concept').value.trim();
-  if (!concept && !state.ch.origin?.type) { setStatus('先に「人物像」か「経緯」を書いてください。', true); $('#f-concept').focus(); return; }
+  if (!concept && !state.ch.origin?.type) {
+    state.ai = { busy: false, ctl: null, result: null, error: { code: 'empty', message: '「人物像」が空です。どんな人かを一言書くか、「経緯」のタブで転生の型を選んでから、もう一度押してください。' } };
+    renderProposal();
+    $('#f-concept').focus();
+    ensureSeen($('#proposal'), true);
+    return;
+  }
   const ctl = new AbortController();
-  state.ai = { busy: true, ctl, result: null, error: null };
+  const ch = state.ch;
+  state.ai = { busy: true, since: Date.now(), ctl, result: null, error: null };
   renderProposal();
-  const prompt = buildSuggestPrompt(state.data, state.rules, sceneWorld(), {
-    name: state.ch.name,
-    concept,
-    origin: state.ch.origin,
-    pointsTotal: state.ch.pointsTotal,
-    keep: keptCheats(),
-    previous: fixFrom?.raw ?? null,
-    errors: fixFrom?.errors ?? null,
-  });
+  let next;
   try {
-    const raw = await state.gm.json(prompt, { tier: 'default', fresh: fresh || !!fixFrom, signal: ctl.signal });
-    const base = { ...state.ch };
-    const s = sanitizeProposal(state.rules, state.data, raw, base, keptCheats());
+    const gm = state.gm = await readyGm(ctl.signal);
+    const prompt = buildSuggestPrompt(state.data, state.rules, sceneWorld(), {
+      name: ch.name,
+      concept,
+      origin: ch.origin,
+      pointsTotal: ch.pointsTotal,
+      keep: keptCheats(),
+      previous: fixFrom?.raw ?? null,
+      errors: fixFrom?.errors ?? null,
+    });
+    const raw = await gm.json(prompt, { tier: 'default', fresh: fresh || !!fixFrom, signal: ctl.signal });
+    if (state.ch !== ch) return; // 待っている間に、別のキャラクターを開いた
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('配分案の形になっていない');
+    const s = sanitizeProposal(state.rules, state.data, raw, { ...ch }, keptCheats());
     s.character.money = moneyBudget(s.character) - moneySpent(s.character);
     const v = validateCharacter(state.rules, s.character, { phase: 'creation' });
-    state.ai = { busy: false, ctl: null, result: { ...s, raw, validation: v }, error: null };
+    next = { result: { ...s, raw, validation: v }, error: null };
   } catch (e) {
-    state.ai = { busy: false, ctl: null, result: null, error: e };
-    if (e.permanent) hideAi(e.message);
+    if (state.ch !== ch) return;
+    next = { result: null, error: { code: e?.code, message: aiErrorText(e), soft: ctl.signal.aborted } };
   }
+  state.ai = { busy: false, ctl: null, ...next };
   renderProposal();
-}
-
-function hideAi(message) {
-  $('#btn-suggest').disabled = true;
-  $('#ai-hint').textContent = message;
+  ensureSeen($('#proposal'), !!next.error, next.error?.message ?? '配分案ができました。「人物像」の下に出ています。');
 }
 
 function renderProposal() {
   const box = $('#proposal');
   const ai = state.ai;
   $('#btn-stop').hidden = !ai.busy;
-  $('#btn-suggest').disabled = ai.busy || !state.gm?.available;
-  if (ai.busy) { box.replaceChildren(h('p', { class: 'hint' }, '考えています…（数十秒かかることがあります）')); return; }
+  $('#btn-suggest').disabled = ai.busy;
+  $('#ai-hint').textContent = state.gm && !state.gm.available ? `${state.gm.reason}手動での作成はそのままできます。`
+    : 'AIが設定に合うポイント配分を提案します。案は自動では反映されません。';
+  if (ai.busy) { box.replaceChildren(waitLine(ai.since, '配分を考えています…')); return; }
   if (ai.error) {
-    box.replaceChildren(ai.error.code === 'cancelled' ? '' : h('p', { class: 'status error' }, ai.error.message));
+    box.replaceChildren(h('p', { class: ai.error.soft ? 'hint' : 'status error' }, ai.error.message));
     return;
   }
   const r = ai.result;
@@ -965,6 +986,9 @@ function renderLibrary() {
 }
 
 function loadCharacter(ch, { sample = false } = {}) {
+  // 前のキャラクターについてAIに頼んだものは、ここで止める
+  for (const x of [state.ai, state.originAi]) x.ctl?.abort();
+  state.originAi = { busy: false, ctl: null, message: '', isError: false };
   state.ch = normalize(structuredClone(ch));
   state.ch.worldId ??= DEFAULT_WORLD;
   if (state.world?.id !== state.ch.worldId) applyWorld(state.ch.worldId); else { keepIncident(); renderWorldField(); }
@@ -983,6 +1007,7 @@ async function save() {
   const btn = $('#btn-save');
   btn.disabled = true;
   try {
+    state.store ??= await createStore();
     const wasSample = state.isSample;
     const toSave = structuredClone(state.ch);
     if (wasSample) toSave.id = null;
@@ -1012,19 +1037,49 @@ function readDraft() {
   try { return JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null'); } catch { return null; }
 }
 
+/** 準備ができるまでは押しても動かないので、薄くして、読み込み中だと分かるようにする。 */
+function setLoading(on) {
+  for (const el of [$('#view-create'), $('.toolbar.create-only')]) { el.inert = on; el.classList.toggle('loading', on); }
+  setStatus(on ? '登録票を読み込んでいます…' : '');
+}
+
 async function boot() {
-  try {
-    const { data, rules } = await loadRules();
-    state.data = data;
-    state.rules = rules;
-  } catch (e) {
-    setStatus(`ルールデータを読み込めませんでした：${e.message}`, true);
+  setLoading(true);
+  let first;
+  try { first = await prepare(); } catch (e) {
+    setLoading(false);
+    setStatus(`登録票を読み込めませんでした。ページを読み込み直してください。（${e.message ?? e}）`, true);
     return;
   }
+  setLoading(false);
+  wire();
+  loadCharacter(first.ch, { sample: first.sample });
+  // AIの準備は待たない。押されたときに readyGm が待つ
+  createGm().then((gm) => { state.gm = gm; renderProposal(); });
+  await connect();
+}
+
+/** ルールと世界を読み、はじめに開くキャラクターを返す。 */
+async function prepare() {
+  const { data, rules } = await loadRules();
+  state.data = data;
+  state.rules = rules;
   $('#rules-version').textContent = state.data.core.rulesVersion;
   state.worldList = await listWorlds({ shared: true }).catch(() => []);
   state.world = await getWorld(DEFAULT_WORLD);
   state.rules = buildRules(state.data, worldExtension(state.world));
+  const draft = readDraft();
+  if (draft?.ch) return { ch: draft.ch, sample: !!draft.isSample };
+  try {
+    const sample = await (await fetch(SAMPLE_URL)).json();
+    return { ch: { ...sample, id: null }, sample: true };
+  } catch {
+    return { ch: blankCharacter(), sample: false };
+  }
+}
+
+/** 欄とボタンに処理を付ける。 */
+function wire() {
   $('#f-world').addEventListener('change', (e) => applyWorld(e.target.value));
   $('#f-incident').addEventListener('change', (e) => {
     state.ch.incident = e.target.value;
@@ -1032,22 +1087,13 @@ async function boot() {
     if (state.fateTemplate) { refitFate(state.fate, fateEnv()); renderFate(); }
     commit();
   });
-
-  const draft = readDraft();
-  if (draft?.ch) {
-    loadCharacter(draft.ch, { sample: !!draft.isSample });
-  } else {
-    try {
-      const sample = await (await fetch(SAMPLE_URL)).json();
-      loadCharacter({ ...sample, id: null }, { sample: true });
-    } catch {
-      loadCharacter(blankCharacter());
-    }
-  }
-
-  // 入力欄
   $('#f-name').addEventListener('input', (e) => { state.ch.name = e.target.value; commit({ panel: false }); });
-  $('#f-concept').addEventListener('input', (e) => { state.ch.concept = e.target.value; saveDraft(); syncJson(); });
+  $('#f-concept').addEventListener('input', (e) => {
+    state.ch.concept = e.target.value;
+    if (state.ai.error?.code === 'empty') { state.ai.error = null; renderProposal(); }
+    saveDraft();
+    syncJson();
+  });
   for (const t of document.querySelectorAll('.tab')) t.addEventListener('click', () => { state.tab = t.dataset.tab; renderPanel(); });
   $('#btn-suggest').addEventListener('click', () => suggest());
   $('#btn-stop').addEventListener('click', () => state.ai.ctl?.abort());
@@ -1076,13 +1122,14 @@ async function boot() {
       const obj = JSON.parse($('#f-json').value);
       if (!obj?.attributes) throw new Error('キャラクターのJSONではありません');
       loadCharacter(obj);
-    } catch (e) { setStatus(`読み込めませんでした：${e.message}`, true); }
+    } catch (e) { setStatus(`読み込めませんでした：${e instanceof SyntaxError ? 'JSONの形になっていません。書き出した文を、欠けなく貼り付けてください。' : e.message}`, true); }
   });
+}
 
-  // 保存先とAI（どちらも無くても画面は使える）
-  const [store, gm] = await Promise.all([createStore(), createGm()]);
+/** 保存先につなぐ（なくても画面は使える）。 */
+async function connect() {
+  const store = await createStore();
   state.store = store;
-  state.gm = gm;
   const chip = $('#storage-chip');
   chip.className = `chip ${store.kind}`;
   chip.textContent = store.kind === 'account' ? '保存先：あなたのアカウント' : '保存先：この端末のみ';
@@ -1096,8 +1143,6 @@ async function boot() {
       else if (st.stale && !state.library.length) $('#library').replaceChildren(h('p', { class: 'empty' }, '保存先にまだつながりません。しばらくすると表示されます。'));
     },
   );
-  if (!gm.available) hideAi('AIの配分案は claude.ai 上でこのページを開いたときに使えます。手動での作成はそのままできます。');
-  renderProposal();
 }
 
 /** 世界の一覧を読み直す。選んでいる世界が工房で手直しされていたら中身も入れ替え、消されていたら知らせる。 */

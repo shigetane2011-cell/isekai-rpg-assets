@@ -1,7 +1,7 @@
 // 冒険の画面（1人用セッション）。
 // 1回の行動の流れは turn.mjs、記録などの部品は view.mjs、複数人の卓は table.mjs（進行）と party.mjs（画面）。
 // 数値はすべてエンジンが決め、保存とAI呼び出しは app/adapters を通す。
-import { h, $, twoStepButton } from '../dom.mjs';
+import { h, $, twoStepButton, ensureSeen } from '../dom.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore, makerSeen } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
@@ -174,6 +174,10 @@ function renderLobby() {
   const chosen = st.characters[st.pickChar];
   const blocked = !chosen || charIssues(st.pickChar).length > 0 || !st.pickScenario;
   const chosenWorld = chosen ? pickedWorld : null;
+  // 始めるボタンを押せないときは、何が足りないかをボタンの下に書く
+  const missing = !blocked ? '' : !chosen ? 'キャラクターを選ぶと始められます。'
+    : charIssues(st.pickChar).length ? `「${chosen.name || '名前なし'}」に作成ルール上の問題が残っています。登録票で直すと始められます。`
+      : st.scenarios.length ? 'シナリオを選ぶと始められます。' : `「${chosenWorld?.title ?? 'この世界'}」のシナリオがまだないので、始められません。「シナリオ工房」で作ると、ここに出ます。`;
   // 想定と違う異変の話でも遊べる。食い違いだけ知らせる
   const scNow = st.scenarios.find((x) => x.id === st.pickScenario);
   const happening = scNow ? incidentIdsOf(chosenWorld, scNow) : [];
@@ -193,7 +197,8 @@ function renderLobby() {
         h('div', { class: 'row-actions' },
           h('button', { type: 'button', class: 'btn primary', disabled: blocked, onclick: startSession }, 'ひとりで冒険を始める'),
           st.store.tables && st.tables.canWrite !== false ? h('button', { type: 'button', class: 'btn', id: 'btn-table', disabled: blocked || st.starting, onclick: startTable }, 'みんなで遊ぶ卓を立てる') : null),
-        !st.gm?.available ? h('p', { class: 'hint' }, 'GMのAIは claude.ai 上でこのページを開いたときに動きます。ここでは冒険を始めて画面を確かめることだけができます。') : null,
+        missing ? h('p', { class: 'hint', id: 'start-why' }, missing) : null,
+        !st.gm?.available ? h('p', { class: 'hint' }, `いまはGMのAIを使えません。${st.gm?.reason ?? ''}冒険を始めて画面を見ることはできます。`) : null,
       )),
       h('section', { class: 'sheet' },
         renderTables(st.store.tables, st.tables, enterTable),
@@ -268,11 +273,19 @@ function lastInView() {
   return [...($('#log')?.children ?? [])].slice(-2).some((x) => { const r = x.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; });
 }
 
+/** 行動の欄が空のまま送ろうとしたとき。 */
+function needAction() {
+  st.error = '行動が空です。何をするかを書いてから、もう一度押してください。';
+  render();
+  $('#act')?.focus();
+  ensureSeen($('.act-box .status.error'), true);
+}
+
 /** 書いた行動を卓に出す。 */
 async function submitToTable() {
   const input = $('#act');
   const text = input?.value.trim();
-  if (!text) return;
+  if (!text) { needAction(); return; }
   st.follow = true;
   input.value = '';
   await st.table.submit(text);
@@ -460,7 +473,7 @@ function actForm({ send = submit, label = '行動する', note = null, extra = n
       h('button', { type: 'button', class: 'btn primary', id: 'btn-act', disabled: st.busy || (!st.table && !st.gm?.available), onclick: send }, st.busy ? '進行中…' : label),
       st.busy ? h('button', { type: 'button', class: 'btn', onclick: () => (st.table ? st.table.abort() : st.ctl?.abort()) }, '中止') : extra,
       h('span', { class: 'hint keys' }, 'Ctrl+Enter でも送れます')),
-    !st.table && !st.gm?.available ? h('p', { class: 'hint' }, 'GMのAIは claude.ai 上でこのページを開いたときに動きます。') : null,
+    !st.table && !st.gm?.available ? h('p', { class: 'hint' }, `いまはGMのAIを使えません。${st.gm?.reason ?? ''}`) : null,
     st.error ? h('p', { class: 'status error' }, st.error) : null);
 }
 
@@ -521,6 +534,7 @@ function renderEnd() {
           !s.pc.id ? h('span', { class: 'hint' }, '見本キャラクターは保存されていないため反映できません。') : null))
         : h('div', { class: 'row-actions' },
           h('button', { type: 'button', class: 'btn primary', disabled: !!g?.busy || !st.gm?.available, onclick: suggestGrowth }, g?.busy ? '考えています…' : '成長ポイントを提案してもらう')),
+    !st.gm?.available && applied === undefined && g?.points === undefined ? h('p', { class: 'hint' }, `いまはGMのAIを使えないので、提案してもらえません。${st.gm?.reason ?? ''}`) : null,
     g?.error ? h('p', { class: 'status error' }, g.error) : null,
     h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn', onclick: () => openLobby() }, '冒険の一覧に戻る')));
 }
@@ -546,7 +560,8 @@ function pushLog(entry) {
 async function submit() {
   const input = $('#act');
   const text = input?.value.trim();
-  if (!text || st.busy) return;
+  if (st.busy) return;
+  if (!text) { needAction(); return; }
   const rules = st.rules;
   const ctl = new AbortController();
   Object.assign(st, { busy: true, ctl, error: '', follow: true, live: { action: text, phase: 'GMが裁定しています…' } });
@@ -562,9 +577,10 @@ async function submit() {
       onProgress: ({ state, ...x }) => { if (state) st.s = state; Object.assign(st.live, x); render(); },
     });
   } catch (e) {
-    Object.assign(st, { busy: false, ctl: null, live: null, error: e.code === 'cancelled' ? '' : e.message });
+    Object.assign(st, { busy: false, ctl: null, live: null, error: `${e.message}${ctl.signal.aborted ? '書いた行動は、欄に戻してあります。' : ''}` });
     render();
     $('#act').value = text;
+    ensureSeen($('.act-box .status.error'), true);
     return;
   }
   const start = st.log.length;
