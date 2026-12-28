@@ -227,7 +227,7 @@ function renderWorldField() {
   const w = state.world;
   const re = w?.reincarnation ?? {};
   const types = allowedOrigins(state.data, w).map((o) => o.name).join('・');
-  $('#world-hint').textContent = w ? `${w.genre}。${re.arrivals === false ? '転生者の来ない世界。' : re.fromWorlds ? `${re.fromWorlds.startsWith('転生者') ? '' : '転生者は'}${re.fromWorlds}` : ''} 選べる型：${types}` : '';
+  $('#world-hint').textContent = w ? `${w.genre}。${re.arrivals === false ? '転生者の来ない世界。' : re.fromWorlds ? `${String(re.fromWorlds).startsWith('転生者') ? '' : '転生者は'}${re.fromWorlds}` : ''} 選べる型：${types}` : '';
   const list = incidentsOf(w);
   $('#incident-field').hidden = !list.length;
   $('#f-incident').replaceChildren(h('option', { value: '' }, '決めない（どの異変のシナリオでも）'), ...list.map((x) => h('option', { value: x.id, selected: x.id === state.ch.incident }, x.name)));
