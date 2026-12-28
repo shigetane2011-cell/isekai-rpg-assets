@@ -288,6 +288,7 @@
 | `sessions/{sid}/log/{0000〜}` | ログを20件ずつまとめた文書 `{ entries: [...] }` | 手番ロックを持つ端末 |
 | `sessions/{sid}/seats/{席}` | `{ by: [識別子…], pc, joinedAt, left?, growth? }`。`by` に自分の識別子がある席が自分の席 | 本人 |
 | `sessions/{sid}/moves/{席}` | 書いた行動 `{ id, text, at }`。`text` が空なら取り下げ | 本人 |
+| `sessions/{sid}/sealed/{席}` | 対決で、その席が出した封（下記）。1席1文書で、巡ごとに上書きする | 本人 |
 | `sessions/{sid}/talk/{席}` | 相談の発言 `{ items: [{ at, text }] }`（新しい50件） | 本人 |
 | `sessions/{sid}/lock/turn` | 手番ロック（`acquire` によるリース）と、解決中の表示に使う `{ by, label, until, pid? }` | ロックを取る端末 |
 | `worlds/{wid}` | 卓で共有した自作の世界。`secrets`・`gmGuide`・`gacha` を除いた写し。`{wid}` は `元のid_作った人の印` | 卓を立てた人 |
@@ -312,6 +313,22 @@
 
 エンジンの中では、`s.pc` が `s.pcs[s.actor]` と同じものを指す。保存するときは `packParty` で外し、読んだら `setActor` で戻す。ログの1件には、行動した人（`who`、`pid`）と公開範囲（`visibility`：`all` / `actor`）が加わり、種類に `pass`（様子を見た・飛ばした・別れた）が増える。
 
-PVPの段階で足すもの：`sessions/{sid}/sealed/{round}_{席}`（最初はハッシュだけ、開示後に本文とsalt）と、`data/users/{uid}/sealed/{sid}_{round}`（開示前の本文とsalt。本人だけが読める）。
+#### 対決
+
+`sealed/{席}` の中身は、段階が進むごとに増える。`no` は回の通し番号で、いまの回と違うものは読まない。
+
+| 段階 | 増える項目 |
+|---|---|
+| `seal` | `hash`（本文・振り直し・身を守るかのハッシュ）、`seedHash`（種のハッシュ） |
+| `open` | `text`、`reroll`（失敗したら使う力のid）、`hold`（何もせず身を守る）、`salt` |
+| `judge` | `vote: { done, objections: { PCのid: 裁定し直した結果 または "ask" } }`。`"ask"` は、進める端末に裁定し直しを頼む |
+| `choose` | `choice`（選んだ案の番号） |
+| `roll` | `seed` |
+
+開く前の中身は、本人だけが読める `data/users/{uid}/sealed/items/{sid}` に `{ no, list: [{ open, hashes }] }`（書き直した分を含む新しい8件）として控える。`{uid}` がない参加者は端末内に置く。
+
+冒険の状態には、対決の間だけ `clash` が加わる：`{ by, no, turn, phase, out: [身を引いたPC], seals: { PCのid: ハッシュ }, acts: { PCのid: 行動と裁定 }, carried }`。このほか、PVPの設定 `pvp: { mode, zones, nonLethal }`、使った異議の数 `objections`、返事待ちの契約 `offers` を持つ。結んだ契約 `pacts` は、相手がPCなら `with` にそのidが入る。
+
+ログの種類には、対決の1巡 `clash` と、本人にだけ見せる差し戻し `duel-ask` が加わる。`clash` は `{ no, turn, by, parts, narration, effects, seals, mixed, ended }`。`parts` は解決した順の行動（本文・裁定・異議の前後・出目・結果）、`seals` は検算に使う封の中身、`mixed` は合わせた乱数の種、`ended` は対決が終わった理由（`over` / `moved` / `settled` / `calm`）である。
 
 1文書の上限は256KiB、1つのArtifactのデータベースは25,000文書までである。

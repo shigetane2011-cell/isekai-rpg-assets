@@ -5,9 +5,11 @@
 import { h } from '../dom.mjs';
 import { ownedEffect, usesLeft, costLine } from '../../engine/powers.mjs';
 
-const view = { s: null, rules: null, me: null, onReveal: null };
-export const useView = (v) => Object.assign(view, { me: null, onReveal: null }, v);
+const none = { me: null, onReveal: null, onDuel: null, onAudit: null };
+const view = { s: null, rules: null, ...none };
+export const useView = (v) => Object.assign(view, none, v);
 
+const ATTR = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
 export const ATTITUDE = { hostile: ['敵対', 'bad'], unfriendly: ['威嚇', 'warn'], neutral: ['中立', ''], favorable: ['好意的', 'good'], friendly: ['友好的', 'good'] };
 
 
@@ -23,12 +25,16 @@ export function rollChips(rolls) {
     h('b', { class: 'roll-out' }, r.forced ? '成功に変えた' : r.critical === 'success' ? '決定的成功' : r.critical === 'failure' ? '致命的失敗' : r.success ? '成功' : '失敗'))));
 }
 
+const AIM = { hinder: '勝てば体勢を崩す', stop: '勝てば相手の行動を止める', take: '勝てば奪う', escape: '勝てば争いから身を引く' };
+
 export function adjLine(adj) {
   if (!adj) return null;
+  if (['refuse', 'ooc'].includes(adj.kind)) return h('p', { class: 'adj' }, `GMの裁定：できない（${adj.reason || adj.question || '理由なし'}）`);
   const parts = [];
-  const name = (id) => view.rules.skills.get(id)?.name ?? { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' }[id] ?? id;
+  const foe = [adj.attack?.target, adj.check?.opponent?.npc, adj.spell?.target, adj.power?.target, ...(adj.power?.targets ?? [])].filter((id) => view.s.pcs?.[id]).map((id) => view.s.pcs[id].name || '名前なし');
+  const name = (id) => view.rules.skills.get(id)?.name ?? ATTR[id] ?? id;
   if (adj.check) parts.push(`${name(adj.check.skill)}で判定`, adj.check.modifier ? `修正 ${adj.check.modifier > 0 ? '+' : ''}${adj.check.modifier}` : '修正なし', adj.check.modifierReason);
-  if (adj.attack) parts.push(`${view.rules.equipment.get(adj.attack.weapon)?.name}で攻撃`, adj.attack.modifier ? `修正 ${adj.attack.modifier}` : null, adj.attack.modifierReason);
+  if (adj.attack) parts.push(`${view.rules.equipment.get(adj.attack.weapon)?.name}で攻撃`, adj.attack.modifier ? `修正 ${adj.attack.modifier > 0 ? '+' : ''}${adj.attack.modifier}` : null, adj.attack.modifierReason);
   if (adj.spell) parts.push(`${name(adj.spell.school)}（${view.rules.core.magic.scales.find((x) => x.id === adj.spell.scale)?.name}）`, adj.spell.modifierReason);
   if (adj.kind === 'no_roll') parts.push('判定なし');
   if (adj.power) {
@@ -36,6 +42,8 @@ export function adjLine(adj) {
     parts.unshift(`「${def?.name}」を使う`);
     if (adj.power.modifier) parts.push(`修正 ${adj.power.modifier > 0 ? '+' : ''}${adj.power.modifier}`, adj.power.modifierReason);
   }
+  if (foe.length) parts.push(`相手は${[...new Set(foe)].join('と')}`);
+  if (AIM[adj.check?.aim]) parts.push(AIM[adj.check.aim]);
   if (adj.kind === 'move') parts.push('移動');
   if (adj.kind === 'rest') parts.push(adj.rest?.kind === 'night' ? '一晩休む' : '少し休む');
   if (adj.kind === 'use_item') parts.push(`${view.rules.equipment.get(adj.item?.id)?.name}を使う`);
@@ -50,7 +58,7 @@ const entryCache = new WeakMap();
 /** 記録の1件。同じ記録なら同じ要素を使い回す（開いた「判定の記録」が、描き直しで閉じないように）。 */
 export function renderEntry(e) {
   const hit = entryCache.get(e);
-  if (hit?.me === view.me) return hit.el;
+  if (hit && hit.me === view.me) return hit.el;
   const el = buildEntry(e);
   entryCache.set(e, { me: view.me, el });
   return el;
@@ -71,6 +79,8 @@ function buildEntry(e) {
       e.rolls?.length ? rollChips(e.rolls) : null,
       e.resultText ? h('p', { class: 'after' }, e.resultText) : null);
   }
+  if (e.type === 'clash') return clashEntry(e);
+  if (e.type === 'duel-ask') return duelAsk(e);
   const secret = e.visibility === 'actor' && e.who;
   if (secret && e.pid !== view.me) return h('article', { class: 'entry system' }, h('p', {}, `${e.who}は、ひそかに何かをした。`));
   const you = bubble(e);
@@ -86,6 +96,56 @@ function buildEntry(e) {
     h('details', { class: 'record' }, h('summary', {}, '判定の記録'),
       h('p', {}, e.resultText ?? ''),
       changesLine(e.effects)));
+}
+
+/** ほかのPCに手を出そうとした行動。対決を始めるまで、本人にしか見せない（あったことも伏せる）。 */
+function duelAsk(e) {
+  if (e.pid !== view.me) return h('article', { class: 'entry', hidden: true });
+  return h('article', { class: 'entry' }, bubble(e),
+    h('p', { class: 'gm-ask' }, h('span', { class: 'who-tag' }, 'GM'), `${view.s.pcs[e.target]?.name || '相手'}に手を出すなら、先に対決を始める。全員が行動を伏せて書き、同時に明かすことになる。この行動は、まだ誰にも見えていない。`),
+    h('div', { class: 'row-actions duel-go' }, h('button', { type: 'button', class: 'btn small primary', onclick: () => view.onDuel?.(e.action) }, 'この行動で対決を始める')));
+}
+
+const ENDED = {
+  over: '冒険に決着がつき、対決も終わった。', moved: '争える場所ではなくなり、対決は終わった。', settled: '向かい合う相手がいなくなり、対決は終わった。', calm: '誰も仲間に手を出さなかった。対決は収まった。',
+};
+
+/** 対決の1巡の中身。記録と、解決の途中の表示で共通。 */
+export function clashBody({ parts = [], narration }) {
+  return [
+    h('ul', { class: 'plain clash-acts' }, parts.filter((p) => !p.silent || p.rolls.length).map((p) => h('li', {},
+      p.silent ? null : bubble({ ...p, action: p.hold ? '（何もせず、身を守った）' : p.missing ? '（封を開かず、身を守った）' : p.text }),
+      p.silent || p.hold ? null : adjLine(p.adj),
+      p.void && !p.missing && !['refuse', 'ooc'].includes(p.adj?.kind) ? h('p', { class: 'void' }, `この行動は起きなかった：${p.void}`) : null,
+      p.rolls.length ? rollChips(p.rolls) : null))),
+    narration ? h('div', { class: 'narration' }, paragraphs(narration)) : null];
+}
+
+function clashEntry(e) {
+  const line = h('p', { class: 'hint', 'aria-live': 'polite' });
+  const check = h('button', {
+    type: 'button', class: 'btn small',
+    onclick: async () => {
+      const { bad, seedOk } = await view.onAudit(e);
+      line.textContent = bad.length || !seedOk ? `合わないところがあります：${[...bad.map((id) => `${e.parts.find((p) => p.pid === id)?.who}の封`), seedOk ? null : '乱数の種'].filter(Boolean).join('、')}`
+        : '封と乱数の種は、すべて記録のとおりです。行動は、明かされる前から書き換えられていません。';
+    },
+  }, '封と乱数の種を検算する');
+  return h('article', { class: 'entry clash' },
+    h('h3', {}, `対決　第${e.turn}巡`),
+    clashBody(e),
+    e.ended ? h('p', { class: 'clash-end' }, ENDED[e.ended]) : null,
+    h('details', { class: 'record' }, h('summary', {}, '判定の記録'),
+      e.parts.filter((p) => p.resultText || p.again).map((p) => h('p', {}, h('b', {}, `${p.silent ? '巡の終わり' : p.who}　`), p.resultText, p.again ? `（異議：${p.again.map((x) => e.parts.find((q) => q.pid === x.by)?.who).join('・')}。最初の裁定は ${mod(p.first)}、裁定し直しは ${p.again.map((x) => mod(x.adj)).join('、')}）` : null)),
+      changesLine(e.effects),
+      h('div', { class: 'row-actions' }, check), line));
+}
+/** 裁定の技能と修正値を短く。 */
+function mod(adj) {
+  const r = adj.check ?? adj.attack ?? adj.spell ?? adj.power ?? {};
+  const skill = r.skill ?? r.school ?? r.weapon;
+  const label = view.rules.skills.get(skill)?.name ?? view.rules.equipment.get(skill)?.name ?? ATTR[skill] ?? '';
+  return `${label}${r.modifier > 0 ? '+' : ''}${r.modifier ?? 0}`;
 }
 
 /** 起きた変化のうち、PCに分かるもの。 */

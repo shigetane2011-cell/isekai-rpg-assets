@@ -47,7 +47,8 @@ export async function mixSeeds(sid, no, seeds) {
 /** 記録に残った封と種が、本当に合っているかを後から確かめる。合わない人の id を返す。 */
 export async function auditClash(sid, e) {
   const bad = [];
-  for (const [pid, x] of Object.entries(e.seals ?? {})) {
+  for (const [pid, seal] of Object.entries(e.seals ?? {})) {
+    const x = { text: e.parts?.find((p) => p.pid === pid)?.text, ...seal };
     if (x.salt && !(await checkSeal(sid, e.no, pid, x, x))) bad.push(pid);
     else if (x.seed && !(await checkSeed(sid, e.no, pid, x, x.seed))) bad.push(pid);
   }
@@ -86,7 +87,7 @@ export const sealersOf = (rules, s) => {
 /** ひと巡が終わった。続けるか、終わるか。終わったなら、その訳を返す。 */
 export function settleClash(s, parts) {
   const fought = parts.some((p) => pcTargets(s, p.adj).length);
-  const why = s.status !== 'active' ? 'over' : !pvpHere(s) ? 'moved' : clashIn(s).length < 2 ? 'settled' : !fought ? 'calm' : null;
+  const why = s.status === 'down' ? 'settled' : s.status !== 'active' ? 'over' : !pvpHere(s) ? 'moved' : clashIn(s).length < 2 ? 'settled' : !fought ? 'calm' : null;
   if (why) { delete s.clash; return why; }
   const { by, turn, out } = s.clash;
   nextRound(s, { by, turn: turn + 1, out });
@@ -128,7 +129,7 @@ export function mergeRulings(ruling, again) {
     const m = Math.trunc(mods.reduce((x, y) => x + y, 0) / mods.length) || 0;
     const adj = structuredClone(list[0]);
     const r = ruled(adj);
-    if (r && list.length > 1) Object.assign(r, { modifier: m, modifierReason: `${mods.map((v) => (v > 0 ? `+${v}` : v)).join(' と ')} の平均${r.modifierReason ? `（${r.modifierReason}）` : ''}` });
+    if (r && new Set(mods).size > 1) Object.assign(r, { modifier: m, modifierReason: `${mods.map((v) => (v > 0 ? `+${v}` : v)).join(' と ')} の平均${r.modifierReason ? `（${r.modifierReason}）` : ''}` });
     return adj;
   };
   if (shapes.length === 1) return { ...kept, adj: mean(all) };

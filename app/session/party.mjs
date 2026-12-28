@@ -1,10 +1,11 @@
 // 複数人の卓の画面：卓の一覧、控室、一行の欄、相談、手番の案内。進行そのものは table.mjs が持つ。
 import { h, twoStepButton } from '../dom.mjs';
 import { derivedValues } from '../../engine/points.mjs';
-import { partyOf } from '../../engine/resolve.mjs';
+import { partyOf, pvpHere } from '../../engine/resolve.mjs';
 import { thumbImg, characterArt } from '../art.mjs';
 import { sharedWorldId } from './table.mjs';
 import { bubble } from './view.mjs';
+import { pvpPanel, duelButton, duelHint, offerBox, clashPanel } from './clash-view.mjs';
 
 const btn = (label, onclick, cls = 'btn small', disabled = false) => h('button', { type: 'button', class: cls, onclick, disabled }, label);
 const nameOf = (pc) => pc?.name || '名前なし';
@@ -23,7 +24,7 @@ export function renderTables(T, { rows, loading, stale, error, canWrite }, open)
     const [label, tone] = STATUS[c.status] ?? ['', ''];
     return h('div', { class: 'lib-item table-item' },
       h('div', { class: 'who' }, h('b', {}, c.title), h('span', {}, `${c.worldTitle}　${names.join('・')}（${names.length}/${c.players?.max ?? 4}人）`),
-        h('span', { class: 'pills' }, h('span', { class: `pill ${tone}` }, c.ending ? `終了：${c.ending}` : label), seat && c.waiting?.includes(seat) ? h('span', { class: 'pill warn' }, 'あなたの番') : null, h('span', { class: 'meta' }, day(c.updatedAt)))),
+        h('span', { class: 'pills' }, h('span', { class: `pill ${tone}` }, c.ending ? `終了：${c.ending}` : label), seat && c.waiting?.includes(seat) ? h('span', { class: 'pill warn' }, 'あなたの番') : null, c.pvp && c.pvp !== 'off' ? h('span', { class: 'pill' }, 'PVPあり') : null, h('span', { class: 'meta' }, day(c.updatedAt)))),
       h('div', { class: 'row-actions' }, btn(seat ? '開く' : c.status === 'ended' ? '読む' : 'のぞく・加わる', () => open(c.id))));
   });
   return sec(
@@ -108,6 +109,7 @@ export function renderRoom(t, ctx) {
         h('p', {}, scenario.summary),
         h('h3', {}, world.title),
         h('p', { class: 'hint' }, world.summary)),
+      pvpPanel(t),
       invite(),
       host ? h('div', { class: 'sec' }, h('div', { class: 'row-actions' }, twoStepButton('卓を片づける', '本当に片づける（記録も消えます）', ctx.removeTable, 'btn small'))) : null,
       t.mySeat ? null : h('div', { class: 'sec' }, back)));
@@ -136,7 +138,8 @@ export function turnLine(t) {
 export function othersLive(t) {
   const L = t.live ? null : t.othersWork();
   if (!L) return null;
-  const move = L.pid ? t.pending(L.pid) : null;
+  // 争ってよい場所では、書いた行動が仲間への攻撃かもしれない。解決するまで見せない
+  const move = L.pid && !pvpHere(t.raw) ? t.pending(L.pid) : null;
   return h('article', { class: 'entry live', 'aria-live': 'polite' },
     move && L.pid ? bubble({ action: move.text, pid: L.pid, who: nameOf(t.s.pcs[L.pid]) }) : null,
     h('p', { class: 'phase' }, L.label.startsWith(`${L.by}の`) ? `${L.label}…` : `${L.label}…（${L.by}の端末）`));
@@ -148,6 +151,7 @@ export function tableInput(t, ctx, actForm) {
   const id = t.myPid;
   const error = t.error ? h('p', { class: 'status error' }, t.error) : null;
   if (!id) {
+    if (t.mySeat && t.raw.clash) return h('div', { class: 'act-box' }, h('p', { class: 'turn-line' }, '一行が対決の最中です。終わったら合流します。'));
     if (t.mySeat) return h('div', { class: 'act-box' }, h('p', { class: 'turn-line' }, t.error ? '一行に加われませんでした。' : '一行に合流しています…'), error, t.error ? h('div', { class: 'row-actions' }, btn('もう一度試す', () => t.retry(), 'btn primary')) : null);
     return h('div', { class: 'act-box end' }, joinPanel(t, ctx), error);
   }
@@ -155,6 +159,7 @@ export function tableInput(t, ctx, actForm) {
     return h('div', { class: 'act-box down' }, h('p', {}, '一行の全員が倒れた。'), error,
       h('div', { class: 'row-actions' }, btn('全員がHP1で目を覚ます', () => t.wake(id), 'btn primary', !!t.busy)));
   }
+  if (t.raw.clash) return clashPanel(t, ctx);
   if (!t.standing(id)) {
     const dead = s.pcs[id].state.conditions.includes('dead');
     return h('div', { class: 'act-box down' }, turnLine(t),
@@ -163,11 +168,11 @@ export function tableInput(t, ctx, actForm) {
       dead && !t.inFight() ? h('div', { class: 'row-actions' }, btn('運命をやり直す（HP1で蘇る）', () => t.wake(id), 'btn primary', !!t.busy)) : null);
   }
   const own = t.pending(id);
-  if (own && !t.busy?.live) return waitingBox(t, ctx, own, error);
+  if (own && !t.busy?.live) return [offerBox(t), waitingBox(t, ctx, own, error)];
   const mine = t.canAct(id);
   return actForm({
-    send: ctx.submit, label: mine ? '行動する' : '行動を書いておく', note: turnLine(t),
-    extra: mine ? btn('様子を見る', () => t.pass(id), 'btn', !!t.busy) : null,
+    send: ctx.submit, label: mine ? '行動する' : '行動を書いておく', note: [offerBox(t), turnLine(t), duelHint(t)],
+    extra: mine ? [btn('様子を見る', () => t.pass(id), 'btn', !!t.busy), duelButton(t, ctx.declare)] : null,
   });
 }
 
@@ -196,6 +201,8 @@ export function partyPanel(t, ctx) {
   const { s } = t;
   const waiting = t.waiting();
   const work = t.othersWork();
+  const duel = s.status === 'active' ? t.raw.clash : null;
+  const late = duel ? t.clashNeeds().waiting : [];
   const rows = partyOf(s).map(({ id, pc }) => {
     const d = derivedValues(t.rules, pc);
     const own = id === t.myPid;
@@ -203,7 +210,7 @@ export function partyPanel(t, ctx) {
     const can = t.canAct(id);
     const cond = pc.state.conditions ?? [];
     const state = cond.includes('dead') ? ['死亡', 'bad'] : cond.includes('unconscious') ? ['気絶', 'bad']
-      : s.status !== 'active' ? null : work?.pid === id || t.live?.pid === id ? ['解決中', 'warn'] : can ? [move ? '行動を書いた' : '手番', 'warn'] : move ? ['行動を書いた', ''] : waiting.includes(id) ? ['順番待ち', ''] : ['行動済み', ''];
+      : s.status !== 'active' ? null : duel ? (duel.out.includes(id) ? ['身を引いた', ''] : late.includes(id) ? [{ seal: '書いている', judge: '裁定を確認中', choose: '裁定を選択中' }[duel.phase] ?? '待っている', 'warn'] : ['対決中', 'bad']) : work?.pid === id || t.live?.pid === id ? ['解決中', 'warn'] : can ? [move ? '行動を書いた' : '手番', 'warn'] : move ? ['行動を書いた', ''] : waiting.includes(id) ? ['順番待ち', ''] : ['行動済み', ''];
     const pct = Math.max(0, Math.min(100, Math.round((pc.state.hp / Math.max(1, d.hp)) * 100)));
     const free = t.myPid && can && !own && !work && !t.busy;
     return h('li', { class: `mate${can ? ' now' : ''}` },

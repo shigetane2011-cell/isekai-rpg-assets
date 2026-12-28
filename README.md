@@ -30,6 +30,7 @@ claude.ai のArtifactとして公開すると、AI（GM・配分案）とアカ�
 
 - `data/rules/`：技能75種、特徴71種、転生技能56種、装備44種、基本定数
 - `engine/`：判定（`dice.mjs`）、ポイント計算・キャラクター検証（`points.mjs`）、セッションの解決（`resolve.mjs`）、ルールデータ・ワールド・シナリオの点検（`validate.mjs`）
+- `engine/pvp.mjs`・`app/session/clash.mjs`：PC同士の対決（封をした行動、共同の乱数、裁定への異議、記録の検算）
 - `app/`：画面のコード。保存先とAI呼び出しは `app/adapters/` だけが扱う（将来のサーバー移行に備えた境界）
 - `data/templates/`：世界ガチャと転生ガチャの抽選表
 - `worlds/`：組み込みのワールド。`index.json` が一覧。「星降る大陸アストラ」（剣と魔法）と「令和の東京」（異世界から現代への転生）

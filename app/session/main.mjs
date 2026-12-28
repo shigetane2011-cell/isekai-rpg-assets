@@ -17,7 +17,7 @@ import { buildGrowthPrompt, growthBonus } from './prompts.mjs';
 import { playTurn, summarize, SUMMARY_EVERY } from './turn.mjs';
 import { openTable, createTable, writeError } from './table.mjs';
 import { renderTables, renderRoom, partyPanel, talkPanel, othersLive, tableInput } from './party.mjs';
-import { useView, bubble, ATTITUDE, adjLine, rollChips, paragraphs, renderEntry, powerRows, bar, hurt } from './view.mjs';
+import { useView, bubble, clashBody, ATTITUDE, adjLine, rollChips, paragraphs, renderEntry, powerRows, bar, hurt } from './view.mjs';
 
 const DEFAULT_WORLD = 'astra';
 const SAMPLE_CHAR = new URL('../../docs/examples/character-sample.json', import.meta.url);
@@ -233,6 +233,10 @@ async function enterTable(sid) {
       syncTable(t);
       render();
       if (first && t.s) { first = false; if (st.log.length > 1) showLast(); } else if (watching) showLast();
+      // 対決で裁定の返事を求められたら、その欄が見えるところまで送る
+      const stage = t.raw?.clash ? `${t.raw.clash.no}:${t.raw.clash.phase}` : null;
+      if (stage !== st.stage && /judge|choose/.test(stage ?? '')) $('.act-box.clash')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      st.stage = stage;
     },
   });
   syncTable(st.table);
@@ -270,6 +274,9 @@ const tableCtx = () => ({
   pickJoin: (i) => { st.joinPick = i; render(); },
   createFor: (world) => { location.hash = '#create'; createFor(world); },
   submit: submitToTable,
+  render,
+  seal: (x) => { st.follow = true; st.table.seal(x); },
+  declare: () => { const a = $('#act'); const text = a?.value.trim() ?? ''; if (a) a.value = ''; st.table.declare(text); },
   rewrite: async (text) => { await st.table.withdraw(); const a = $('#act'); if (a) { a.value = text; a.focus(); } },
   back: () => openLobby(),
   removeTable: async () => { const { sid } = st.table; st.table.close(); st.table = null; await st.store.tables.remove(sid).catch((e) => { st.lobbyMsg = writeError(e); }); openLobby(st.lobbyMsg || '卓を片づけました。'); },
@@ -351,7 +358,7 @@ function paint(el) {
   const loc = currentLocation(st.s);
   const art = (st.s.status === 'down' && PAGE_ART.down) || (st.s.status === 'ended' && PAGE_ART.ending) || loc.background || PAGE_ART.road;
   setHero('play', { art, title: loc.name, lead: [st.s.scenario.title, st.s.time].filter(Boolean).join('　'), scene: true });
-  useView({ s: st.s, rules: st.rules, me: st.table?.myPid ?? null, onReveal: (i) => st.table?.reveal(i) });
+  useView({ s: st.s, rules: st.rules, me: st.table?.myPid ?? null, onReveal: (i) => st.table?.reveal(i), onDuel: (text) => st.table?.declare(text), onAudit: (e) => st.table.audit(e) });
   el.replaceChildren(h('div', { class: 'play' }, renderMain(), renderSide()));
 }
 
@@ -364,6 +371,9 @@ function showLast() {
 function renderLive() {
   const L = st.live;
   if (!L) return null;
+  if (L.clash) {
+    return h('article', { class: 'entry live clash', 'aria-live': 'polite' }, L.parts ? clashBody(L) : null, L.phase ? h('p', { class: 'phase' }, L.phase) : null);
+  }
   return h('article', { class: 'entry live', 'aria-live': 'polite' },
     bubble(L),
     L.adj ? adjLine(L.adj) : null,

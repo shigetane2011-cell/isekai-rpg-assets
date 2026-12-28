@@ -44,9 +44,16 @@ const DEVICE_LIBRARY_KEY = 'isekai-trpg.characters';
 function safeGet(key) {
   try { return localStorage.getItem(key); } catch { return null; }
 }
+function safeRemove(key) {
+  try { localStorage.removeItem(key); } catch { /* 保存領域を使えない端末では、消すものもない */ }
+}
 function safeSet(key, value) {
   try { localStorage.setItem(key, value); return true; } catch { return false; }
 }
+const readJson = (k, fallback) => { try { return JSON.parse(safeGet(k) ?? 'null') ?? fallback; } catch { return fallback; } };
+const writeJson = (k, v) => {
+  if (!safeSet(k, JSON.stringify(v))) throw { code: 'storage_unavailable', message: 'この端末では保存できません（ブラウザの保存領域が足りないか、使えません）' };
+};
 
 function newId(prefix) {
   const rnd = (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).replace(/[^a-zA-Z0-9-]/g, '');
@@ -122,10 +129,6 @@ export function createDeviceStore() {
 
 const SESSION_INDEX_KEY = 'isekai-trpg.sessions';
 function createDeviceSessions() {
-  const readJson = (k, fallback) => { try { return JSON.parse(safeGet(k) ?? 'null') ?? fallback; } catch { return fallback; } };
-  const writeJson = (k, v) => {
-    if (!safeSet(k, JSON.stringify(v))) throw { code: 'storage_unavailable', message: 'この端末では保存できません（ブラウザの保存領域が足りないか、使えません）' };
-  };
   const touchIndex = (id, st) => {
     const idx = readJson(SESSION_INDEX_KEY, {});
     idx[id] = summaryOf(id, st);
@@ -274,6 +277,8 @@ function createArtifactSessions(db, uid) {
 // sessions/{sid}/log/{0000〜}  記録（LOG_CHUNK 件ずつ）。同上
 // sessions/{sid}/seats/{席}    席：誰が、どのキャラクターで参加しているか。本人が書く
 // sessions/{sid}/moves/{席}    その席の、まだ解決していない行動。本人が書く
+// sessions/{sid}/sealed/{席}   PC同士の対決で、その席が出した封（はじめはハッシュだけ。開く段階で本文と種が加わる）。本人が書く
+// data/users/{uid}/sealed/items/{sid}  開く前の封の中身。本人だけが読める（識別子のない人は端末内）
 // sessions/{sid}/talk/{席}     その席の相談の発言（新しい50件）。本人が書く
 // sessions/{sid}/lock/turn     手番ロック（acquire によるリース）
 // worlds/{wid}                 卓で共有した自作の世界
@@ -293,6 +298,8 @@ async function createTables() {
   const root = (sid) => db.doc(`sessions/${sid}`);
   const part = (sid) => root(sid).collection('parts').doc('state');
   const lock = (sid) => root(sid).collection('lock').doc('turn');
+  const secret = (sid) => db.doc(`data/users/${uid}/sealed`).collection('items').doc(sid);
+  const secretKey = (sid) => `isekai-trpg.sealed.${sid}`;
 
   /** 購読をまとめて張る。10秒たっても確かな値が届かなければ stale を伝える。 */
   function watchAll(subs, onChange, onState) {
@@ -340,14 +347,15 @@ async function createTables() {
       { key: 'log', ref: root(sid).collection('log'), read: toLog },
       { key: 'seats', ref: root(sid).collection('seats'), read: toMap },
       { key: 'moves', ref: root(sid).collection('moves'), read: toMap },
+      { key: 'sealed', ref: root(sid).collection('sealed'), read: toMap },
       { key: 'talk', ref: root(sid).collection('talk'), read: toMap },
       { key: 'lock', ref: lock(sid), read: doc },
     ], onChange, onState),
     async load(sid) {
-      const [card, state, log, seats, moves] = await Promise.all([
-        root(sid).get(), part(sid).get(), root(sid).collection('log').get(), root(sid).collection('seats').get(), root(sid).collection('moves').get()]);
+      const [card, state, log, seats, moves, sealed] = await Promise.all([
+        root(sid).get(), part(sid).get(), ...['log', 'seats', 'moves', 'sealed'].map((c) => root(sid).collection(c).get())]);
       if (!state.exists) throw { code: 'not_found', message: 'この卓は見つかりません（片づけられたのかもしれません）' };
-      return plainJson({ card: doc(card) ?? {}, state: state.data(), log: toLog(log).slice(0, state.data().logCount ?? undefined), seats: toMap(seats), moves: toMap(moves) });
+      return plainJson({ card: doc(card) ?? {}, state: state.data(), log: toLog(log).slice(0, state.data().logCount ?? undefined), seats: toMap(seats), moves: toMap(moves), sealed: toMap(sealed) });
     },
     async save(sid, { state, log, fromIndex, card }) {
       // 記録 → 状態の順に書く。状態の logCount より先の記録は、途中で止まった書きかけとして読み捨てられる
@@ -360,6 +368,16 @@ async function createTables() {
     saveSeat: (sid, seatId, seat) => root(sid).collection('seats').doc(seatId).set(plainJson(seat)),
     removeSeat: (sid, seatId) => root(sid).collection('seats').doc(seatId).delete(),
     saveMove: (sid, seatId, move) => root(sid).collection('moves').doc(seatId).set(plainJson(move)),
+    saveSealed: (sid, seatId, x) => root(sid).collection('sealed').doc(seatId).set(plainJson(x)),
+    /** 開く前の封の中身。ほかの参加者には読めない場所に置く。 */
+    async saveSecret(sid, x) {
+      if (uid) await secret(sid).set(plainJson(x)); else writeJson(secretKey(sid), x);
+    },
+    async loadSecret(sid) {
+      if (!uid) return readJson(secretKey(sid), null);
+      const snap = await secret(sid).get();
+      return snap.exists ? plainJson(snap.data()) : null;
+    },
     saveTalk: (sid, seatId, items) => root(sid).collection('talk').doc(seatId).set(plainJson({ items: items.slice(-50) })),
     patchCard: (sid, patch) => root(sid).update(plainJson({ ...patch, updatedAt: now() })),
     acquireTurn: (sid, holder, ttlMs, note) => lock(sid).acquire({ holder, ttlMs, data: plainJson(note) }),
@@ -367,12 +385,13 @@ async function createTables() {
     releaseTurn: (sid, holder) => lock(sid).acquire({ holder, ttlMs: 1000, data: { by: null, label: '' } }).catch(() => {}),
     async remove(sid) {
       await root(sid).delete();
-      for (const c of ['log', 'seats', 'moves', 'talk']) {
+      for (const c of ['log', 'seats', 'moves', 'sealed', 'talk']) {
         const snap = await root(sid).collection(c).get();
         for (const d of snap.docs) await root(sid).collection(c).doc(d.id).delete();
       }
       await part(sid).delete();
       await lock(sid).delete();
+      if (uid) await secret(sid).delete().catch(() => {}); else safeRemove(secretKey(sid));
     },
     worlds: {
       async list() { return (await db.collection('worlds').get()).docs.map((d) => ({ ...d.data(), id: d.id })); },

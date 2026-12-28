@@ -545,7 +545,7 @@ function pcValue(rules, pc, what) {
   return baseValue(rules, pc, what) ?? (derivedValues(rules, pc)[skillDef(rules, pc, what)?.attr] ?? 10) - 5;
 }
 
-const ATTR_LABEL = (rules, pc, id) => ATTR_NAME[id] ?? skillDef(rules, pc, id)?.name ?? id;
+const ATTR_LABEL = (rules, pc, id) => ATTR_NAME[id] ?? (id === 'dodge' ? '回避' : null) ?? skillDef(rules, pc, id)?.name ?? id;
 
 function damagePc(rules, s, pc, raw, location, res, { ignoreDr = false } = {}) {
   const prof = pcCombat(rules, pc);
@@ -930,7 +930,7 @@ function pcResists(rules, s, id, what, r, { opposedRoll, res }) {
   if (r?.critical === 'success') return false;
   const pc = s.pcs[id];
   const [how, value] = [what].flat().map((w) => [w, pcValue(rules, pc, w)]).sort((a, b) => b[1] - a[1])[0];
-  const d = opposedRoll(`${pc.name}の抵抗（${how === 'dodge' ? '回避' : ATTR_LABEL(rules, pc, how)}）`, value + (res.boost?.eff.pc?.defense ?? 0));
+  const d = opposedRoll(`${pc.name}の抵抗（${ATTR_LABEL(rules, pc, how)}）`, value + (res.boost?.eff.pc?.defense ?? 0));
   return how === 'dodge' ? d.success : d.success && (!r || d.margin >= r.margin);
 }
 

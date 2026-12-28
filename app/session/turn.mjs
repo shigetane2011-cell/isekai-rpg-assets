@@ -15,6 +15,19 @@ export function refusal(problems) {
 }
 
 /**
+ * ①裁定：AIに裁定させ、検証する。形やルールに合わなければ、1回だけ差し戻す。それでも合わなければ「できない」にする。
+ * clash は対決のとき、同時に出された全員の行動 { PCのid: 文 }。
+ */
+export async function adjudicate({ rules, data, gm, s, log, text, signal, clash = null, onRetry = () => {} }) {
+  const ask = (problems) => gm.json(buildAdjudicationPrompt(rules, data, s, log, text, problems, clash), { tier: 'default', effort: 'low', fresh: true, signal });
+  const san = sanitizeAdjudication(rules, s, await ask());
+  if (!san.problems.length) return san.adj;
+  onRetry();
+  const again = sanitizeAdjudication(rules, s, await ask(san.problems));
+  return again.problems.length ? { kind: 'refuse', reason: refusal(again.problems) } : again.adj;
+}
+
+/**
  * 行動を1つ解決する。渡した s は書き換えず、新しい状態と、記録に足すものを返す。
  *   askReroll(options, rolls) → 選んだもの | null   失敗を変えられる力が残っているときに呼ぶ。省くとそのまま受け入れる
  *   onProgress({ phase, adj, rolls, narration, state })   途中経過
@@ -22,17 +35,14 @@ export function refusal(problems) {
  */
 export async function playTurn({ rules, data, gm, s, log, text, signal, askReroll = null, onProgress = () => {} }) {
   const who = isParty(s) ? { pid: s.actor, who: s.pc.name || '名前なし' } : {};
-  const ask = (problems) => gm.json(buildAdjudicationPrompt(rules, data, s, log, text, problems), { tier: 'default', effort: 'low', fresh: true, signal });
 
-  // ① 裁定（差し戻しは1回まで）
+  // ① 裁定
   onProgress({ phase: 'GMが裁定しています…' });
-  let san = sanitizeAdjudication(rules, s, await ask());
-  if (san.problems.length) {
-    onProgress({ phase: 'GMが裁定を見直しています…' });
-    const again = sanitizeAdjudication(rules, s, await ask(san.problems));
-    san = again.problems.length ? { adj: { kind: 'refuse', reason: refusal(again.problems) } } : again;
+  const adj = await adjudicate({ rules, data, gm, s, log, text, signal, onRetry: () => onProgress({ phase: 'GMが裁定を見直しています…' }) });
+  // 争ってよい場所で、ほかのPCに手を出そうとした。対決を始めてもらうため、本人にだけ知らせて差し戻す
+  if (adj.kind === 'clash') {
+    return { s: structuredClone(s), acted: false, entries: [{ type: 'duel-ask', action: text, target: adj.target, visibility: 'actor', ...who }] };
   }
-  const { adj } = san;
   if (adj.kind === 'ooc' || adj.kind === 'refuse') {
     return { s: structuredClone(s), acted: false, entries: [{ type: adj.kind, action: text, question: adj.question, reason: adj.reason, ...who }] };
   }
@@ -97,7 +107,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
 
 /** 行動がたまっていれば、あらすじをまとめ直す。まとめたら true。失敗しても次の機会にやり直せる。 */
 export async function summarize(gm, s, log) {
-  const actions = log.filter((e) => e.type === 'action');
+  const actions = log.filter((e) => ['action', 'clash'].includes(e.type));
   if (actions.length - (s.summaryUpTo ?? 0) < SUMMARY_EVERY) return false;
   try {
     const text = await gm.text(buildSummaryPrompt(s, actions.slice(s.summaryUpTo ?? 0)), { tier: 'quick', fresh: true });
