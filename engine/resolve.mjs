@@ -70,10 +70,10 @@ export function initSession(rules, world, scenario, character) {
 // 複数人の卓では、PCを s.pcs（{ pc1: …, pc2: … }）に置き、s.pc は「いま行動しているPC」を指す同じものへの参照にする。
 // 保存するときは s.pc を外し（packParty）、読んだら setActor で付け直す。1人用では s.pc だけを使う。
 
-/** 複数人の卓の状態を作る。members は [{ seat, character }]（seat は席のid）。 */
-export function initParty(rules, world, scenario, members) {
+/** 複数人の卓の状態を作る。members は [{ seat, character }]（seat は席のid）。pvp は卓で決めた設定（省けばシナリオの指定）。 */
+export function initParty(rules, world, scenario, members, { pvp = null } = {}) {
   const { pc: _pc, ...s } = initSession(rules, world, scenario, members[0].character);
-  Object.assign(s, { kind: 'party', members: [], pcs: {}, seatOf: {}, acted: [], done: {}, rev: 0, secretNotes: [], clueOwner: {} });
+  Object.assign(s, { kind: 'party', members: [], pcs: {}, seatOf: {}, acted: [], done: {}, rev: 0, secretNotes: [], clueOwner: {}, pvp: pvpOf({ pvp, scenario }) });
   for (const m of members) joinParty(rules, s, m.character, m.seat);
   setActor(s, s.members[0]);
   return s;
@@ -119,11 +119,43 @@ export function waitingFor(rules, s) {
     .sort((a, b) => v.get(b).speed - v.get(a).speed || v.get(b).dx - v.get(a).dx);
 }
 
-/** いま行動できるか。敵がいる間は速度の順、いなければ、この巡でまだの人なら誰からでもよい。 */
+/** いま行動できるか。敵がいる間は速度の順、いなければ、この巡でまだの人なら誰からでもよい。対決の間は、全員が封をして同時に出す（engine/pvp.mjs）。 */
 export function canAct(rules, s, id) {
-  if (s.status !== 'active') return false;
+  if (s.status !== 'active' || s.clash) return false;
   const left = waitingFor(rules, s);
   return hasHostile(s) ? left[0] === id : left.includes(id);
+}
+
+// ---------- PC同士の対決 ----------
+// 対決の間だけ、s.clash がある。進め方（封印・開封・裁定・異議・乱数の種）は engine/pvp.mjs、ここには「誰に手を出せるか」と解決だけを置く。
+
+/** この卓のPVPの設定 { mode, zones, nonLethal }。「殺さない」は、指定がなければ有効にする。 */
+export function pvpOf(s) {
+  const p = s.pvp ?? s.scenario?.pvp ?? {};
+  return { mode: p.mode ?? 'off', zones: p.zones ?? s.scenario?.pvp?.zones ?? [], nonLethal: p.nonLethal ?? true };
+}
+
+/** 今いる場所で、PC同士が争ってよいか。 */
+export function pvpHere(s) {
+  if (!isParty(s)) return false;
+  const p = pvpOf(s);
+  return p.mode === 'always' || (p.mode === 'zones' && p.zones.includes(s.location));
+}
+
+/** 対決に加わっている（立っていて、身を引いていない）PC。 */
+export const clashIn = (s) => partyOf(s).filter((x) => standing(x.pc) && !s.clash?.out.includes(x.id));
+export const isPc = (s, id) => isParty(s) && !!s.pcs[id];
+
+/** 行動しているPCが、いま手を出せる相手のPC。 */
+function clashFoes(s) {
+  if (!s.clash || s.fled?.[s.actor] === s.location) return new Map();
+  return new Map(clashIn(s).filter((x) => x.id !== s.actor).map((x) => [x.id, x.pc]));
+}
+
+/** その裁定が手を出している相手のPC。 */
+export function pcTargets(s, adj) {
+  const ids = [adj?.attack?.target, adj?.check?.opponent?.npc, adj?.spell?.form === 'attack' ? adj.spell.target : null, adj?.power?.target, ...(adj?.power?.targets ?? [])];
+  return [...new Set(ids.filter((id) => id && isPc(s, id)))];
 }
 
 const blankResult = (kind) => ({ kind, rolls: [], hpChanges: [], mpChanges: [], defeated: [], npcActions: [], allyActions: [], revealed: [], moved: null,
@@ -148,6 +180,7 @@ export function leaveParty(rules, s, id, rng = defaultRng) {
   const left = partyOf(s);
   if (!left.length) return res;
   setActor(s, left[0].id);
+  if (s.clash && clashIn(s).length < 2) delete s.clash;
   if (!left.some((x) => standing(x.pc))) s.status = 'down';
   else if (s.status === 'active' && !waitingFor(rules, s).length) endRound(rules, s, res, rng, hasHostile(s));
   return res;
@@ -159,6 +192,7 @@ export function wakeParty(s, ids = null) {
     if (standing(pc) || (ids && !ids.includes(id))) continue;
     pc.state.hp = Math.max(1, pc.state.hp);
     pc.state.conditions = [];
+    delete pc.state.felledBy;
   }
   if (s.status !== 'down') return;
   s.status = 'active';
@@ -246,7 +280,7 @@ function effectAmount(eff, entry, def) {
 
 /** 状況依存の特徴の一覧（AIに渡す用）。 */
 export function situationalTraits(rules, pc) {
-  return ownedWithEffect(rules, pc, 'situational').map(({ key, def, entry, eff }) => ({ id: key, name: def.name, value: effectAmount(eff, entry, def), applies: eff.applies }));
+  return ownedWithEffect(rules, pc, 'situational').map(({ key, def, entry, eff }) => ({ id: key, name: def.name, value: effectAmount(eff, entry, def), applies: eff.applies, ...(eff.pc ? { versusPc: eff.pc.value } : {}) }));
 }
 export function urgeTraits(rules, pc) {
   return ownedWithEffect(rules, pc, 'urge').map(({ key, def, entry, eff }) => ({ id: key, name: def.name, check: eff.check, modifier: effectAmount(eff, entry, def), when: eff.when }));
@@ -279,7 +313,18 @@ export function sanitizeAdjudication(rules, s, raw) {
   adj.visibility = raw.visibility === 'actor' ? 'actor' : 'all';
   const present = new Map(presentNpcs(s).map((n) => [n.id, n]));
   const mates = isParty(s) ? new Map(partyOf(s).map((x) => [x.id, x.pc])) : new Map();
-  const notHere = (id) => (mates.has(id) ? 'はPCなので選べない。PC同士の争いは、この卓では扱えない' : 'はこの場にいない');
+  const foes = clashFoes(s);
+  const here = (id) => present.has(id) || foes.has(id);
+  const notHere = (id) => (!mates.has(id) ? 'はこの場にいない'
+    : s.clash ? 'には、いま手を出せない（自分自身か、倒れているか、身を引いている）'
+      : pvpHere(s) ? 'は倒れているので、手を出せない' : 'はPCなので選べない。この場所では、PC同士で争えない');
+  // 争ってよい場所で相手のPCに手を出そうとした：対決を始めてから、封をして出してもらう
+  if (!s.clash && pvpHere(s)) {
+    const aim = { attack: raw.attack?.target, contest: raw.check?.opponent?.npc, spell: raw.spell?.form === 'attack' ? raw.spell?.target : null, power: raw.power?.target }[kind];
+    if (mates.has(aim) && aim !== s.actor && standing(mates.get(aim)) && !(kind === 'power' && offersPact(rules, pc, raw.power?.id))) return { adj: { ...adj, kind: 'clash', target: aim }, problems: [] };
+  }
+  if (s.clash) adj.visibility = 'all';
+  if (raw.breaksPact && pcPacts(s).length) adj.breaksPact = true;
 
   if (kind === 'check' || kind === 'contest') {
     const c = raw.check ?? {};
@@ -296,12 +341,16 @@ export function sanitizeAdjudication(rules, s, raw) {
     if (c.clue && (loc.clues ?? []).some((x) => x.id === c.clue) && !s.revealedClues.includes(c.clue)) adj.check.clue = String(c.clue);
     if (kind === 'contest') {
       const opp = c.opponent ?? {};
-      if (!present.has(opp.npc)) problems.push(`対抗する相手 "${opp.npc}" ${notHere(opp.npc)}`);
+      if (!here(opp.npc)) problems.push(`対抗する相手 "${opp.npc}" ${notHere(opp.npc)}`);
       adj.check.opponent = { npc: String(opp.npc), skill: String(opp.skill ?? 'will') };
+      if (foes.has(opp.npc)) {
+        sanitizeAim(c, foes.get(opp.npc), adj.check);
+        if (c.appraise && ownedEffect(rules, pc, 'appraise').length) adj.check.appraise = true;
+      }
     }
   } else if (kind === 'attack') {
     const a = raw.attack ?? {};
-    if (!present.has(a.target)) problems.push(`攻撃対象 "${a.target}" ${notHere(a.target)}`);
+    if (!here(a.target)) problems.push(`攻撃対象 "${a.target}" ${notHere(a.target)}`);
     const prof = pcCombat(rules, pc);
     const weapon = prof.weapons.find((w) => w.id === a.weapon) ?? prof.weapon;
     if (skillValue(rules, pc, weapon.skill) === null) problems.push(`${weapon.name}を扱う技能（${skillDef(rules, pc, weapon.skill)?.name}）を持っていない`);
@@ -324,7 +373,7 @@ export function sanitizeAdjudication(rules, s, raw) {
     const sc = rules.core.magic.scales.find((x) => x.id === scale);
     if (pc.state.mp < sc.mp) problems.push(`MPが足りない（必要 ${sc.mp}、残り ${pc.state.mp}）`);
     const form = ['attack', 'heal', 'other'].includes(sp.form) ? sp.form : 'other';
-    if (form === 'attack' && !present.has(sp.target)) problems.push(`魔法の対象 "${sp.target}" ${notHere(sp.target)}`);
+    if (form === 'attack' && !here(sp.target)) problems.push(`魔法の対象 "${sp.target}" ${notHere(sp.target)}`);
     adj.spell = {
       school, scale, form, area: !!sp.area,
       target: form === 'heal' ? (mates.has(sp.target) ? sp.target : 'self') : String(sp.target ?? ''),
@@ -332,13 +381,16 @@ export function sanitizeAdjudication(rules, s, raw) {
       modifier: clampMod(sp.modifier),
       modifierReason: String(sp.modifierReason ?? '').slice(0, 120),
     };
+    if (foes.has(adj.spell.target) && adj.spell.resist === 'none') adj.spell.resist = 'dodge'; // 相手がPCなら、必ず抵抗できる
   } else if (kind === 'move') {
+    if (s.clash) problems.push('対決の最中は、一行で場所を移れない。この争いから離れるなら、contest に "aim":"escape" を付ける');
     const ex = exitsOf(s).find((x) => x.to === raw.move?.to);
     if (!ex) problems.push(`出口 "${raw.move?.to}" はここにない`);
     else if (!ex.open) problems.push(`出口「${ex.label}」はまだ通れない`);
     adj.move = { to: String(raw.move?.to) };
   } else if (kind === 'rest') {
     adj.rest = { kind: raw.rest?.kind === 'night' ? 'night' : 'short' };
+    if (s.clash) problems.push('対決の最中は休めない');
   } else if (kind === 'use_item') {
     const id = String(raw.item?.id);
     const has = (pc.equipment ?? []).find((e) => e.id === id && (e.qty ?? 1) > 0);
@@ -356,6 +408,7 @@ export function sanitizeAdjudication(rules, s, raw) {
     const p = powersOf(rules, pc).find((x) => x.id === raw.power.id);
     if (!p) problems.push(`転生技能 "${raw.power.id}" は持っていないか、自分の意思で使うものではない`);
     else if (p.eff.mode !== 'boost') problems.push(`「${p.name}」は kind を power にして使う`);
+    else if (s.clash && !pcUsesLeft(pc, p.id, p.eff)) problems.push(`「${p.name}」は、PC同士の戦いではもう使えない`);
     else {
       const extra = adj.spell ? rules.core.magic.scales.find((x) => x.id === adj.spell.scale).mp : 0;
       const why = whyNot(pc, p, extra);
@@ -364,6 +417,25 @@ export function sanitizeAdjudication(rules, s, raw) {
   }
   return { adj, problems };
 }
+
+const AIMS = ['none', 'hinder', 'stop', 'take', 'escape'];
+/** PCとの対抗判定で、勝ったら何が起きるか。奪えるのは、相手が持っていて、身に着けていない物かお金だけ。 */
+function sanitizeAim(raw, foe, out) {
+  out.aim = AIMS.includes(raw.aim) ? raw.aim : 'none';
+  if (out.aim !== 'take') return;
+  const t = raw.take ?? {};
+  const item = (foe.equipment ?? []).find((e) => e.id === t.item && !e.equipped && (e.qty ?? 1) > 0);
+  const money = Math.min(foe.money ?? 0, 50, Math.max(0, Math.round(Number(t.money) || 0)));
+  if (item) out.take = { item: item.id };
+  else if (money) out.take = { money };
+  else out.aim = 'hinder';
+}
+
+/** PC同士の戦いで、その力をまだ使えるか（PC相手だけの回数の決まりがあるもの）。 */
+const pcUsesLeft = (pc, id, eff) => !eff.pc?.uses || (pc.state.used?.[`${id}:pc`] ?? 0) < eff.pc.uses;
+/** PC同士で交わした、破れない契約のうち、行動しているPCが縛られているもの。 */
+const pcPacts = (s) => (s.pacts ?? []).filter((p) => p.with && [p.pid, p.with].includes(s.actor));
+const offersPact = (rules, pc, id) => powersOf(rules, pc).some((p) => p.id === id && p.eff.onSuccess?.some((x) => x.kind === 'pact'));
 
 /** 転生技能そのものを使う行動（kind: power）の検証。 */
 function sanitizePower(rules, s, raw, clampMod, problems) {
@@ -374,23 +446,34 @@ function sanitizePower(rules, s, raw, clampMod, problems) {
   if (eff.mode !== 'act') { problems.push(`「${name}」は、それで有利にする行動（check / contest / attack / spell / move / no_roll）に power を添えて使う`); return null; }
   const why = whyNot(pc, p);
   if (why) problems.push(why);
-  if (eff.calm && presentNpcs(s).some((n) => n.rt.attitude === 'hostile')) problems.push(`敵がいる間は「${name}」を使えない`);
+  if (eff.calm && (s.clash || presentNpcs(s).some((n) => n.rt.attitude === 'hostile'))) problems.push(`敵がいる間は「${name}」を使えない`);
   const out = { id: p.id, modifier: clampMod(raw.modifier), modifierReason: String(raw.modifierReason ?? '').slice(0, 120) };
   const here = eff.target === 'defeated'
     ? Object.entries(s.npcs).filter(([, rt]) => rt.location === s.location && rt.status === 'defeated').map(([id]) => ({ id, def: npcDef(s, id) }))
     : presentNpcs(s);
-  const target = raw.target ? here.find((n) => n.id === raw.target) : null;
+  const pact = eff.onSuccess.some((x) => x.kind === 'pact');
+  const foe = raw.target ? pcTarget(rules, s, eff, raw.target, pact) : null;
+  const target = foe ?? (raw.target ? here.find((n) => n.id === raw.target) : null);
   if (eff.target && !target) problems.push(`「${name}」の相手 "${raw.target ?? ''}" は${eff.target === 'defeated' ? '、この場に倒れていない' : 'この場にいない'}`);
   if (eff.target === 'monster' && target && target.def.kind !== 'monster') problems.push(`「${name}」は魔物にしか効かない`);
-  if (eff.area && !presentNpcs(s).some((n) => ['hostile', 'unfriendly'].includes(n.rt.attitude))) problems.push(`「${name}」の相手になる、敵意のある者がいない`);
+  const master = target && s.npcs[target.id]?.tamer;
+  if (master && master !== s.actor && !s.clash) problems.push(`${target.def.name}は${s.pcs[master]?.name}の配下。奪うなら、対決を始めてから`);
+  if (eff.area && s.clash) {
+    const all = [...clashFoes(s).keys()];
+    const named = (Array.isArray(raw.targets) ? raw.targets : []).filter((id) => all.includes(id));
+    out.targets = named.length ? named : all;
+  }
+  if (eff.area && !out.targets?.length && !presentNpcs(s).some((n) => ['hostile', 'unfriendly'].includes(n.rt.attitude))) problems.push(`「${name}」の相手になる、敵意のある者がいない`);
   if (eff.versus && raw.target && !target) problems.push(`「${name}」の相手 "${raw.target}" はこの場にいない`);
   if (target) out.target = target.id;
-  if (eff.consent) out.summary = String(raw.promise || '').slice(0, 160);
-  if (eff.consent && raw.consent !== true) problems.push(`「${name}」には相手の同意が要る（同意していれば consent を true にする）`);
+  if (eff.consent) out.summary = out.promise = String(raw.promise || '').slice(0, 160);
+  if (eff.consent && raw.consent === true) out.consent = true;
+  if (eff.consent && foe) out.offer = true; // 相手がPCなら、同意は本人が画面で決める
+  else if (eff.consent && raw.consent !== true) problems.push(`「${name}」には相手の同意が要る（同意していれば consent を true にする）`);
   const kinds = eff.onSuccess.map((x) => x.kind);
   if (kinds.includes('borrow') && target) {
-    const v = borrowable(rules, target.def)[raw.skill];
-    if (v === undefined) problems.push(`${target.def.name}は技能 "${raw.skill ?? ''}" を持っていない（持っている技能: ${Object.keys(borrowable(rules, target.def)).join('、') || 'なし'}）`);
+    const v = target.def ? borrowable(rules, target.def, foe && eff.pc?.shownOnly)[raw.skill] : undefined;
+    if (v === undefined) problems.push(`${target.def.name}は技能 "${raw.skill ?? ''}" を持っていない（持っている技能: ${Object.keys(borrowable(rules, target.def, foe && eff.pc?.shownOnly)).join('、') || 'なし'}）`);
     else out.skill = String(raw.skill);
   }
   if (kinds.includes('scout')) {
@@ -405,8 +488,17 @@ function sanitizePower(rules, s, raw, clampMod, problems) {
   return out;
 }
 
-/** 奪う・真似ることのできる技能 { 技能id: 技能値 }。 */
-export function borrowable(rules, def) {
+/** 力を向ける相手がPCのとき { id, def: PC, pc }。倒した相手から奪う力は倒れたPCに、契約はいつでも、ほかは対決の間だけ向けられる。 */
+function pcTarget(rules, s, eff, id, pact) {
+  if (!isPc(s, id) || id === s.actor || s.pcs[id].away) return null;
+  const pc = s.pcs[id];
+  const okHere = eff.target === 'defeated' ? pvpHere(s) && !standing(pc) && !!pc.state.felledBy : pact ? standing(pc) && !s.clash : eff.target !== 'monster' && clashFoes(s).has(id);
+  return okHere ? { id, def: pc, pc } : null;
+}
+
+/** 奪う・真似ることのできる技能 { 技能id: 技能値 }。shownOnly なら、この冒険で実際に使ったものだけ（相手がPCのとき）。 */
+export function borrowable(rules, def, shownOnly = false) {
+  if (def.state) return Object.fromEntries(Object.keys(def.skills ?? {}).filter((id) => !shownOnly || def.state.shown?.includes(id)).map((id) => [id, skillValue(rules, def, id)]).filter(([, v]) => v !== null));
   if (def.sheet) return Object.fromEntries(Object.keys(def.sheet.skills ?? {}).map((id) => [id, skillValue(rules, def.sheet, id)]).filter(([, v]) => v !== null));
   return { ...(def.statblock?.skills ?? {}) };
 }
@@ -421,9 +513,9 @@ function roll(rules, label, effective, rng) {
   return { label, effective, dice: r.dice, total: r.total, margin: r.margin, success: r.success, critical: r.critical };
 }
 
-function traitBonus(rules, pc, ids) {
+function traitBonus(rules, pc, ids, versusPc = false) {
   const sit = new Map(situationalTraits(rules, pc).map((t) => [t.id, t]));
-  return ids.reduce((sum, id) => sum + (sit.get(id)?.value ?? 0), 0);
+  return ids.reduce((sum, id) => sum + ((versusPc ? sit.get(id)?.versusPc : null) ?? sit.get(id)?.value ?? 0), 0);
 }
 
 function baseValue(rules, pc, id) {
@@ -447,11 +539,17 @@ function npcValue(rules, s, npcId, what) {
   return 10;
 }
 
+/** 相手がPCのときの、対抗・抵抗に使う値。習っていない技能は、元になる能力値−5。 */
+function pcValue(rules, pc, what) {
+  if (what === 'dodge') return pcCombat(rules, pc).dodge + (pc.state.stance?.defense ?? 0);
+  return baseValue(rules, pc, what) ?? (derivedValues(rules, pc)[skillDef(rules, pc, what)?.attr] ?? 10) - 5;
+}
+
 const ATTR_LABEL = (rules, pc, id) => ATTR_NAME[id] ?? skillDef(rules, pc, id)?.name ?? id;
 
-function damagePc(rules, s, pc, raw, location, res) {
+function damagePc(rules, s, pc, raw, location, res, { ignoreDr = false } = {}) {
   const prof = pcCombat(rules, pc);
-  const dr = location === 'head' ? prof.drHead : prof.dr;
+  const dr = ignoreDr ? 0 : location === 'head' ? prof.drHead : prof.dr;
   const mult = rules.core.combat.hitLocations.find((h) => h.id === location)?.damageMultiplier ?? 1;
   const dmg = Math.max(0, Math.floor(Math.max(0, raw - dr) * mult));
   pc.state.hp -= dmg;
@@ -459,17 +557,32 @@ function damagePc(rules, s, pc, raw, location, res) {
   return dmg;
 }
 
-/** HPが0以下になったPCの意識・生死の判定。立っているPCがいなくなったら、冒険は「倒れた」になる。 */
-function pcConsciousness(rules, s, pc, res, rng) {
+/** HPが0以下になったPCの意識・生死の判定。立っているPCがいなくなったら、冒険は「倒れた」になる。by は手を下したPC。 */
+function pcConsciousness(rules, s, pc, res, rng, by = null) {
   const hp = pc.state.hp;
   if (hp > 0 || !standing(pc)) return;
   const { hp: max, ht } = derivedValues(rules, pc);
+  // 対決の間、死に戻りは時を巻き戻さない。倒れる一撃を、1回だけHP1で踏みとどまる
+  const rw = s.clash && ownedEffect(rules, pc, 'rewind').find((x) => x.eff.pc?.endure && usesLeft(pc, x.def.id, x.eff) > 0);
+  if (rw) {
+    markUsed(pc, rw.def.id);
+    addMark(pc, rw.eff.backlash);
+    pc.state.hp = 1;
+    res.notes.push(`${subject(s, pc)}「${rw.def.name}」で、倒れる寸前に踏みとどまった`);
+    return;
+  }
   const fall = (how) => {
     pc.state.conditions = [how];
+    if (by) pc.state.felledBy = by;
     res.pcDown = how;
     res.downs.push({ ...hpOf(s, pc), how });
     if (!partyOf(s).some((x) => standing(x.pc))) s.status = 'down';
   };
+  if (by && pvpOf(s).nonLethal) { // 「殺さない」卓では、PC同士の争いはHP0で気絶して止まる
+    pc.state.hp = 0;
+    fall('unconscious');
+    return;
+  }
   if (hp <= -2 * max) { fall('dead'); return; }
   if (hp <= -max) {
     const r = roll(rules, `${whose(s, pc)}死亡判定（体力）`, ht, rng);
@@ -500,14 +613,14 @@ function defeatNpc(s, npcId, res) {
   res.defeated.push(npcId);
 }
 
-/** PCがNPCの攻撃を防御する（最も高い防御を自動で選ぶ）。失敗したとき、防御の振り直しが残っていれば自動で使う。 */
-function pcDefend(rules, s, pc, ranged, res, rng) {
+/** PCが攻撃を防御する（最も高い防御を自動で選ぶ）。失敗したとき、防御の振り直しが残っていれば自動で使う。 */
+function pcDefend(rules, s, pc, ranged, res, rng, { modifier = 0, dodgeOnly = false } = {}) {
   const prof = pcCombat(rules, pc);
   const options = [['回避', prof.dodge]];
-  if (!ranged && prof.parry !== null) options.push(['受け', prof.parry]);
-  if (prof.block !== null) options.push(['盾防御', prof.block]);
+  if (!ranged && !dodgeOnly && prof.parry !== null) options.push(['受け', prof.parry]);
+  if (!dodgeOnly && prof.block !== null) options.push(['盾防御', prof.block]);
   const [label, value] = options.sort((a, b) => b[1] - a[1])[0];
-  let r = roll(rules, `${whose(s, pc)}防御（${label}）`, value + (pc.state.stance?.defense ?? 0), rng);
+  let r = roll(rules, `${whose(s, pc)}防御（${label}）`, value + (pc.state.stance?.defense ?? 0) + modifier, rng);
   res.rolls.push(r);
   if (!r.success) {
     const re = ownedEffect(rules, pc, 'reroll').find((x) => x.eff.scope === 'defense' && usesLeft(pc, x.def.id, x.eff) > 0);
@@ -522,11 +635,45 @@ function pcDefend(rules, s, pc, ranged, res, rng) {
 }
 
 /** 防ぎきれなかった物理攻撃を、自動で無効にする（絶対回避）。使ったら技能の名前を返す。 */
-function autoEvade(rules, pc) {
-  const ev = ownedEffect(rules, pc, 'evade').find((x) => usesLeft(pc, x.def.id, x.eff) > 0);
+function autoEvade(rules, pc, versusPc = false) {
+  const ev = ownedEffect(rules, pc, 'evade').find((x) => usesLeft(pc, x.def.id, x.eff) > 0 && (!versusPc || pcUsesLeft(pc, x.def.id, x.eff)));
   if (!ev) return null;
   markUsed(pc, ev.def.id);
+  if (versusPc) markUsed(pc, `${ev.def.id}:pc`);
   return ev.def.name;
+}
+
+/** PCがPCを傷つける。大けがで朦朧としても行動は失わず、次の行動の判定に−4。 */
+function woundPc(rules, s, id, raw, location, res, rng, opts) {
+  const pc = s.pcs[id];
+  const dmg = damagePc(rules, s, pc, raw, location, res, opts);
+  const { hp: max, ht } = derivedValues(rules, pc);
+  if (dmg > max * rules.core.combat.majorWoundRatio && pc.state.hp > 0) {
+    const r = roll(rules, `${whose(s, pc)}重傷の朦朧判定（体力）`, ht, rng);
+    res.rolls.push(r);
+    if (!r.success) hinder(s, id, '大けがの朦朧', -4, res);
+  }
+  pcConsciousness(rules, s, pc, res, rng, s.actor);
+  return dmg;
+}
+
+/** 相手のPCの、次の行動の判定を不利にする。 */
+function hinder(s, id, name, value, res) {
+  addMark(s.pcs[id], { name, until: 'next', mods: { roll: value } });
+  res.notes.push(`${s.pcs[id].name}は、次の行動の判定に${value}（${name}）`);
+}
+
+/** 分身や影、止まった時の中にいるPCには、攻撃が届かないことがある。届かなければその訳を返す。 */
+function misled(rules, s, id, { res, rng }) {
+  const st = s.pcs[id].state.stance;
+  if (!st?.guard) return null;
+  if (!st.see) return `${s.pcs[id].name}は${st.guard}のうちにあって、手が届かなかった`;
+  const a = roll(rules, `${whose(s, s.pc)}見分け（${ATTR_LABEL(rules, s.pc, st.see.skill)}）`, baseValue(rules, s.pc, st.see.skill), rng);
+  res.rolls.push(a);
+  if (!st.see.against) return a.success ? null : `${s.pcs[id].name}の${st.guard}を見破れなかった`;
+  const b = roll(rules, `${s.pcs[id].name}の${st.guard}（${ATTR_LABEL(rules, s.pc, st.see.against)}）`, pcValue(rules, s.pcs[id], st.see.against), rng);
+  res.rolls.push(b);
+  return a.success && (!b.success || a.margin > b.margin) ? null : `${s.pcs[id].name}の${st.guard}を見破れなかった`;
 }
 
 /** 配下にした魔物の手番。敵対する相手を1体ずつ攻撃する。 */
@@ -626,18 +773,20 @@ function endRound(rules, s, res, rng, inFight) {
   s.round += 1;
   s.acted = [];
   // 戦いが終わっていれば、気絶した仲間は介抱されて目を覚ます
-  if (s.status === 'active' && !hasHostile(s)) {
+  if (s.status === 'active' && !hasHostile(s) && !s.clash) {
     for (const { pc } of partyOf(s)) {
       if (!pc.state.conditions.includes('unconscious')) continue;
       pc.state.conditions = [];
       pc.state.hp = Math.max(1, pc.state.hp);
+      delete pc.state.felledBy;
       res.notes.push(`${pc.name}が目を覚ました`);
     }
   }
 }
 
-/** 死に戻りを持つ者がいるなら、行動の前の状態を控える。 */
+/** 死に戻りを持つ者がいるなら、行動の前の状態を控える。対決の間は、時は巻き戻らない（pcConsciousness を参照）。 */
 function snapshotForRewind(rules, s) {
+  if (s.clash) return null;
   const can = partyOf(s).some(({ pc }) => standing(pc) && ownedEffect(rules, pc, 'rewind').some((x) => usesLeft(pc, x.def.id, x.eff) > 0));
   return can ? structuredClone(s) : null;
 }
@@ -653,7 +802,7 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null) {
   if (!isParty(s)) s.round += 1; // 複数人の卓では、ひと巡を1回と数える（endRound）
   delete pc.state.stance;
   const marksBefore = [...(pc.state.marks ?? [])];
-  const inFight = hasHostile(s);
+  const inFight = hasHostile(s) || !!s.clash;
 
   // 欠点の衝動：失敗すると、その行動はとれない
   for (const id of reroll ? [] : adj.urges ?? []) {
@@ -661,6 +810,12 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null) {
     const r = roll(rules, `${whose(s, pc)}${u.name}の衝動（${ATTR_NAME[u.check]}）`, baseValue(rules, pc, u.check) + u.modifier, rng);
     res.rolls.push(r);
     if (!r.success) { res.urgeFailed = id; res.outcome = 'urge'; break; }
+  }
+  // PC同士で交わした破れない契約に背くには、意志−6の判定に勝たなければならない
+  if (adj.breaksPact && !res.urgeFailed && !reroll) {
+    const r = roll(rules, `${whose(s, pc)}契約に背く意志`, derivedValues(rules, pc).will - 6, rng);
+    res.rolls.push(r);
+    if (!r.success) { res.urgeFailed = 'pact'; res.outcome = 'urge'; }
   }
 
   // 自分の行動の判定。転生技能の後押しと反動を足し、振り直しならその結果と比べて良い方を採る
@@ -693,9 +848,14 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null) {
       pay(pc, p, res);
       res.boost = p;
       res.power = { id: p.id, name: p.name };
-      if (p.eff.guard || p.eff.defense) pc.state.stance = { guard: p.eff.guard ? p.name : null, defense: p.eff.defense ?? 0 };
+      if (p.eff.guard || p.eff.defense) pc.state.stance = { guard: p.eff.guard ? p.name : null, defense: p.eff.defense ?? 0, ...(s.clash && p.eff.pc?.see ? { see: p.eff.pc.see } : {}) };
+      if (s.clash && p.eff.pc?.uses) markUsed(pc, `${p.id}:pc`);
     }
     resolveKind(rules, s, adj, ctx);
+    if (s.clash && res.boost?.eff.pc?.escape) {
+      withdraw(s, res);
+      s.fled = { ...(s.fled ?? {}), [s.actor]: s.location }; // 必ず離れられるが、この場面ではもう相手に手を出せない
+    }
     if (res.boost) applyBacklash(rules, s, res.boost, res.mainRoll?.success !== false, ctx);
     if (reroll?.force) {
       const f = ownedEffect(rules, pc, 'reroll').find((x) => x.def.id === reroll.ids.at(-1));
@@ -754,15 +914,39 @@ function applyBacklash(rules, s, p, ok, { res, rng }) {
   if (b.name) { addMark(s.pc, b); res.notes.push(`${p.name}の反動：${b.name}`); }
 }
 
+/** 対決から身を引く。終わるまで、手も出せず、出されもしない。 */
+function withdraw(s, res) {
+  if (!s.clash.out.includes(s.actor)) s.clash.out.push(s.actor);
+  res.notes.push(`${s.pc.name}は、この争いから離れた`);
+}
+
+/** 使った技能を覚えておく（ほかのPCが真似られるのは、実際に使ったものだけ）。 */
+function showSkill(s, id) {
+  if (isParty(s) && id && !ATTR_IDS.includes(id) && !s.pc.state.shown?.includes(id)) s.pc.state.shown = [...(s.pc.state.shown ?? []), id];
+}
+
+/** PCの抵抗。複数あれば、いちばん高いもので抵抗する。必ず成功する力でも、PCには抵抗の余地がある。 */
+function pcResists(rules, s, id, what, r, { opposedRoll, res }) {
+  if (r?.critical === 'success') return false;
+  const pc = s.pcs[id];
+  const [how, value] = [what].flat().map((w) => [w, pcValue(rules, pc, w)]).sort((a, b) => b[1] - a[1])[0];
+  const d = opposedRoll(`${pc.name}の抵抗（${how === 'dodge' ? '回避' : ATTR_LABEL(rules, pc, how)}）`, value + (res.boost?.eff.pc?.defense ?? 0));
+  return how === 'dodge' ? d.success : d.success && (!r || d.margin >= r.margin);
+}
+
 /** 相手の抵抗。敏捷な回避は成功すれば防げ、意志や体力は成功度で上回れば防げる。 */
-function resists(rules, s, npcId, what, r, { opposedRoll, res }) {
+function resists(rules, s, npcId, what, r, ctx) {
+  if (isPc(s, npcId)) return pcResists(rules, s, npcId, what, r, ctx);
+  const { opposedRoll, res } = ctx;
   if (what === 'none' || r?.forced || r?.critical === 'success' || res.boost?.eff.sure) return false;
-  const d = opposedRoll(`${npcDef(s, npcId).name}の抵抗（${what === 'dodge' ? '回避' : ATTR_NAME[what]}）`, npcValue(rules, s, npcId, what));
+  const master = s.clash && s.npcs[npcId].tamed && s.npcs[npcId].tamer !== s.actor ? s.pcs[s.npcs[npcId].tamer] : null; // ほかのPCの配下は、主人の意志で抵抗する
+  const d = opposedRoll(`${npcDef(s, npcId).name}の抵抗（${master ? `主人の${ATTR_NAME.will}` : what === 'dodge' ? '回避' : ATTR_NAME[what]}）`, master ? derivedValues(rules, master).will : npcValue(rules, s, npcId, what));
   return what === 'dodge' ? d.success : d.success && (!r || d.margin >= r.margin);
 }
 
 /** 相手を攻撃した。敵対し、誰にやられたかを覚える。 */
 function provoke(s, npcId) {
+  if (isPc(s, npcId)) return;
   s.npcs[npcId].attitude = 'hostile';
   if (isParty(s)) s.npcs[npcId].grudge = s.actor;
 }
@@ -775,8 +959,14 @@ function resolveKind(rules, s, adj, ctx) {
     res.outcome = 'success';
   } else if (adj.kind === 'check' || adj.kind === 'contest') {
     const c = adj.check;
-    const r = mainRoll(`${ATTR_LABEL(rules, pc, c.skill)}判定`, baseValue(rules, pc, c.skill) + c.modifier + traitBonus(rules, pc, c.appliedTraits));
-    if (adj.kind === 'contest' && !(r.success && (r.forced || res.boost?.eff.sure))) {
+    const foe = adj.kind === 'contest' && isPc(s, c.opponent.npc) ? c.opponent.npc : null;
+    const r = mainRoll(`${ATTR_LABEL(rules, pc, c.skill)}判定`, baseValue(rules, pc, c.skill) + c.modifier + traitBonus(rules, pc, c.appliedTraits, !!foe));
+    showSkill(s, c.skill);
+    if (foe) {
+      const r2 = opposedRoll(`${s.pcs[foe].name}の${ATTR_LABEL(rules, s.pcs[foe], c.opponent.skill)}`, pcValue(rules, s.pcs[foe], c.opponent.skill) + (res.boost?.eff.pc?.defense ?? 0));
+      res.outcome = r.success && (!r2.success || r.margin > r2.margin) ? 'success' : 'failure';
+      if (res.outcome === 'success') winContest(rules, s, foe, c, res);
+    } else if (adj.kind === 'contest' && !(r.success && (r.forced || res.boost?.eff.sure))) {
       const o = c.opponent;
       const r2 = opposedRoll(`${npcDef(s, o.npc).name}の${ATTR_LABEL(rules, pc, o.skill)}`, npcValue(rules, s, o.npc, o.skill));
       const win = r.success && (!r2.success || r.margin > r2.margin);
@@ -795,18 +985,26 @@ function resolveKind(rules, s, adj, ctx) {
     const prof = pcCombat(rules, pc);
     const w = rules.equipment.get(a.weapon);
     const hl = rules.core.combat.hitLocations.find((h) => h.id === a.location);
+    const foe = isPc(s, a.target) ? a.target : null;
     const r = mainRoll(`${w.name}で攻撃（${hl.name}）`, skillValue(rules, pc, w.skill) + a.modifier + hl.modifier + (a.maneuver === 'all_out_hit' ? rules.core.combat.allOutAttackHit : 0));
     provoke(s, a.target);
+    showSkill(s, w.skill);
     if (r.success) {
       let defended = false;
-      if (r.critical !== 'success' && !r.forced && !res.boost?.eff.sure) {
+      if (foe) {
+        const why = misled(rules, s, foe, ctx);
+        if (why) { res.notes.push(why); defended = true; }
+        if (!defended && r.critical !== 'success') defended = pcDefend(rules, s, s.pcs[foe], !!w.ranged, res, rng, { modifier: res.boost?.eff.pc?.defense ?? 0 }).success;
+        const ev = defended ? null : autoEvade(rules, s.pcs[foe], true);
+        if (ev) { res.notes.push(`${s.pcs[foe].name}の「${ev}」が自動でかわした`); defended = true; }
+      } else if (r.critical !== 'success' && !r.forced && !res.boost?.eff.sure) {
         defended = opposedRoll(`${npcDef(s, a.target).name}の回避`, npcValue(rules, s, a.target, 'dodge')).success;
       }
       if (defended) res.outcome = 'defended';
       else {
         const dr = rollDice(w.damage, rng);
         const bonus = (w.ranged ? 0 : prof.derived.str_bonus) + (a.maneuver === 'all_out_damage' ? rules.core.combat.allOutAttackDamage : 0);
-        const dmg = damageNpc(rules, s, a.target, Math.max(1, dr.total + bonus), a.location, res);
+        const dmg = foe ? woundPc(rules, s, foe, Math.max(1, dr.total + bonus), a.location, res, rng) : damageNpc(rules, s, a.target, Math.max(1, dr.total + bonus), a.location, res);
         res.outcome = 'hit';
         res.damageRoll = { rolls: dr.rolls, bonus: dr.mod + bonus, damage: dmg };
       }
@@ -820,6 +1018,7 @@ function resolveKind(rules, s, adj, ctx) {
     const cost = r.success ? sc.mp : Math.ceil(sc.mp * rules.core.magic.failureMpRatio);
     pc.state.mp -= cost;
     res.mpChanges.push({ who: 'pc', delta: -cost });
+    showSkill(s, sp.school);
     if (!r.success) {
       res.outcome = r.critical === 'failure' ? 'fumble' : 'failure';
       if (r.critical === 'failure') {
@@ -833,10 +1032,12 @@ function resolveKind(rules, s, adj, ctx) {
       res.outcome = 'success';
     } else if (sp.form === 'attack') {
       provoke(s, sp.target);
-      if (resists(rules, s, sp.target, sp.resist, r, ctx)) res.outcome = 'resisted';
+      const why = isPc(s, sp.target) ? misled(rules, s, sp.target, ctx) : null;
+      if (why) { res.notes.push(why); res.outcome = 'resisted'; }
+      else if (resists(rules, s, sp.target, sp.resist, r, ctx)) res.outcome = 'resisted';
       else {
         const dr = rollDice(sc.damage, rng);
-        const dmg = damageNpc(rules, s, sp.target, dr.total, 'torso', res);
+        const dmg = isPc(s, sp.target) ? woundPc(rules, s, sp.target, dr.total, 'torso', res, rng) : damageNpc(rules, s, sp.target, dr.total, 'torso', res);
         res.outcome = 'hit';
         res.damageRoll = { rolls: dr.rolls, bonus: 0, damage: dmg };
       }
@@ -867,6 +1068,30 @@ function resolveKind(rules, s, adj, ctx) {
     res.outcome = 'success';
   } else if (adj.kind === 'power') {
     resolvePower(rules, s, adj.power, ctx);
+  }
+}
+
+/** PCとの対抗判定に勝ったとき、起きること。 */
+function winContest(rules, s, foe, c, res) {
+  const pc = s.pcs[foe];
+  if (c.appraise) {
+    const d = derivedValues(rules, pc);
+    const skills = Object.keys(pc.skills ?? {}).map((id) => [skillDef(rules, pc, id)?.name, skillValue(rules, pc, id)]).filter(([n, v]) => n && v !== null).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    res.notes.push(`${pc.name}の力が見えた：筋力${d.st} 敏捷${d.dx} 知力${d.iq} 体力${d.ht}、HP${pc.state.hp}/${d.hp} MP${pc.state.mp}/${d.mp}、${skills.map(([n, v]) => `${n}${v}`).join(' ')}`);
+  }
+  if (c.aim === 'escape') withdraw(s, res);
+  else if (c.aim === 'take') {
+    if (c.take.item && removeItem(pc, c.take.item)) { addItem(s.pc, c.take.item); res.notes.push(`${s.pc.name}は${pc.name}から${rules.equipment.get(c.take.item)?.name ?? c.take.item}を奪った`); }
+    else if (c.take.money) {
+      const v = Math.min(pc.money ?? 0, c.take.money);
+      pc.money = (pc.money ?? 0) - v;
+      s.pc.money = (s.pc.money ?? 0) + v;
+      res.notes.push(`${s.pc.name}は${pc.name}から銀貨${v}枚を奪った`);
+    }
+  } else if (c.aim === 'stop' || c.aim === 'hinder') {
+    // 「止める」が効くのは、まだ動いていない相手の、争い以外の行動だけ（engine/pvp.mjs が見る）。ほかは体勢を崩すだけになる
+    if (c.aim === 'stop' && s.clash.stoppable?.includes(foe)) { s.clash.stopped = { ...(s.clash.stopped ?? {}), [foe]: s.pc.name }; res.notes.push(`${s.pc.name}は、${pc.name}がしようとしていたことを止めた`); }
+    else hinder(s, foe, '崩れた体勢', -2, res);
   }
 }
 
@@ -908,12 +1133,19 @@ function restPc(rules, s, pc, night, res) {
 function moveTo(s, id) {
   for (const { rt } of presentNpcs(s)) if (rt.tamed) rt.location = id;
   s.location = id;
+  delete s.fled;
 }
 
 // ---------- 転生技能そのものを使う行動 ----------
 
 /** 相手を傷つける・縛る効果。使えば敵対される。 */
 const HARMFUL = ['slay', 'cow', 'damage', 'stun'];
+/** 相手がPCのときの扱いが書かれていない力も、勝負を一手で決めないように弱める。 */
+const SOFTEN = {
+  slay: (e) => ({ kind: 'damage', dice: e.dice ?? '2d6', ignoreDr: true }),
+  cow: () => ({ kind: 'hinder', name: '気圧された', value: -2 }),
+  stun: () => ({ kind: 'hinder', name: '封じられた動き', value: -3 }),
+};
 
 function resolvePower(rules, s, use, ctx) {
   const { res, mainRoll } = ctx;
@@ -923,15 +1155,21 @@ function resolvePower(rules, s, use, ctx) {
   res.power = { id: p.id, name: p.name };
   pay(pc, p, res);
 
-  // 相手に向けて使うときだけ、抵抗と効果が変わるもの（念動力・重力操作・糸操作）
+  if (s.clash && eff.pc?.uses) markUsed(pc, `${p.id}:pc`);
+
+  // 相手に向けて使うときだけ、抵抗と効果が変わるもの（念動力・重力操作・糸操作）。相手がPCなら、その扱い（pc）を重ねる
   const vs = eff.versus && use.target ? eff.versus : eff;
-  const targets = eff.area ? presentNpcs(s).filter((n) => ['hostile', 'unfriendly'].includes(n.rt.attitude)).map((n) => n.id) : use.target ? [use.target] : [];
+  const forPc = { ...vs, ...(eff.pc ?? {}) };
+  forPc.onSuccess = forPc.onSuccess.map((e) => SOFTEN[e.kind]?.(e) ?? e);
+  const targets = eff.area ? [...presentNpcs(s).filter((n) => ['hostile', 'unfriendly'].includes(n.rt.attitude)).map((n) => n.id), ...(use.targets ?? [])] : use.target ? [use.target] : [];
+  if (use.offer) { offerPact(s, use, p, res); return; }
   let r = null;
   if (eff.skill) {
     const d = derivedValues(rules, pc);
     // 習っていない技能なら「知力−2」で代える
     const base = ATTR_IDS.includes(eff.skill) ? d[eff.skill] : Math.max(skillValue(rules, pc, eff.skill) ?? -Infinity, d.iq - 2);
-    const healthy = eff.healthyPenalty && use.target && s.npcs[use.target].hp * 2 > npcMaxHp(rules, npcDef(s, use.target)) ? eff.healthyPenalty : 0;
+    showSkill(s, eff.skill);
+    const healthy = eff.healthyPenalty && s.npcs[use.target] && s.npcs[use.target].hp * 2 > npcMaxHp(rules, npcDef(s, use.target)) ? eff.healthyPenalty : 0;
     r = mainRoll(`${p.name}（${ATTR_LABEL(rules, pc, eff.skill)}）`, base + (eff.modifier ?? 0) + healthy + use.modifier);
   }
   const harmful = vs.onSuccess.some((x) => HARMFUL.includes(x.kind));
@@ -941,22 +1179,33 @@ function resolvePower(rules, s, use, ctx) {
   } else if (targets.length && vs.resist) {
     let any = false;
     for (const id of targets) {
-      if (resists(rules, s, id, vs.resist, r, ctx)) continue;
+      const how = isPc(s, id) ? forPc : vs;
+      const why = isPc(s, id) && !eff.area ? misled(rules, s, id, ctx) : null;
+      if (why) { res.notes.push(why); continue; }
+      if (resists(rules, s, id, how.resist, r, ctx)) continue;
       any = true;
-      applyPower(rules, s, vs.onSuccess, id, use, p, ctx);
+      applyPower(rules, s, how.onSuccess, id, use, p, ctx);
     }
     res.outcome = any ? 'success' : 'resisted';
   } else {
-    applyPower(rules, s, vs.onSuccess, targets[0] ?? null, use, p, ctx);
+    applyPower(rules, s, isPc(s, targets[0]) ? forPc.onSuccess : vs.onSuccess, targets[0] ?? null, use, p, ctx);
     res.outcome = 'success';
   }
   applyBacklash(rules, s, p, res.outcome === 'success', ctx);
 }
 
+/** 契約を相手のPCに持ちかける。相手が画面で同意したときに成り立つ（engine/pvp.mjs の answerPact）。 */
+function offerPact(s, use, p, res) {
+  s.offers = [...(s.offers ?? []).filter((o) => !(o.from === s.actor && o.to === use.target)), { from: s.actor, to: use.target, text: use.summary, power: p.name }];
+  res.notes.push(`${s.pc.name}は${s.pcs[use.target].name}に契約を持ちかけた「${use.summary}」。${s.pcs[use.target].name}が同意すれば成り立つ`);
+  res.outcome = 'success';
+}
+
 function applyPower(rules, s, effects, target, use, p, { res, rng }) {
   const pc = s.pc;
-  const def = target ? npcDef(s, target) : null;
-  const rt = target ? s.npcs[target] : null;
+  const foe = isPc(s, target) ? s.pcs[target] : null;
+  const def = foe ?? (target ? npcDef(s, target) : null);
+  const rt = target && !foe ? s.npcs[target] : null;
   const shared = effects.some((e) => e.kind === 'heal'); // 料理のように癒やす力は、一行の全員に効く
   for (const e of effects) {
     if (e.kind === 'slay') {
@@ -966,7 +1215,13 @@ function applyPower(rules, s, effects, target, use, p, { res, rng }) {
       if (npcMaxHp(rules, def) <= e.maxHp) { defeatNpc(s, target, res); res.notes.push(`${def.name}は気を失った`); }
       else { rt.stunned = (rt.stunned ?? 0) + e.rounds; res.notes.push(`${def.name}は気圧されて動けない`); }
     } else if (e.kind === 'damage') {
-      damageNpc(rules, s, target, Math.max(1, rollDice(e.dice, rng).total), 'torso', res);
+      const n = Math.max(1, rollDice(e.dice, rng).total);
+      if (foe) woundPc(rules, s, target, n, 'torso', res, rng, { ignoreDr: e.ignoreDr });
+      else damageNpc(rules, s, target, n, 'torso', res);
+    } else if (e.kind === 'hinder') {
+      if (standing(foe)) hinder(s, target, e.name, e.value, res);
+    } else if (e.kind === 'confess') {
+      res.notes.push(`${foe.name}は、いま考えていることを1つ、正直に答える（相談の欄で本人が書く）`);
     } else if (e.kind === 'stun') {
       if (rt.status === 'active') { rt.stunned = (rt.stunned ?? 0) + e.rounds; res.notes.push(`${def.name}は動きを封じられた（${e.rounds}回分）`); }
     } else if (e.kind === 'create') {

@@ -7,9 +7,11 @@ const TIERS = ['easy', 'average', 'hard'];
 const DERIVED = ['hp', 'mp', 'will', 'per', 'speed', 'dodge', 'str_bonus', 'parry', 'block', 'reaction'];
 const EFFECTS = ['narrative', 'situational', 'unlock', 'tag', 'skill', 'derived', 'derivedMultiplier',
   'reroll', 'resource', 'chosenSkill', 'urge', 'customSkill', 'growthBonus', 'skillCostTier', 'companion',
-  'power', 'rewind', 'evade', 'regen', 'income', 'skillFloor'];
+  'power', 'rewind', 'evade', 'regen', 'income', 'skillFloor', 'appraise'];
 /** 転生技能（type: power）が成功したときに起こせること。 */
 const POWER_RESULTS = ['narrate', 'slay', 'cow', 'damage', 'stun', 'create', 'mark', 'tame', 'secret', 'pact', 'scout', 'borrow', 'money', 'gacha', 'give', 'heal'];
+/** 相手がPCのときだけ起こせること（pc.onSuccess）。行動を失わせる・即死させるものは入れない。 */
+const PC_RESULTS = ['narrate', 'damage', 'hinder', 'confess', 'mark', 'borrow'];
 const EQUIP_KINDS = ['weapon', 'armor', 'shield', 'gear', 'consumable'];
 const ATTITUDES = ['hostile', 'unfriendly', 'neutral', 'favorable', 'friendly'];
 const EXT_KINDS = ['skills', 'traits', 'reincarnation', 'equipment'];
@@ -63,6 +65,7 @@ function checkTraitList(list, kinds, ctx, errors) {
       if (e.type === 'situational' && !e.applies) errors.push(`${w}: situational には applies（適用条件）が必要`);
       if (e.type === 'skillFloor') for (const x of e.tags ?? []) if (!ctx.tagSet.has(x)) errors.push(`${w}: タグ "${x}" が未定義`);
       if (e.type === 'power') checkPower(e, w, ctx, errors);
+      if (e.pc) checkVersusPc(e.pc, w, ctx, errors);
       if (e.type === 'reroll' && !Number.isInteger(e.uses)) errors.push(`${w}: reroll には uses（回数）が必要`);
       if (e.valueByOption && hasOpt) {
         for (const o of t.options) if (!(o.id in e.valueByOption)) errors.push(`${w}: valueByOption に "${o.id}" がない`);
@@ -87,6 +90,20 @@ function checkPower(e, w, ctx, errors) {
       if (x.dice) diceOk(x.dice, w, errors);
       for (const id of x.items ?? []) if (ctx.allEquip && !ctx.allEquip.has(id)) errors.push(`${w}: 出てくる品 "${id}" が未定義`);
     }
+  }
+}
+
+/** 相手がPCのときの値（effects の pc）の点検。 */
+function checkVersusPc(pc, w, ctx, errors) {
+  const usable = (id) => ATTRS.includes(id) || ctx.skillIds.has(id);
+  const KEYS = ['uses', 'defense', 'endure', 'see', 'escape', 'force', 'shownOnly', 'value', 'resist', 'onSuccess'];
+  for (const k of Object.keys(pc)) if (!KEYS.includes(k)) errors.push(`${w}: pc の "${k}" が不正`);
+  for (const r of [pc.resist ?? []].flat()) if (r !== 'dodge' && !usable(r)) errors.push(`${w}: pc.resist "${r}" が不正`);
+  for (const id of [pc.see?.skill, pc.see?.against].filter(Boolean)) if (!usable(id)) errors.push(`${w}: pc.see の "${id}" が未定義`);
+  for (const x of pc.onSuccess ?? []) {
+    if (!PC_RESULTS.includes(x.kind)) errors.push(`${w}: pc.onSuccess の "${x.kind}" は使えない（PCの行動を失わせたり、即死させたりはしない）`);
+    if (x.dice) diceOk(x.dice, w, errors);
+    if (x.kind === 'hinder' && !(Number.isInteger(x.value) && x.value < 0 && x.name)) errors.push(`${w}: hinder には name と、負の value が必要`);
   }
 }
 
@@ -330,7 +347,9 @@ export function checkScenario(ctx, scenario, world) {
   }
   if (!listOf(sc.endings).length) errors.push('結末（endings）が1つもない');
   for (const en of listOf(sc.endings)) checkCond(en.condition, `結末 ${en.id}`);
+  if (sc.pvp?.nonLethal !== undefined && typeof sc.pvp.nonLethal !== 'boolean') errors.push('pvp.nonLethal は true / false');
   if (sc.pvp?.mode === 'zones') {
+    if (!listOf(sc.pvp.zones).length) errors.push('pvp.zones: 争ってよい場所が1つもない');
     for (const z of listOf(sc.pvp.zones)) if (!locIds.has(z)) errors.push(`pvp.zones: 場所 "${z}" が未定義`);
   }
   return { errors, notes: [`場所 ${locIds.size} / NPC ${npcIds.size} / フラグ ${flagIds.size} / 出来事 ${listOf(sc.events).length} / 結末 ${listOf(sc.endings).length}`] };
