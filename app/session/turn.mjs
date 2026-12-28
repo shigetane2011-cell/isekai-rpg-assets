@@ -8,6 +8,12 @@ import { buildAdjudicationPrompt, buildNarrationPrompt, splitNarration, parseEff
 
 export const SUMMARY_EVERY = 12;
 
+/** とれない行動の訳。内部のidや、まだ見つけていない道の名前が入ったものは、参加者には見せない。 */
+export function refusal(problems) {
+  const open = problems.filter((p) => !/"|[a-z_]{4,}/.test(p) && !p.startsWith('出口'));
+  return open.length ? `今はその行動はとれません（${open.join('、')}）` : '今はその行動はとれません。相手や行き先、やり方を変えて試してください。';
+}
+
 /**
  * 行動を1つ解決する。渡した s は書き換えず、新しい状態と、記録に足すものを返す。
  *   askReroll(options, rolls) → 選んだもの | null   失敗を変えられる力が残っているときに呼ぶ。省くとそのまま受け入れる
@@ -24,7 +30,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   if (san.problems.length) {
     onProgress({ phase: 'GMが裁定を見直しています…' });
     const again = sanitizeAdjudication(rules, s, await ask(san.problems));
-    san = again.problems.length ? { adj: { kind: 'refuse', reason: `今はその行動はとれません（${again.problems.join('、')}）` } } : again;
+    san = again.problems.length ? { adj: { kind: 'refuse', reason: refusal(again.problems) } } : again;
   }
   const { adj } = san;
   if (adj.kind === 'ooc' || adj.kind === 'refuse') {
@@ -65,7 +71,9 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     narration = sp.narration;
     effects = parseEffects(sp.effectsText);
   } catch (e) {
-    narration = `（描写を用意できませんでした：${e.message}）\n${resultLines(rules, s, adj, res).join('\n')}${gmTexts.length ? `\n${gmTexts.join('\n')}` : ''}`;
+    // 出来事の文はGMへの説明なので、そのまま見せずに次の描写へ回す
+    narration = `（描写を用意できませんでした：${e.message}）\n${resultLines(rules, s, adj, res).join('\n')}${gmTexts.length ? '\nまわりで何かが動いた。くわしくは、次の描写で語られる。' : ''}`;
+    s.pendingGmTexts = gmTexts;
   }
 
   const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects)
@@ -73,7 +81,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   const after = { ...res, moved: null, defeated: [], tamed: [], ending: null };
   const later = runEvents(rules, s, after);
   if (after.rewound && !res.rewound) later.push(`PCは倒れたが「${after.rewound}」が起き、この行動の前まで時が巻き戻った。覚えているのはPCだけ`);
-  if (later.length) s.pendingGmTexts = later;
+  if (later.length) s.pendingGmTexts = [...s.pendingGmTexts, ...later];
 
   const resultText = resultLines(rules, s, adj, res).join(' ／ ');
   const entries = [{ type: 'action', action: text, adj, rolls: res.rolls, resultText, narration, effects: eff, location: s.location, ...who }];

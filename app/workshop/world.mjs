@@ -1,12 +1,12 @@
-// ワールド工房：世界の設定を作る・直す（GM役の画面）。
+// ワールド工房：世界の設定を作る・直す。はじめは参加者の見え方で開き、制作者に切り替えると世界の秘密が見える。
 import { h, $, twoStepButton } from '../dom.mjs';
 import { loadRules } from '../rules-loader.mjs';
-import { createStore } from '../adapters/store.mjs';
+import { createStore, makerSeen } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
 import { buildRules } from '../../engine/points.mjs';
 import { checkRuleData, checkWorld, worldExtension } from '../../engine/validate.mjs';
 import { listWorlds, getWorld, freeId, stripMeta, worldGacha, backgrounds as loadBackgrounds } from '../catalog.mjs';
-import { textField, textArea, listEditor, issuesBox, aiBox, jsonEditor, sourceTag, toEditor } from './shared.mjs';
+import { textField, textArea, listEditor, issuesBox, aiBox, jsonEditor, sourceTag, toEditor, roleBar } from './shared.mjs';
 import { buildWorldPrompt } from './prompts.mjs';
 import { blankGacha, gachaPanel } from './gacha.mjs';
 import { setBackdrop } from '../hero.mjs';
@@ -17,7 +17,7 @@ const st = {
   ready: false, data: null, ctx: null, bgs: null, store: null, gm: null,
   list: [], selected: null, draft: null, dirty: false, msg: '',
   ai: { text: '', busy: false },
-  template: null, gacha: blankGacha(), reveal: false,
+  template: null, gacha: blankGacha(), maker: false, peeked: false, // maker：制作者の見え方か　peeked：開いてから一度でも秘密を見たか
 };
 const root = () => $('#view-world');
 
@@ -31,7 +31,7 @@ function blankWorld() {
 }
 
 /** 書きかけの世界と、引いたガチャを引き継ぐ（ページの新しい版が届いたとき）。 */
-export const worldState = () => (st.dirty || st.gacha.draw ? { selected: st.selected, draft: st.draft, dirty: st.dirty, gacha: st.gacha } : null);
+export const worldState = () => (st.dirty || st.gacha.draw ? { selected: st.selected, draft: st.draft, dirty: st.dirty, gacha: st.gacha, maker: st.maker, peeked: st.peeked } : null);
 export function restoreWorld(saved) {
   if (saved) Object.assign(st, saved);
 }
@@ -56,7 +56,13 @@ async function refreshList() {
 function resetAi() {
   st.ai.ctl?.abort();
   st.ai = { text: '', busy: false, rerender: render };
-  st.reveal = false;
+  Object.assign(st, { maker: false, peeked: false }); // 別の世界を、うっかり制作者の見え方で開かない
+}
+
+function setMaker(maker) {
+  st.maker = maker;
+  if (maker) { st.peeked = true; makerSeen.add(st.draft?.id); }
+  render();
 }
 
 /** 新しく作り始める。source は 'new'（構想や白紙から）か 'gacha'（世界ガチャから）。 */
@@ -134,6 +140,7 @@ function renderGacha() {
       w.gacha = { seed: draw.seed, type: type.name, items: items.map((i) => ({ label: i.label, name: i.name, secret: i.secret })), hidden: g.hide };
       Object.assign(st, { draft: w, selected: { id: null, source: 'new' }, dirty: true });
       st.ai.text = '';
+      st.maker = st.peeked = !g.hide; // 秘密の要素を見ながら引いたなら、もう制作者の立場
       return draftMessage();
     },
   });
@@ -205,6 +212,7 @@ function renderEditor() {
   return h('section', { class: 'sheet ws-editor' },
     h('div', { class: 'sec' },
       h('div', { class: 'ws-head' }, h('h2', {}, w.title || '（無題のワールド）'), sourceTag(st.selected?.source === 'builtin' ? 'builtin' : 'mine')),
+      roleBar(st.maker, '世界の秘密とGMへの指示', setMaker),
       w.gacha ? h('p', { class: 'hint' }, `世界ガチャのシード値「${w.gacha.seed}」から（${w.gacha.type}）`) : null,
       st.msg ? h('p', { class: 'status' }, st.msg) : null,
       h('div', { class: 'row-actions' }, actions),
@@ -212,7 +220,7 @@ function renderEditor() {
     h('div', { class: 'sec' },
       h('h3', {}, '基本'),
       textField(w, 'title', '世界の名前', { readonly: ro, onChange: changed }),
-      textArea(w, 'summary', '紹介（プレイヤーに見せる）', { readonly: ro, rows: 3, onChange: changed }),
+      textArea(w, 'summary', '紹介（参加者に見せる）', { readonly: ro, rows: 3, onChange: changed }),
       h('div', { class: 'two-col' },
         textField(w, 'genre', 'ジャンル', { readonly: ro, placeholder: '例：剣と魔法の中世風／現代日本', onChange: changed }),
         textField(w, 'currency', '通貨', { readonly: ro, onChange: changed })),
@@ -239,13 +247,9 @@ function renderEditor() {
       h('div', { class: 'two-col' },
         textArea(w, 'religion', '信仰', { readonly: ro, rows: 3, onChange: changed }),
         textArea(w, 'history', '歴史', { readonly: ro, rows: 3, onChange: changed }))),
-    w.gacha?.hidden && !st.reveal
-      ? h('div', { class: 'sec gm-only' },
-        h('h3', {}, 'GMだけが知ること'),
-        h('p', { class: 'hint' }, 'この世界の秘密は伏せてあります。GMのAIには渡るので、知らないまま遊べます。'),
-        h('div', { class: 'row-actions' }, twoStepButton('秘密を見る', '本当に見る（ネタバレします）', () => { st.reveal = true; render(); }, 'btn small')))
+    !st.maker ? null
       : h('div', { class: 'sec gm-only' },
-        h('h3', {}, 'GMだけが知ること（プレイヤーには見せない）'),
+        h('h3', {}, 'GMだけが知ること（参加者には見せない）'),
         w.gacha ? h('p', { class: 'hint' }, `世界ガチャの骨格：${w.gacha.type}／${w.gacha.items.map((i) => `${i.label}「${i.name}」`).join('、')}`) : null,
         textArea(w, 'gmGuide', 'GMへの指示', { readonly: ro, rows: 3, onChange: changed }),
         textArea(w, 'secrets', '世界の秘密', { readonly: ro, rows: 3, onChange: changed })),
@@ -273,9 +277,12 @@ async function save() {
   try {
     if (st.selected?.source !== 'mine' || !w.id) w.id = await freeId('world', w.id || w.title || 'world');
     const v = validation();
+    const { maker, peeked } = st;
     const saved = await st.store.worlds.save(stripMeta(w));
     await refreshList();
     await select(saved.id);
+    if (peeked) makerSeen.add(saved.id);
+    if (maker) setMaker(true);
     st.msg = v.errors.length ? `保存しました。点検の問題が ${v.errors.length}件 残っています（キャラクター作成やシナリオで不具合が出ることがあります）。` : '保存しました。';
   } catch (e) {
     st.msg = `保存できませんでした：${e.message ?? e.code ?? e}`;
@@ -285,12 +292,16 @@ async function save() {
 
 async function duplicate() {
   const w = structuredClone(st.draft);
+  const { maker } = st;
+  const seen = st.peeked || makerSeen.has(w.id);
   w.id = await freeId('world', `${w.id || 'world'}_copy`);
   w.title = `${w.title}（複製）`;
   try {
     const saved = await st.store.worlds.save(stripMeta(w));
     await refreshList();
     await select(saved.id);
+    if (seen) makerSeen.add(saved.id);
+    if (maker) setMaker(true);
     st.msg = '複製しました。自作として編集できます。';
   } catch (e) {
     st.msg = `複製できませんでした：${e.message ?? e.code ?? e}`;

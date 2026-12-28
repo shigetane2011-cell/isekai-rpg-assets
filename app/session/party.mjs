@@ -91,6 +91,7 @@ export function renderRoom(t, ctx) {
         h('h2', {}, `集まった仲間（${seats.length}/${scenario.players?.max ?? 4}人）`),
         h('ul', { class: 'plain seats' }, seats.map(([id, x]) => h('li', {}, thumbImg(characterArt(x.pc)),
           h('div', {}, h('b', {}, nameOf(x.pc)), id === t.card.host ? h('span', { class: 'pill' }, '卓を立てた人') : null, id === t.mySeat ? h('span', { class: 'pill good' }, 'あなた') : null,
+            x.peeked ? h('span', { class: 'pill warn' }, '制作者として中身を見た人') : null,
             h('p', { class: 'hint' }, (x.pc.concept || '').slice(0, 80))),
           id === t.mySeat ? (host ? null : twoStepButton('抜ける', '本当に抜ける', () => t.leave(id)))
             : host ? twoStepButton('外す', '本当に外す', () => t.leave(id)) : null))),

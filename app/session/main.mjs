@@ -3,7 +3,7 @@
 // 数値はすべてエンジンが決め、保存とAI呼び出しは app/adapters を通す。
 import { h, $, twoStepButton } from '../dom.mjs';
 import { loadRules } from '../rules-loader.mjs';
-import { createStore } from '../adapters/store.mjs';
+import { createStore, makerSeen } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
 import { listScenarios, getScenario, getWorld } from '../catalog.mjs';
 import { createFor } from '../charcreator/main.mjs';
@@ -159,6 +159,7 @@ function renderLobby() {
     return h('label', { class: `pick wide-pick${st.pickScenario === sc.id ? ' selected' : ''}`, for: `sc-${sc.id}` },
       thumbImg(sc.cover),
       h('span', { class: 'pick-title' }, radio, sc.title, h('span', { class: 'meta' }, `${sc.players.min}〜${sc.players.max}人`)),
+      makerSeen.has(sc.id) ? h('span', { class: 'pick-warn' }, '制作者として中身を見たシナリオです') : null,
       h('span', { class: 'pick-desc' }, sc.summary));
   });
 
@@ -468,7 +469,7 @@ function renderSide() {
         rt.hp < (def.statblock?.hp ?? 10) ? h('span', { class: 'meta' }, ` ${hurt(rt, def)}`) : null)))
         : h('p', { class: 'hint' }, '誰もいない'),
       h('h3', {}, '行ける場所'),
-      h('ul', { class: 'plain' }, exitsOf(s).map((x) => h('li', { class: x.open ? '' : 'closed' }, x.label, x.open ? '' : '（まだ通れない）'))),
+      h('ul', { class: 'plain' }, exitsOf(s).filter((x) => x.open || x.hidden === false).map((x) => h('li', { class: x.open ? '' : 'closed' }, x.label, x.open ? '' : '（まだ通れない）'))),
       clues.length ? [h('h3', {}, '見つけた手がかり'), h('ul', { class: 'plain clues' }, clues.map((id) => h('li', {}, allClues.find((c) => c.id === id)?.text ?? id)))] : null),
     st.table ? talkPanel(st.table) : null,
     h('div', { class: 'sec' },

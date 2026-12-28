@@ -6,6 +6,7 @@ import {
   rulesFor, initParty, joinParty, leaveParty, setActor, packParty, partyOf, waitingFor, canAct, passTurn,
   runEvents, wakeParty, hasHostile, currentLocation, standing,
 } from '../../engine/resolve.mjs';
+import { makerSeen } from '../adapters/store.mjs';
 import { playTurn, summarize } from './turn.mjs';
 import { resultLines } from './prompts.mjs';
 
@@ -29,6 +30,9 @@ export function sharedWorldId(worldId, ownerId) {
   return `${worldId}_${n.toString(36).padStart(6, '0').slice(-6)}`;
 }
 
+/** 工房で制作者として中身を見た人の席に付ける印。控室で全員に見える。 */
+const peeked = (world, scenario) => (makerSeen.has(scenario?.id) || makerSeen.has(world?.id) ? { peeked: true } : {});
+
 /** 卓を立てる。世界とシナリオは丸ごと写すので、参加者は作り手の保管庫を読めなくても遊べる。 */
 export async function createTable(store, { world, scenario, character }) {
   const T = store.tables;
@@ -47,7 +51,7 @@ export async function createTable(store, { world, scenario, character }) {
     },
     state: { kind: 'party', status: 'lobby', world: w, scenario: sc, rev: 0, logCount: 0 },
     log: [],
-    seat: { by: [T.me.id], pc: { ...strip(character), worldId: w.id }, joinedAt: new Date().toISOString() },
+    seat: { by: [T.me.id], pc: { ...strip(character), worldId: w.id }, joinedAt: new Date().toISOString(), ...peeked(world, scenario) },
   });
 }
 
@@ -332,7 +336,7 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
     /** この卓に席を取る。進行中なら、このあと自動で合流する。 */
     join: (character) => act(async () => {
       const seatId = T.newSeatId();
-      const seat = { by: [T.me.id], pc: { ...structuredClone(character), worldId: t.raw.world.id }, joinedAt: new Date().toISOString() };
+      const seat = { by: [T.me.id], pc: { ...structuredClone(character), worldId: t.raw.world.id }, joinedAt: new Date().toISOString(), ...peeked(t.raw.world, t.raw.scenario) };
       delete seat.pc._sample;
       await T.saveSeat(sid, seatId, seat);
       await T.patchCard(sid, { people: { [seatId]: { name: seat.pc.name, by: seat.by } } });

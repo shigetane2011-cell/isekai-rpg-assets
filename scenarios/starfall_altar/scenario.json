@@ -244,6 +244,7 @@
         {
           "to": "altar",
           "label": "門の奥の祭壇へ",
+          "hidden": false,
           "condition": {
             "flag": "gate_open",
             "eq": true

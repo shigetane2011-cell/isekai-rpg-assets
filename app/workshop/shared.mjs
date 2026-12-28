@@ -1,5 +1,17 @@
 // ワールド工房・シナリオ工房で共通の部品。
-import { h } from '../dom.mjs';
+import { h, twoStepButton } from '../dom.mjs';
+
+/**
+ * いまの立場の帯。工房は、はじめは「参加者として」の見え方（秘密は伏せる）で開き、確かめたときだけ「制作者として」に切り替わる。
+ * what は伏せているものの名前、onSwitch(maker) は切り替え。
+ */
+export function roleBar(maker, what, onSwitch) {
+  return h('div', { class: `role-bar${maker ? ' maker' : ''}` },
+    h('p', {}, h('b', {}, maker ? '制作者として見ています' : '参加者として見ています'),
+      maker ? `${what}がすべて見えています。自分も参加者として遊ぶなら、読まずに戻してください。` : `${what}は伏せてあります。GMのAIには渡るので、このまま遊べます。`),
+    maker ? h('button', { type: 'button', class: 'btn small', onclick: () => onSwitch(false) }, '参加者の見え方に戻す')
+      : twoStepButton('制作者として中身を見る', '本当に見る（ネタバレします）', () => onSwitch(true), 'btn small'));
+}
 
 /** 読むだけのときの表示。空の欄は出さない。 */
 const readText = (label, text) => (String(text ?? '').trim() ? h('div', { class: 'read' }, h('h4', {}, label), h('p', {}, text)) : null);

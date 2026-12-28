@@ -126,7 +126,7 @@ function sceneBlock(rules, s) {
     const how = c.discover ? `${c.discover.skill}${c.discover.modifier ? ` ${c.discover.modifier > 0 ? '+' : ''}${c.discover.modifier}` : ''}で発見` : '調べれば判定なしで分かる';
     return `- ${c.id}: ${c.text}（${found ? '発見済み' : `未発見・${how}`}）`;
   });
-  const exits = exitsOf(s).map((x) => `- ${x.to}: ${x.label}（${x.open ? '通れる' : '今は通れない'}）`);
+  const exits = exitsOf(s).map((x) => `- ${x.to}: ${x.label}（${x.open ? '通れる' : x.hidden === false ? '今は通れない。PCにも見えている' : '今は通れない。【GMのみ】PCはまだこの道を知らない'}）`);
   const canBorrow = powersOf(rules, s.pc).some((p) => p.eff.onSuccess?.some((x) => x.kind === 'borrow'));
   const npcs = presentNpcs(s).map(({ id, def, rt }) => {
     const sb = def.statblock;
@@ -217,6 +217,7 @@ kind は次のどれか。
 skill には上の「技能」の id か、能力値 st / dx / iq / ht / will / per を使う。持っていない難しい技能は使えないので、代わりの技能か能力値（修正を厳しく）にする。
 転生技能は、行動文がその力を使うと読めるときだけ使う（書かれていないのに勝手に使わせない）。「有利にしたい行動に power を添える」とあるものは、check / contest / attack / spell / move / no_roll に "power":{"id":"技能id"} を足す。有利の数値はシステムが足すので、modifier には入れない。残り0回のものや、条件（暗がりがいるなど）に合わない場面では使えない。
 修正値の目安: ${ladder}（範囲 -6〜+4。距離や負傷などはシステムが別に足す）。
+summary・modifierReason・question・reason は参加者の画面にそのまま出る。【GMのみ】の情報や、まだ見つけていないこと（隠し事・未発見の手がかり・見えていない道・フラグ）を書かない。隠れた事情で修正するときは「何かが引っかかる」のようにぼかす。
 visibility は通常 all。他者に知られずに行う行動だけ actor${party ? '（ほかのPCにも隠れて行うと読めるときだけ。結果はそのプレイヤーにしか見えない）' : ''}。
 
 ## 返答

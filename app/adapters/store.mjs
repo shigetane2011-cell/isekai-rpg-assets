@@ -63,6 +63,14 @@ export function deviceIdentity() {
   return { id, source: 'device' };
 }
 
+/** 制作者として中身（秘密と結末）を見たシナリオ・世界の覚え書き。卓に加わるとき、ほかの参加者に知らせるために使う。 */
+const MAKER_KEY = 'isekai-trpg.maker-seen';
+const readSeen = () => { try { return JSON.parse(safeGet(MAKER_KEY) ?? '[]'); } catch { return []; } };
+export const makerSeen = {
+  has: (id) => !!id && readSeen().includes(id),
+  add(id) { if (id && !readSeen().includes(id)) safeSet(MAKER_KEY, JSON.stringify([...readSeen(), id].slice(-200))); },
+};
+
 /** 端末内の保管庫（キャラクター・自作ワールド・自作シナリオ）。 */
 function deviceLibrary(key, prefix) {
   const listeners = new Set();

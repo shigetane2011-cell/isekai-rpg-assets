@@ -1,12 +1,12 @@
-// シナリオ工房：ワールドの上で遊ぶ1回分の冒険を作る・直す（GM役の画面。秘密と結末が見える）。
+// シナリオ工房：ワールドの上で遊ぶ1回分の冒険を作る・直す。はじめは参加者の見え方で開き、制作者に切り替えると秘密と結末が見える。
 import { h, $, twoStepButton } from '../dom.mjs';
 import { loadRules } from '../rules-loader.mjs';
-import { createStore } from '../adapters/store.mjs';
+import { createStore, makerSeen } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
 import { checkRuleData, checkScenario } from '../../engine/validate.mjs';
 import { rulesFor } from '../../engine/resolve.mjs';
 import { listWorlds, getWorld, listScenarios, getScenario, freeId, stripMeta, backgrounds as loadBackgrounds } from '../catalog.mjs';
-import { textField, textArea, issuesBox, aiBox, jsonEditor, sourceTag, toEditor } from './shared.mjs';
+import { textField, textArea, issuesBox, aiBox, jsonEditor, sourceTag, toEditor, roleBar } from './shared.mjs';
 import { buildScenarioPrompt } from './prompts.mjs';
 import { thumbImg } from '../art.mjs';
 
@@ -16,13 +16,13 @@ const ATT = { hostile: '敵対', unfriendly: '威嚇', neutral: '中立', favora
 const st = {
   ready: false, data: null, ctx: null, bgs: null, store: null, gm: null, example: null,
   worlds: [], worldId: null, world: null, list: [], selected: null, draft: null, dirty: false, msg: '',
-  hide: false,
+  maker: false, peeked: false, // maker：制作者の見え方か　peeked：開いてから一度でも中身を見たか
   ai: { text: '', busy: false }, opts: { players: '1-4', size: 'normal', pvp: 'off' },
 };
 const root = () => $('#view-scenario');
 
 /** 書きかけのシナリオを引き継ぐ（ページの新しい版が届いたとき）。 */
-export const scenarioState = () => (st.dirty ? { worldId: st.worldId, selected: st.selected, draft: st.draft, dirty: true } : null);
+export const scenarioState = () => (st.dirty ? { worldId: st.worldId, selected: st.selected, draft: st.draft, dirty: true, maker: st.maker, peeked: st.peeked } : null);
 export function restoreScenario(saved) {
   if (saved) Object.assign(st, saved);
 }
@@ -47,7 +47,6 @@ export async function showScenario() {
 async function setWorld(id, { keepSelection = false } = {}) {
   st.worldId = id;
   st.world = id ? stripMeta(await getWorld(id)) : null;
-  st.hide = !!st.world?.gacha?.hidden;
   st.list = id ? await listScenarios(id) : [];
   if (!keepSelection || (!unsaved() && !st.list.some((s) => s.id === st.selected?.id))) {
     if (st.list[0]) await select(st.list[0].id); else { st.selected = null; st.draft = null; }
@@ -61,7 +60,14 @@ async function select(id) {
   st.draft = s ? stripMeta(s) : null;
   st.dirty = false;
   st.msg = '';
+  Object.assign(st, { maker: false, peeked: false }); // 別のシナリオを、うっかり制作者の見え方で開かない
   resetAi();
+}
+
+function setMaker(maker) {
+  st.maker = maker;
+  if (maker) { st.peeked = true; makerSeen.add(st.draft?.id); }
+  render();
 }
 
 /** 考え中のAIを止めて、欄を空に戻す。別のシナリオへ移った後に、前の結果で上書きされないようにする。 */
@@ -84,7 +90,7 @@ function renderList() {
     h('h2', {}, 'シナリオ'),
     h('div', { class: 'field' }, h('label', { for: 'sc-world' }, '舞台の世界'), worldSel),
     h('div', { class: 'lib-rows' }, items.length ? items : h('p', { class: 'hint' }, 'この世界のシナリオはまだありません。')),
-    h('button', { type: 'button', class: 'btn', disabled: !st.world, onclick: () => { st.selected = { id: null, source: 'new' }; st.draft = null; st.msg = ''; resetAi(); render(); toEditor('view-scenario'); } }, '新しいシナリオ')));
+    h('button', { type: 'button', class: 'btn', disabled: !st.world, onclick: () => { st.selected = { id: null, source: 'new' }; st.draft = null; st.msg = ''; st.maker = st.peeked = false; resetAi(); render(); toEditor('view-scenario'); } }, '新しいシナリオ')));
 }
 
 function condText(c) {
@@ -96,7 +102,17 @@ function condText(c) {
   return '';
 }
 
-/** シナリオの中身を読みやすく並べる（GM向け。秘密も見える）。 */
+const PVP = { off: 'PC同士の争いなし', zones: '決まった場所でだけ、PC同士で争える', always: 'いつでもPC同士で争える' };
+/** 参加者にも見せてよい部分だけ。 */
+function publicPreview(sc) {
+  const start = sc.locations?.find((l) => l.id === sc.start?.locationId);
+  return h('div', { class: 'sc-preview' },
+    h('h3', {}, '導入'),
+    h('p', {}, sc.start?.introduction ?? ''),
+    h('p', { class: 'hint' }, [start ? `始まりの場所：${start.name}` : null, sc.start?.time, `${sc.players?.min ?? '?'}〜${sc.players?.max ?? '?'}人`, PVP[sc.pvp?.mode]].filter(Boolean).join(' ／ ')));
+}
+
+/** シナリオの中身を読みやすく並べる（制作者向け。秘密も見える）。 */
 function preview(sc) {
   const npc = (id) => sc.npcs?.find((n) => n.id === id)?.name ?? id;
   const loc = (id) => sc.locations?.find((l) => l.id === id)?.name ?? id;
@@ -161,7 +177,8 @@ function renderEditor() {
       if (isNew) st.selected = { id: null, source: 'draft' };
       st.dirty = true;
       const after = validation();
-      return after.errors.length ? `できました。点検で問題が ${after.errors.length}件 見つかりました。「点検の問題を直して」と頼むか、JSONを直してから保存してください。` : 'できました。中身を確かめて保存してください。';
+      if (after.errors.length) return `できました。点検で問題が ${after.errors.length}件 見つかりました。「点検の問題を直して」と頼んでから保存してください。`;
+      return st.maker ? 'できました。中身を確かめて保存してください。' : 'できました。中身は伏せてあります。このまま保存すれば、結末を知らずに冒険できます。';
     },
   });
 
@@ -185,19 +202,16 @@ function renderEditor() {
   return h('section', { class: 'sheet ws-editor' },
     h('div', { class: 'sec' },
       h('div', { class: 'ws-head' }, h('h2', {}, sc.title || '（無題のシナリオ）'), sourceTag(ro ? 'builtin' : 'mine')),
+      roleBar(st.maker, '秘密・人物の裏側・出来事・結末', setMaker),
       st.msg ? h('p', { class: 'status' }, st.msg) : null,
       h('div', { class: 'row-actions' }, actions),
       ro ? null : ai),
     h('div', { class: 'sec' },
       textField(sc, 'title', '題名', { readonly: ro, onChange: () => { st.dirty = true; } }),
-      textArea(sc, 'summary', '紹介（プレイヤーに見せる）', { readonly: ro, rows: 2, onChange: () => { st.dirty = true; } }),
-      issuesBox(v)),
-    st.hide ? h('div', { class: 'sec gm-only' },
-      h('h3', {}, 'シナリオの中身'),
-      h('p', { class: 'hint' }, '秘密を伏せた世界なので、中身も伏せてあります。このまま保存すれば、結末を知らずに冒険できます。'),
-      h('div', { class: 'row-actions' }, twoStepButton('中身を見る', '本当に見る（ネタバレします）', () => { st.hide = false; render(); }, 'btn small')))
-      : h('div', { class: 'sec' }, preview(sc)),
-    st.hide ? null : h('div', { class: 'sec' }, jsonEditor(sc, {
+      textArea(sc, 'summary', '紹介（参加者に見せる）', { readonly: ro, rows: 2, onChange: () => { st.dirty = true; } }),
+      st.maker ? issuesBox(v) : h('p', { class: 'hint' }, v.errors.length ? `点検：問題 ${v.errors.length}件（どこの問題かは、制作者の見え方で分かります）` : '点検：問題なし')),
+    h('div', { class: 'sec' }, st.maker ? preview(sc) : publicPreview(sc)),
+    !st.maker ? null : h('div', { class: 'sec' }, jsonEditor(sc, {
       label: 'JSONを直接編集する（上級者向け）', readonly: ro,
       onApply: (obj) => { const keepId = sc.id; st.draft = { ...obj, worldId: st.world.id }; if (keepId) st.draft.id = keepId; st.dirty = true; render(); },
     })));
@@ -205,9 +219,7 @@ function renderEditor() {
 
 function render() {
   if (!st.ready) return;
-  root().replaceChildren(...[
-    st.hide ? null : h('p', { class: 'reinc-banner spoiler' }, h('b', {}, 'GM役のための画面です。'), ' シナリオの秘密と結末がすべて見えます。プレイヤーとして遊ぶ予定のシナリオは開かないでください。'),
-    h('div', { class: 'workshop' }, renderList(), renderEditor())].filter(Boolean));
+  root().replaceChildren(h('div', { class: 'workshop' }, renderList(), renderEditor()));
 }
 
 async function save() {
@@ -216,9 +228,12 @@ async function save() {
     if (st.selected?.source !== 'mine' || !sc.id) sc.id = await freeId('scenario', sc.id || 'scenario');
     sc.worldId = st.world.id;
     const v = validation();
+    const { maker, peeked } = st;
     const saved = await st.store.scenarios.save(stripMeta(sc));
     st.list = await listScenarios(st.worldId);
     await select(saved.id);
+    if (peeked) makerSeen.add(saved.id);
+    if (maker) setMaker(true);
     st.msg = v.errors.length ? `保存しました。点検の問題が ${v.errors.length}件 残っています（冒険で不具合が出ることがあります）。` : '保存しました。「冒険」の画面で、この世界のキャラクターを選ぶと遊べます。';
   } catch (e) {
     st.msg = `保存できませんでした：${e.message ?? e.code ?? e}`;
@@ -228,12 +243,16 @@ async function save() {
 
 async function duplicate() {
   const sc = structuredClone(st.draft);
+  const { maker } = st;
+  const seen = st.peeked || makerSeen.has(sc.id);
   sc.id = await freeId('scenario', `${sc.id || 'scenario'}_copy`);
   sc.title = `${sc.title}（複製）`;
   try {
     const saved = await st.store.scenarios.save(stripMeta(sc));
     st.list = await listScenarios(st.worldId);
     await select(saved.id);
+    if (seen) makerSeen.add(saved.id);
+    if (maker) setMaker(true);
     st.msg = '複製しました。自作として編集できます。';
   } catch (e) {
     st.msg = `複製できませんでした：${e.message ?? e.code ?? e}`;

@@ -1,4 +1,6 @@
 // 冒険の画面の部品：サイコロ、裁定の1行、記録の1件、ゲージなど。1人用と複数人の卓で共通。
+// ここに出すのは、PCが知り得ることだけ。フラグ・採用しなかった提案・まだ見つけていない道など、GMだけの情報は出さない
+// （シナリオを作った人が開いても同じ。中身を確かめるのは工房の「制作者として」の表示）。
 // 描く前に useView で「いまの状態・ルール・自分のPC」を渡しておく。
 import { h } from '../dom.mjs';
 import { ownedEffect, usesLeft, costLine } from '../../engine/powers.mjs';
@@ -83,13 +85,17 @@ function buildEntry(e) {
     h('div', { class: 'narration' }, paragraphs(e.narration)),
     h('details', { class: 'record' }, h('summary', {}, '判定の記録'),
       h('p', {}, e.resultText ?? ''),
-      e.effects?.applied?.length ? h('p', {}, `状態の変化：${e.effects.applied.map(effectText).join('、')}`) : null,
-      e.effects?.dropped?.length ? h('p', {}, `採用しなかった提案：${e.effects.dropped.map((d) => `${effectText(d.effect)}（${d.why}）`).join('、')}`) : null));
+      changesLine(e.effects)));
 }
 
+/** 起きた変化のうち、PCに分かるもの。 */
+function changesLine(effects) {
+  const seen = (effects?.applied ?? []).map(effectText).filter(Boolean);
+  return seen.length ? h('p', {}, `変わったこと：${seen.join('、')}`) : null;
+}
+
+/** 変化を短い文にする。物語の進み具合（フラグ）は、GMだけが知ることなので空にする。 */
 function effectText(e) {
-  if (!e || typeof e !== 'object') return String(e);
-  if ('setFlag' in e) return `${view.s.scenario.flags.find((f) => f.id === e.setFlag)?.description ?? e.setFlag}`;
   if ('revealClue' in e) return '手がかりを得た';
   const to = e.to ? `${view.s.pcs?.[e.to]?.name ?? e.to}が` : '';
   if ('giveItem' in e) return `${to}${view.rules.equipment.get(e.giveItem)?.name ?? e.giveItem}を得た`;
@@ -99,8 +105,7 @@ function effectText(e) {
   if ('npcAttitude' in e) return `${view.s.scenario.npcs.find((n) => n.id === e.npcAttitude)?.name}の態度：${ATTITUDE[e.value]?.[0] ?? e.value}`;
   if ('npcLeaves' in e) return `${view.s.scenario.npcs.find((n) => n.id === e.npcLeaves)?.name}が去った`;
   if ('money' in e) return `${to ? `${to.slice(0, -1)}の` : ''}所持金 ${e.money > 0 ? '+' : ''}${e.money}`;
-  if ('moveParty' in e) return '移動';
-  return JSON.stringify(e);
+  return '';
 }
 
 /** 転生技能の残り回数と、いま残っている反動。 */

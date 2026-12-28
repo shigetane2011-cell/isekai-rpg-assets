@@ -34,7 +34,7 @@ export function gachaPanel(template, g, { render, ai, busy }) {
       h('div', { class: 'row-actions' },
         h('button', { type: 'button', class: 'btn primary', id: 'gacha-draw', disabled: busy, onclick: draw }, 'このシード値で引く'),
         h('button', { type: 'button', class: 'btn', id: 'gacha-random', disabled: busy, onclick: () => { g.seed = randomSeed(); draw(); } }, 'おまかせで引く')),
-      h('label', { class: 'check', for: 'gacha-hide' }, hide, '秘密の要素を伏せる（自分もプレイヤーとして遊ぶとき）')),
+      h('label', { class: 'check', for: 'gacha-hide' }, hide, '秘密の要素を伏せる（自分も参加者として遊ぶとき）')),
     g.draw ? h('div', { class: 'sec' }, resultRows(template, g, { render, busy })) : null,
     g.draw ? h('div', { class: 'sec' }, ai) : null);
 }

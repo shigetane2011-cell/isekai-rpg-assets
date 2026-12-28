@@ -73,7 +73,7 @@ ${WORLD_SHAPE}`;
 const SCENARIO_RULES = (rules, backgrounds) => `## シナリオの書き方
 - シナリオは「台本」ではなく「事実と状況の集まり」。分岐を書き込まず、場所・人物・手がかり・条件を用意する。プレイヤーは想定外の行動をとるので、GM（AI）が即興できる材料を書く。
 - 1人でも遊べるようにする。戦闘だけでなく、交渉・隠密・知恵・技能で切り抜けられる道を必ず用意する。
-- 場所（locations）は各場所に public（PCに見える描写）と secret（GMだけが知ること）を書く。出口（exits）の condition でフラグによる通行条件を付けられる。手がかり（clues）の discover は {"skill":"技能id","modifier":数}、判定なしで分かるなら null。setsFlag で見つけたときにフラグを立てられる（道が開く、など）。危険（hazards）はその場所に初めて入ったときに1回だけ判定される。
+- 場所（locations）は各場所に public（PCに見える描写）と secret（GMだけが知ること）を書く。出口（exits）の condition でフラグによる通行条件を付けられる。通れない間は参加者の画面に出ない（隠し道になる）。閉じた門のように、通れなくても在ることが見て分かる出口だけ "hidden": false を付ける。手がかり（clues）の discover は {"skill":"技能id","modifier":数}、判定なしで分かるなら null。setsFlag で見つけたときにフラグを立てられる（道が開く、など）。危険（hazards）はその場所に初めて入ったときに1回だけ判定される。
 - NPC・魔物（npcs）は public / secret / motivation / knows / attitude（hostile / unfriendly / neutral / favorable / friendly）を持つ。戦う可能性があるものには statblock を書く：{"hp":数,"dr":数,"speed":数,"dodge":数,"will":数,"per":数,"ht":数,"attacks":[{"name":"","skill":命中の技能値（整数）,"damage":"1d6+1","reach":["engaged"]}],"skills":{"技能id":数},"tags":[]}。目安：一般人HP10・回避8、手強い敵HP15〜20・技能値12〜14、ボスHP20〜30・防護点2〜4。最初から襲ってくる敵は少なくし、威嚇（unfriendly）から始めて、PCの行動で敵対に変わる形を好む。
 - フラグ（flags）は {"id":"","type":"boolean","initial":false,"description":""}。物語の要所で、AIに勝手に変えさせたくないものは "eventOnly": true にする。
 - 出来事（events）は {"id":"","trigger":{"type":"enterLocation","location":"場所id"}|{"type":"flag","condition":条件}|{"type":"npcDefeated","npc":"npcid"},"once":true,"gmText":"GMへの説明（描写の材料）","effects":[効果]}。
