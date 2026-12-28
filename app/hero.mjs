@@ -33,9 +33,10 @@ function paint(art) {
   box.dataset.art = art;
   const old = [...box.children];
   if (!art) { box.replaceChildren(); return; }
-  const y = focusOf(art)[1] / 100;
+  const [, fy, zoom = 1] = focusOf(art);
+  const y = fy / 100;
   const at = 0.25;
-  const tall = Math.min(1.4, Math.max(1, (1 - at) / (1 - y)));
+  const tall = Math.min(1.4, Math.max(zoom, (1 - at) / (1 - y)));
   const top = Math.min(0, Math.max(1 - tall, at - tall * y));
   const layer = h('div', { class: 'backdrop-pic', style: `height:${(tall * 100).toFixed(1)}lvh;top:${(top * 100).toFixed(1)}lvh;background-position:${focus(art)}` });
   // 読み終えてから重ねて、前の絵からゆっくり移り変わらせる

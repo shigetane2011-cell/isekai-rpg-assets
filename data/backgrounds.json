@@ -230,6 +230,86 @@
       "scene": false,
       "wide": "img/wide/cheat_life.jpg",
       "thumb": "img/thumb/cheat_life.jpg"
+    },
+    {
+      "id": "bg_world",
+      "file": "bg_world.jpg",
+      "label": "画面：地図職人の工房",
+      "scene": false,
+      "wide": "img/wide/bg_world.jpg",
+      "thumb": "img/thumb/bg_world.jpg"
+    },
+    {
+      "id": "bg_create",
+      "file": "bg_create.jpg",
+      "label": "画面：世界の間の受付",
+      "scene": false,
+      "wide": "img/wide/bg_create.jpg",
+      "thumb": "img/thumb/bg_create.jpg"
+    },
+    {
+      "id": "bg_create_modern",
+      "file": "bg_create_modern.jpg",
+      "label": "画面：屋上に開いた光の門",
+      "scene": false,
+      "wide": "img/wide/bg_create_modern.jpg",
+      "thumb": "img/thumb/bg_create_modern.jpg"
+    },
+    {
+      "id": "bg_scenario",
+      "file": "bg_scenario.jpg",
+      "label": "画面：語り部の書斎",
+      "scene": false,
+      "wide": "img/wide/bg_scenario.jpg",
+      "thumb": "img/thumb/bg_scenario.jpg"
+    },
+    {
+      "id": "bg_lobby",
+      "file": "bg_lobby.jpg",
+      "label": "画面：冒険者の酒場",
+      "scene": false,
+      "wide": "img/wide/bg_lobby.jpg",
+      "thumb": "img/thumb/bg_lobby.jpg"
+    },
+    {
+      "id": "bg_lobby_modern",
+      "file": "bg_lobby_modern.jpg",
+      "label": "画面：雨の夜の喫茶店",
+      "scene": false,
+      "wide": "img/wide/bg_lobby_modern.jpg",
+      "thumb": "img/thumb/bg_lobby_modern.jpg"
+    },
+    {
+      "id": "bg_fate",
+      "file": "bg_fate.jpg",
+      "label": "画面：運命の間",
+      "scene": false,
+      "wide": "img/wide/bg_fate.jpg",
+      "thumb": "img/thumb/bg_fate.jpg"
+    },
+    {
+      "id": "bg_ending",
+      "file": "bg_ending.jpg",
+      "label": "画面：旅の終わりの朝日",
+      "scene": false,
+      "wide": "img/wide/bg_ending.jpg",
+      "thumb": "img/thumb/bg_ending.jpg"
+    },
+    {
+      "id": "bg_down",
+      "file": "bg_down.jpg",
+      "label": "画面：水底から見上げる光",
+      "scene": false,
+      "wide": "img/wide/bg_down.jpg",
+      "thumb": "img/thumb/bg_down.jpg"
+    },
+    {
+      "id": "bg_road",
+      "file": "bg_road.jpg",
+      "label": "画面：霧の中へ続く道",
+      "scene": false,
+      "wide": "img/wide/bg_road.jpg",
+      "thumb": "img/thumb/bg_road.jpg"
     }
   ],
   "portraits": [

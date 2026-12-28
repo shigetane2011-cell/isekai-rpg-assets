@@ -18,16 +18,13 @@ export const CHEAT_ART = { battle: 'cheat_battle', magic: 'cheat_magic', mind: '
 /** 世界ガチャの型の絵。 */
 export const WORLD_TYPE_ART = { isekai: 'city', reverse: 'tokyo', dungeon: 'dungeon_gate', story: 'ballroom', bridge: 'closet_door' };
 
-/**
- * 画面そのものの背景。専用の絵（docs/art-order-03.md）が届くまでは、今ある絵で代わりをする。
- * null は「絵を変えない」。
- */
+/** 画面そのものの背景（docs/art-order-03.md）。create と lobby は、現代の世界を選んでいるときに Modern の方を使う。 */
 export const PAGE_ART = {
-  world: 'wasteland', create: 'altar', createModern: 'tokyo', scenario: 'night', lobby: 'city', lobbyModern: 'shopping_street',
-  fate: null, ending: null, down: 'underworld', road: 'forest',
+  world: 'bg_world', create: 'bg_create', createModern: 'bg_create_modern', scenario: 'bg_scenario', lobby: 'bg_lobby', lobbyModern: 'bg_lobby_modern',
+  fate: 'bg_fate', ending: 'bg_ending', down: 'bg_down', road: 'bg_road',
 };
 
-/** 切り抜くときに残したい位置（横%・縦%）。主役が切れないように、絵ごとに決める。 */
+/** 切り抜くときに残したい位置（横%・縦%）。主役が切れないように、絵ごとに決める。3つ目は、画面いっぱいに敷くときの拡大（ふつうは要らない。主役が上の端に寄りすぎた絵を下げるのに使う）。 */
 const FOCUS = {
   altar: [50, 22], battle: [52, 35], city: [58, 24], dungeon: [55, 40], forest: [50, 40], night: [52, 66], noble: [50, 42],
   ruins: [40, 38], sacred: [60, 45], underworld: [45, 45], village: [55, 42], wasteland: [72, 30],
@@ -35,6 +32,8 @@ const FOCUS = {
   dungeon_gate: [66, 34], platform: [52, 42], school: [54, 36], shopping_street: [50, 46], tokyo: [50, 34],
   beast_dawn: [75, 30], laboratory: [68, 36], crypt: [70, 50], pact: [70, 45],
   cheat_battle: [50, 40], cheat_magic: [50, 45], cheat_mind: [50, 45], cheat_sense: [50, 42], cheat_move: [52, 30], cheat_life: [50, 62],
+  bg_world: [54, 33], bg_create: [70, 34], bg_create_modern: [61, 28], bg_scenario: [55, 31], bg_lobby: [78, 38], bg_lobby_modern: [50, 28],
+  bg_fate: [52, 32], bg_ending: [66, 31], bg_down: [56, 12, 1.4], bg_road: [60, 30],
 };
 export const focusOf = (id) => FOCUS[id] ?? [50, 42];
 export const focus = (id) => { const [x, y] = focusOf(id); return `${x}% ${y}%`; };
