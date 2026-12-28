@@ -6,7 +6,10 @@ export const ATTRS = ['st', 'dx', 'iq', 'ht', 'will', 'per'];
 const TIERS = ['easy', 'average', 'hard'];
 const DERIVED = ['hp', 'mp', 'will', 'per', 'speed', 'dodge', 'str_bonus', 'parry', 'block', 'reaction'];
 const EFFECTS = ['narrative', 'situational', 'unlock', 'tag', 'skill', 'derived', 'derivedMultiplier',
-  'reroll', 'resource', 'chosenSkill', 'urge', 'customSkill', 'growthBonus', 'skillCostTier', 'companion'];
+  'reroll', 'resource', 'chosenSkill', 'urge', 'customSkill', 'growthBonus', 'skillCostTier', 'companion',
+  'power', 'rewind', 'evade', 'regen', 'income', 'skillFloor'];
+/** 転生技能（type: power）が成功したときに起こせること。 */
+const POWER_RESULTS = ['narrate', 'slay', 'cow', 'damage', 'stun', 'create', 'mark', 'tame', 'secret', 'pact', 'scout', 'borrow', 'money', 'gacha', 'give', 'heal'];
 const EQUIP_KINDS = ['weapon', 'armor', 'shield', 'gear', 'consumable'];
 const ATTITUDES = ['hostile', 'unfriendly', 'neutral', 'favorable', 'friendly'];
 const EXT_KINDS = ['skills', 'traits', 'reincarnation', 'equipment'];
@@ -58,11 +61,50 @@ function checkTraitList(list, kinds, ctx, errors) {
       if (e.type === 'chosenSkill' && !ctx.tagSet.has(e.tag)) errors.push(`${w}: タグ "${e.tag}" が未定義`);
       if (e.type === 'urge' && !ATTRS.includes(e.check)) errors.push(`${w}: urge の判定 "${e.check}" が不正`);
       if (e.type === 'situational' && !e.applies) errors.push(`${w}: situational には applies（適用条件）が必要`);
+      if (e.type === 'skillFloor') for (const x of e.tags ?? []) if (!ctx.tagSet.has(x)) errors.push(`${w}: タグ "${x}" が未定義`);
+      if (e.type === 'power') checkPower(e, w, ctx, errors);
+      if (e.type === 'reroll' && !Number.isInteger(e.uses)) errors.push(`${w}: reroll には uses（回数）が必要`);
       if (e.valueByOption && hasOpt) {
         for (const o of t.options) if (!(o.id in e.valueByOption)) errors.push(`${w}: valueByOption に "${o.id}" がない`);
       }
     }
   }
+}
+
+/** 自分の意思で使う転生技能の点検。強すぎるものが、回数・代償・PVPの決まりなしで混ざらないようにする。 */
+function checkPower(e, w, ctx, errors) {
+  if (!['boost', 'act'].includes(e.mode)) errors.push(`${w}: power の mode は boost（行動を有利にする）か act（それ自体が行動）`);
+  if (!e.when) errors.push(`${w}: power には when（どんなときに使うか）が必要`);
+  if (!e.uses && !e.mp && !e.hp && !e.money) errors.push(`${w}: power には回数か代償（uses / mp / hp / money）が必要`);
+  if (e.skill && !ctx.skillIds.has(e.skill) && !ATTRS.includes(e.skill)) errors.push(`${w}: power の判定 "${e.skill}" が未定義`);
+  if (e.target && !['any', 'monster', 'defeated'].includes(e.target)) errors.push(`${w}: power の target "${e.target}" が不正`);
+  if (e.mode === 'boost') return;
+  for (const v of [e, e.versus].filter(Boolean)) {
+    if (v.resist && !['dodge', 'will', 'ht', 'none'].includes(v.resist)) errors.push(`${w}: resist "${v.resist}" が不正`);
+    if (!v.onSuccess?.length) errors.push(`${w}: onSuccess（成功したときに起こること）がない`);
+    for (const x of v.onSuccess ?? []) {
+      if (!POWER_RESULTS.includes(x.kind)) errors.push(`${w}: onSuccess の "${x.kind}" が不正`);
+      if (x.dice) diceOk(x.dice, w, errors);
+      for (const id of x.items ?? []) if (ctx.allEquip && !ctx.allEquip.has(id)) errors.push(`${w}: 出てくる品 "${id}" が未定義`);
+    }
+  }
+}
+
+/** 転生技能だけの点検：分類、コストの上限、PVPでの扱い。 */
+function checkReincarnationList(data, errors) {
+  const groups = data.reincarnation.groups ?? {};
+  const limit = data.core.creation.reincarnationLimit;
+  const cheats = new Set();
+  for (const t of data.reincarnation.reincarnation) {
+    const w = `転生技能 ${t.id}`;
+    if (!(t.group in groups)) errors.push(`${w}: 分類 "${t.group}" が未定義`);
+    if ((t.cost ?? 0) + (t.costPerLevel ?? 0) * (t.minLevel ?? 1) > limit) errors.push(`${w}: コストが合計の上限 ${limit}pt を超えていて、誰も取れない`);
+    if (t.cheat) { if (cheats.has(t.cheat.name)) errors.push(`${w}: 元のチート「${t.cheat.name}」が重複`); cheats.add(t.cheat.name); }
+    const versusPc = (t.effects ?? []).some((e) => ['evade', 'rewind'].includes(e.type) || (e.type === 'reroll' && e.force)
+      || (e.type === 'power' && (e.guard || e.sure || e.resist || e.versus || e.target)));
+    if (versusPc && !t.pvp) errors.push(`${w}: 相手PCに影響するので pvp（PC同士での扱い）が必要`);
+  }
+  return cheats.size;
 }
 
 function checkEquipment(list, skillIds, ids, bandIds, errors) {
@@ -90,12 +132,14 @@ export function checkRuleData(data, backgrounds) {
   const errors = [];
   const tagSet = new Set(Object.keys(data.skills.tags));
   const bandIds = new Set(data.core.combat.rangeBands.map((b) => b.id));
-  const ctx = { data, tagSet, bandIds, traitIds: new Set(), skillIds: null, equipIds: new Set(),
+  const ctx = { data, tagSet, bandIds, traitIds: new Set(), skillIds: null, allEquip: new Set(data.equipment.equipment.map((e) => e.id)), equipIds: new Set(),
     bgIds: new Set((backgrounds?.backgrounds ?? []).map((b) => b.id)), originIds: new Set(), arrivalIds: new Set() };
   const preTraitIds = new Set([...data.traits.traits, ...data.reincarnation.reincarnation].map((t) => t.id));
   ctx.skillIds = checkSkills(data.skills.skills, tagSet, preTraitIds, errors);
   checkTraitList(data.traits.traits, ['advantage', 'disadvantage'], ctx, errors);
   checkTraitList(data.reincarnation.reincarnation, ['reincarnation'], ctx, errors);
+  const nCheats = checkReincarnationList(data, errors);
+  for (const t of [...data.traits.traits, ...data.reincarnation.reincarnation]) for (const x of t.excludes ?? []) if (!ctx.traitIds.has(x)) errors.push(`${t.id}: excludes "${x}" が未定義`);
   checkEquipment(data.equipment.equipment, ctx.skillIds, ctx.equipIds, bandIds, errors);
 
   const selectable = data.traits.traits.filter((t) => !t.grantedBy);
@@ -121,7 +165,7 @@ export function checkRuleData(data, backgrounds) {
     ctx, errors,
     notes: [
       `技能 ${nSkills} 個（${Object.entries(byTag).map(([t, n]) => `${data.skills.tags[t]}${n}`).join(' / ')}）`,
-      `特徴 ${adv + dis} 個（有利 ${adv} / 欠点 ${dis}）、自動で付く特徴 ${data.traits.traits.length - selectable.length} 個、転生技能 ${data.reincarnation.reincarnation.length} 個、装備 ${data.equipment.equipment.length} 個、転生の型 ${data.origins.origins.length} 種`,
+      `特徴 ${adv + dis} 個（有利 ${adv} / 欠点 ${dis}）、自動で付く特徴 ${data.traits.traits.length - selectable.length} 個、転生技能 ${data.reincarnation.reincarnation.length} 個（うち記事のチート ${nCheats}）、装備 ${data.equipment.equipment.length} 個、転生の型 ${data.origins.origins.length} 種`,
     ],
   };
 }

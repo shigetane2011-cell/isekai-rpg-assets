@@ -1,7 +1,8 @@
 // AI GM に渡すプロンプトの組み立てと、返答の読み取り（docs/ai-gm.md の実装）。
 // ブラウザ・Node 両対応。将来サーバーへ移すときも、このファイルはそのまま使う。
 import { derivedValues, skillValue, skillDef } from '../../engine/points.mjs';
-import { currentLocation, presentNpcs, exitsOf, situationalTraits, urgeTraits, pcCombat } from '../../engine/resolve.mjs';
+import { currentLocation, presentNpcs, exitsOf, situationalTraits, urgeTraits, pcCombat, borrowable } from '../../engine/resolve.mjs';
+import { powersOf, costLine, markLine, ownedEffect } from '../../engine/powers.mjs';
 
 const ATTR_NAME = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
 const ATTITUDE_NAME = { hostile: '敵対', unfriendly: '威嚇・冷淡', neutral: '中立', favorable: '好意的', friendly: '友好的' };
@@ -23,7 +24,17 @@ function pcBlock(rules, data, s) {
     .filter((x) => x.def && x.v !== null)
     .sort((a, b) => b.v - a.v)
     .map((x) => `${x.id}(${x.def.name})=${x.v}`);
-  const traitName = (e) => (rules.traits.get(e.id) ?? rules.reincarnation.get(e.id))?.name + (e.detail ? `：${e.detail}` : '');
+  const traitName = (e) => rules.traits.get(e.id)?.name + (e.detail ? `：${e.detail}` : '');
+  // 転生技能は、できることと代償が分かるように説明ごと渡す
+  const powers = new Map(powersOf(rules, pc).map((p) => [p.id, p]));
+  const special = (pc.reincarnation ?? []).map((e) => {
+    const def = rules.reincarnation.get(e.id);
+    if (!def) return null;
+    const p = powers.get(e.id);
+    const use = p ? `\n  使い方: ${p.eff.mode === 'act' ? 'kind を power にして使う' : '有利にしたい行動に power を添える'}。${p.eff.when}。${[costLine(p.eff), p.left !== null ? `残り${p.left}回` : null].filter(Boolean).join('、')}` : '';
+    return `- ${e.id}: ${def.name}${e.level && def.costPerLevel ? ` Lv${e.level}` : ''}${e.detail ? `（${e.detail}）` : ''}。${def.description}${use}`;
+  }).filter(Boolean);
+  const marks = [...(pc.state.marks ?? []).map(markLine), pc.state.borrowed ? `${pc.state.borrowed.from}から得た技能「${pc.state.borrowed.name}」` : null].filter(Boolean);
   const sit = situationalTraits(rules, pc).map((t) => `${t.id}（${t.name} ${t.value > 0 ? '+' : ''}${t.value}：${t.applies}）`);
   const urges = urgeTraits(rules, pc).map((t) => `${t.id}（${t.name}：${t.when}）`);
   const items = (pc.equipment ?? []).map((e) => `${e.id}(${rules.equipment.get(e.id)?.name ?? e.id}${(e.qty ?? 1) > 1 ? `×${e.qty}` : ''}${e.equipped ? '・装備中' : ''})`);
@@ -32,11 +43,13 @@ function pcBlock(rules, data, s) {
   const past = ot?.reincarnated !== false;
   const originLines = [
     ot ? `転生の型: ${ot.name}。GMの観点: ${ot.gmHooks}` : null,
+    og.fate ? `転生の仕方: ${og.fate.method.name}（${og.fate.method.note}）。境遇: ${og.fate.job.name}（${og.fate.job.note}）` : null,
     past && og.past?.world ? `前世の世界: ${og.past.world}` : null,
     past && og.past?.occupation ? `前世: ${[og.past.name, og.past.age, og.past.occupation].filter(Boolean).join('、')}` : null,
     past && og.past?.trigger ? `転生のきっかけ: ${og.past.trigger}` : null,
     past && og.encounter?.words ? `転生の場面: ${og.encounter.words}` : null,
     og.type === 'awakened' && og.awakening ? `力に目覚めたきっかけ: ${og.awakening}` : null,
+    og.present?.race ? `種族: ${og.present.race}${og.fate?.race.name === og.present.race && og.fate.race.note ? `（${og.fate.race.note}。数値に表れない身体の特徴として描写に使う）` : ''}` : null,
     og.present?.standing || og.present?.appearance ? `今: ${[og.present.appearance, og.present.age, og.present.standing].filter(Boolean).join('、')}` : null,
     og.regret ? `${ot?.reincarnated === false ? '' : '前世の'}心残り: ${og.regret}` : null,
     og.goal ? `${ot?.reincarnated === false ? '' : '今世の'}目的: ${og.goal}` : null,
@@ -44,10 +57,12 @@ function pcBlock(rules, data, s) {
   return `## PC：${pc.name || '名前なし'}
 人物像: ${pc.concept || '（未記入）'}
 ${originLines.join('\n')}
-HP ${pc.state.hp}/${d.hp}　MP ${pc.state.mp}/${d.mp}　状態: ${pc.state.conditions?.length ? pc.state.conditions.join('、') : 'なし'}
+HP ${pc.state.hp}/${d.hp}　MP ${pc.state.mp}/${d.mp}　状態: ${[...(pc.state.conditions ?? []), ...marks].join('、') || 'なし'}
 能力値: 筋力${d.st} 敏捷${d.dx} 知力${d.iq} 体力${d.ht} 意志${d.will} 知覚${d.per}　回避${prof.dodge}${prof.parry !== null ? ` 受け${prof.parry}` : ''}
 技能（id=技能値）: ${skills.join('、') || 'なし'}
-特徴: ${[...(pc.traits ?? []), ...(pc.reincarnation ?? [])].map(traitName).join('、') || 'なし'}
+特徴: ${(pc.traits ?? []).map(traitName).join('、') || 'なし'}
+${data.origins?.origins.find((o) => o.id === og.type)?.id === 'awakened' ? '覚醒スキル' : '転生技能'}（PCだけが持つ特別な力。書かれた効果と代償の範囲で認め、それ以上のことはさせない）:
+${special.join('\n') || '- なし'}
 状況依存の特徴（判定に当てはまれば appliedTraits に id を入れる）: ${sit.join('、') || 'なし'}
 欠点の衝動（場面に当てはまれば urges に id を入れる）: ${urges.join('、') || 'なし'}
 持ち物（id）: ${items.join('、') || 'なし'}　所持金 ${pc.money ?? 0}銀貨`;
@@ -87,13 +102,19 @@ function sceneBlock(rules, s) {
     return `- ${c.id}: ${c.text}（${found ? '発見済み' : `未発見・${how}`}）`;
   });
   const exits = exitsOf(s).map((x) => `- ${x.to}: ${x.label}（${x.open ? '通れる' : '今は通れない'}）`);
+  const canBorrow = powersOf(rules, s.pc).some((p) => p.eff.onSuccess?.some((x) => x.kind === 'borrow'));
   const npcs = presentNpcs(s).map(({ id, def, rt }) => {
     const sb = def.statblock;
     const hpMax = sb?.hp ?? '?';
-    return `- ${id}: ${def.name}（${def.kind === 'monster' ? '魔物' : '人物'}・${ATTITUDE_NAME[rt.attitude] ?? rt.attitude}・HP ${rt.hp}/${hpMax}）
+    const now = [rt.tamed ? 'PCの配下' : null, rt.stunned > 0 ? `動きを封じられている（あと${rt.stunned}回分）` : null].filter(Boolean);
+    const skills = canBorrow ? Object.entries(borrowable(rules, def)).map(([k, v]) => `${k}=${v}`) : [];
+    return `- ${id}: ${def.name}（${def.kind === 'monster' ? '魔物' : '人物'}・${[ATTITUDE_NAME[rt.attitude] ?? rt.attitude, ...now].join('・')}・HP ${rt.hp}/${hpMax}）
   見た目: ${def.public}
-  【GMのみ】秘密: ${def.secret ?? 'なし'}　動機: ${def.motivation ?? '不明'}　知っていること: ${(def.knows ?? []).join('、') || 'なし'}${def.inventory?.length ? `　持ち物id: ${def.inventory.join('、')}` : ''}${sb?.attacks?.length ? `　攻撃: ${sb.attacks.map((a) => a.name).join('、')}` : ''}`;
+  ${rt.secretKnown ? '【PCは心を読んで知っている】' : '【GMのみ】'}秘密: ${def.secret ?? 'なし'}　動機: ${def.motivation ?? '不明'}　知っていること: ${(def.knows ?? []).join('、') || 'なし'}${def.inventory?.length ? `　持ち物id: ${def.inventory.join('、')}` : ''}${sb?.attacks?.length ? `　攻撃: ${sb.attacks.map((a) => a.name).join('、')}` : ''}${skills.length ? `　技能: ${skills.join('、')}` : ''}`;
   });
+  const fallen = canBorrow ? Object.entries(s.npcs).filter(([, rt]) => rt.location === s.location && rt.status === 'defeated')
+    .map(([id]) => { const d = sc.npcs.find((n) => n.id === id); return `- ${id}: ${d.name}（倒れている）　技能: ${Object.entries(borrowable(rules, d)).map(([k, v]) => `${k}=${v}`).join('、') || 'なし'}`; }) : [];
+  const pacts = (s.pacts ?? []).map((p) => `- ${sc.npcs.find((n) => n.id === p.npc)?.name}とPC: ${p.text || '（約束の中身は直近の出来事を参照）'}`);
   const flags = (sc.flags ?? []).map((f) => `- ${f.id} = ${s.flags[f.id]}（${f.description}${f.eventOnly ? '。出来事でしか変わらない' : ''}）`);
   const others = sc.locations.filter((l) => l.id !== loc.id).map((l) => l.name).join('、');
   return `## シナリオ「${sc.title}」
@@ -108,9 +129,9 @@ ${clues.join('\n') || '- なし'}
 出口:
 ${exits.join('\n') || '- なし'}
 その場にいる者:
-${npcs.join('\n') || '- 誰もいない'}
+${[...npcs, ...fallen].join('\n') || '- 誰もいない'}
 他の場所: ${others}
-
+${pacts.length ? `\n## 破れない契約（どちらも背く行動をとれない）\n${pacts.join('\n')}\n` : ''}
 ## フラグ
 ${flags.join('\n') || '- なし'}`;
 }
@@ -159,26 +180,33 @@ kind は次のどれか。
 - move: 出口を通って移動する（通れる出口のidだけ）
 - rest: 休む（short=1時間、night=一晩）
 - use_item: 持ち物の消耗品を使う
+- power: 転生技能そのものを使う（使い方に「kind を power にして使う」とあるものだけ）。power に、技能の id と、要るものだけ target（相手のid）、to（見る出口のid）、skill（奪う・真似る技能のid）、item（作る物に近い装備のid）、consent（相手が約束に同意しているか）、promise（約束の中身）、modifier と modifierReason を入れる
 - ooc: 行動の意図が曖昧で、プレイヤーに確認が必要（question に質問）
 - refuse: キャラクターにはできない（reason に理由）
 skill には上の「技能」の id か、能力値 st / dx / iq / ht / will / per を使う。持っていない難しい技能は使えないので、代わりの技能か能力値（修正を厳しく）にする。
+転生技能は、行動文がその力を使うと読めるときだけ使う（書かれていないのに勝手に使わせない）。「有利にしたい行動に power を添える」とあるものは、check / contest / attack / spell / move / no_roll に "power":{"id":"技能id"} を足す。有利の数値はシステムが足すので、modifier には入れない。残り0回のものや、条件（暗がりがいるなど）に合わない場面では使えない。
 修正値の目安: ${ladder}（範囲 -6〜+4。距離や負傷などはシステムが別に足す）。
 visibility は通常 all。他者に知られずに行う行動だけ actor。
 
 ## 返答
 次の形のJSONオブジェクトだけを返す（kind に必要な項目だけ）。
-{"kind":"check","summary":"行動の要約（30字以内）","check":{"skill":"observation","modifier":-2,"modifierReason":"理由","appliedTraits":[],"clue":null,"opponent":{"npc":"id","skill":"will"}},"attack":{"target":"id","weapon":"dagger","maneuver":"normal","location":"torso","modifier":0,"modifierReason":""},"spell":{"school":"magic_fire","scale":"minor","form":"attack","area":false,"target":"id","resist":"dodge","modifier":0,"modifierReason":""},"move":{"to":"id"},"rest":{"kind":"short"},"item":{"id":"id"},"urges":[],"visibility":"all","question":"","reason":""}${retry}`;
+{"kind":"check","summary":"行動の要約（30字以内）","check":{"skill":"observation","modifier":-2,"modifierReason":"理由","appliedTraits":[],"clue":null,"opponent":{"npc":"id","skill":"will"}},"attack":{"target":"id","weapon":"dagger","maneuver":"normal","location":"torso","modifier":0,"modifierReason":""},"spell":{"school":"magic_fire","scale":"minor","form":"attack","area":false,"target":"id","resist":"dodge","modifier":0,"modifierReason":""},"move":{"to":"id"},"rest":{"kind":"short"},"item":{"id":"id"},"power":{"id":"転生技能id","target":"id","modifier":0,"modifierReason":""},"urges":[],"visibility":"all","question":"","reason":""}${retry}`;
 }
 
 // ---------- 結果の文章化 ----------
 
 const OUTCOME = { success: '成功', failure: '失敗', hit: '命中', miss: '外れ', defended: '防がれた', fumble: '大失敗', resisted: '抵抗された', urge: '衝動に負けた' };
 
+/** 覚醒者では「覚醒スキル」と呼ぶ。 */
+const specialWord = (rules, s) => (rules.origins.get(s.pc.origin?.type)?.reincarnated === false ? '覚醒スキル' : '転生技能');
+
 /** 解決結果を、AIにも画面にも使える短い文章の列にする。 */
 export function resultLines(rules, s, adj, res) {
   const lines = [];
+  if (res.power) lines.push(`${specialWord(rules, s)}「${res.power.name}」を使った`);
+  if (res.reroll) lines.push(res.reroll.force ? `${res.reroll.names.at(-1)}で、失敗を成功に変えた` : `${res.reroll.names.at(-1)}で振り直し、良い方を採った`);
   for (const r of res.rolls) {
-    lines.push(`${r.label}: 目標${r.effective}・出目${r.total}（${r.dice.join('+')}）→ ${r.success ? '成功' : '失敗'}${r.critical === 'success' ? '（決定的成功）' : r.critical === 'failure' ? '（致命的失敗）' : ''}・${r.success ? '成功度' : '失敗度'}${Math.abs(r.margin)}`);
+    lines.push(`${r.label}: 目標${r.effective}・出目${r.total}（${r.dice.join('+')}）→ ${r.forced ? '運命をねじ曲げて成功' : r.success ? '成功' : '失敗'}${r.critical === 'success' ? '（決定的成功）' : r.critical === 'failure' ? '（致命的失敗）' : ''}・${r.success ? '成功度' : '失敗度'}${Math.abs(r.margin)}`);
   }
   if (res.urgeFailed) {
     const t = rules.traits.get(res.urgeFailed);
@@ -186,14 +214,18 @@ export function resultLines(rules, s, adj, res) {
   }
   if (res.damageRoll) lines.push(`与えたダメージ: ${res.damageRoll.damage}`);
   for (const h of res.hpChanges) {
-    if (h.who === 'pc') lines.push(`PCのHP ${h.delta > 0 ? '+' : ''}${h.delta}${h.dr ? `（防護点${h.dr}で軽減）` : ''}`);
+    if (h.who === 'pc') lines.push(`PCのHP ${h.delta > 0 ? '+' : ''}${h.delta}${h.why ? `（${h.why}）` : h.dr ? `（防護点${h.dr}で軽減）` : ''}`);
     else lines.push(`${s.scenario.npcs.find((n) => n.id === h.who)?.name}のHP ${h.delta}`);
   }
   for (const m of res.mpChanges) lines.push(`PCのMP ${m.delta > 0 ? '+' : ''}${m.delta}`);
   for (const id of res.defeated) lines.push(`${s.scenario.npcs.find((n) => n.id === id)?.name}は倒れた`);
+  for (const a of res.allyActions ?? []) {
+    const of = (id) => s.scenario.npcs.find((n) => n.id === id)?.name;
+    lines.push(`配下の${of(a.npc)}の${a.attack}: ${a.hit ? `${of(a.target)}に命中` : `${of(a.target)}に当たらなかった`}`);
+  }
   for (const a of res.npcActions) {
     const name = s.scenario.npcs.find((n) => n.id === a.npc)?.name;
-    lines.push(`${name}の${a.attack}: ${a.hit ? `命中、PCに${a.damage}ダメージ${a.stunned ? '（PCは朦朧）' : ''}` : '当たらなかった'}`);
+    lines.push(`${name}の${a.attack}: ${a.hit ? `命中、PCに${a.damage}ダメージ${a.stunned ? '（PCは朦朧）' : ''}` : a.evaded ? `PCの「${a.evaded}」が自動でかわした` : '当たらなかった'}`);
   }
   for (const hz of res.hazards) lines.push(`${hz.text}: ${hz.success ? '切り抜けた' : '失敗した'}`);
   for (const c of res.revealed) {
@@ -203,6 +235,7 @@ export function resultLines(rules, s, adj, res) {
   if (res.moved) lines.push(`移動: ${s.scenario.locations.find((l) => l.id === res.moved)?.name}`);
   for (const n of res.notes) lines.push(n);
   if (res.pcDown) lines.push(res.pcDown === 'dead' ? 'PCは死亡した' : 'PCは気を失った');
+  if (res.rewound) lines.push(`「${res.rewound}」が起き、この行動の前まで時が巻き戻った。上の出来事はすべて起きなかったことになり、覚えているのはPCだけ`);
   const head = `結果: ${OUTCOME[res.outcome] ?? res.outcome ?? '—'}`;
   return [head, ...lines];
 }
@@ -214,7 +247,8 @@ export function buildNarrationPrompt(rules, data, s, log, actionText, adj, res, 
     ? `${adj.check.skill} で判定（修正 ${adj.check.modifier}：${adj.check.modifierReason || '—'}）`
     : adj.attack ? `${adj.attack.target} を ${adj.attack.weapon} で攻撃`
       : adj.spell ? `${adj.spell.school} の魔法（${adj.spell.scale}・${adj.spell.form}）`
-        : adj.kind;
+        : adj.kind === 'power' ? `転生技能 ${res.power?.name ?? ''}` : adj.kind;
+  const rewound = res.rewound ? `\n- 時が巻き戻った。いったん倒れるまでを短く鮮烈に描き、行動の前の場面に戻す。ほかの誰もそのことを知らない。状態の変化は [] にする。` : '';
   return `${GM_RULES}
 
 ${buildContext(rules, data, s, log)}
@@ -229,7 +263,7 @@ ${actionText}
 ${resultLines(rules, s, adj, res).join('\n')}
 ${gmTexts.length ? `\n## この行動の後に起きた出来事（自然に織り込んで描写する）\n${gmTexts.map((t) => `- ${t}`).join('\n')}\n` : ''}
 ## やること
-1. 結果を物語として描写する。日本語で、PCを「あなた」と呼ぶ二人称。200〜400字。成功度が大きければ鮮やかに、ぎりぎりなら危うく、致命的失敗なら印象的に。ダメージやHPの数値は書かず、傷の具合として表す。NPCは動機と知っていることに沿って話させる。最後に、PCが次に何をできそうかが分かる一文で終える（選択肢を列挙しない）。
+1. 結果を物語として描写する。日本語で、PCを「あなた」と呼ぶ二人称。200〜400字。成功度が大きければ鮮やかに、ぎりぎりなら危うく、致命的失敗なら印象的に。ダメージやHPの数値は書かず、傷の具合として表す。NPCは動機と知っていることに沿って話させる。転生技能を使ったなら、その力と代償が目に見えるように描く。最後に、PCが次に何をできそうかが分かる一文で終える（選択肢を列挙しない）。${rewound}
 2. 本文の後に「${EFFECTS_MARK}」とだけ書いた行を置き、その次の行に、この結果によって起きた状態の変化をJSON配列で書く。なければ []。使えるのは次の形だけ。
    {"setFlag":"フラグid","value":true}（出来事でしか変わらないフラグは不可）
    {"revealClue":"この場所の手がかりid"}（判定なしで分かった手がかり）
@@ -265,6 +299,11 @@ ${s.summary || '（なし）'}
 
 ## 新しい出来事
 ${entries.map((e) => `- PC「${e.action ?? ''}」→ ${e.resultText ?? ''}\n  ${(e.narration ?? '').slice(0, 300)}`).join('\n')}`;
+}
+
+/** 経験加速で上乗せされる成長ポイント。 */
+export function growthBonus(rules, pc) {
+  return ownedEffect(rules, pc, 'growthBonus').reduce((n, { entry, eff }) => n + (eff.perLevel ? eff.value * (entry.level ?? 1) : eff.value), 0);
 }
 
 export function buildGrowthPrompt(rules, s, log) {

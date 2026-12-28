@@ -133,7 +133,7 @@
           "per": "session"
         }
       ],
-      "description": "1セッションに3回、自分の判定を振り直して良い方を採用できる。"
+      "description": "1つの冒険で3回まで、自分の行動の判定に失敗したとき、振り直して良い方を採用できる。"
     },
     {
       "id": "ambidexterity",
@@ -625,7 +625,8 @@
       "cost": 10,
       "effects": [
         {
-          "type": "narrative"
+          "type": "regen",
+          "restMultiplier": 2
         }
       ],
       "description": "休息によるHP回復が2倍。"

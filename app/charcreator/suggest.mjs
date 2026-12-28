@@ -1,6 +1,6 @@
 // キャラクターの設定文から、AIにポイント配分案を作らせる。
 // AIの回答はそのまま使わず、sanitize() で定義済みのidと正しい値だけに正規化してから検証にかける。
-import { skillValue, hasPastLife, canTakeSpecial } from '../../engine/points.mjs';
+import { skillValue, hasPastLife, canTakeSpecial, traitCost } from '../../engine/points.mjs';
 
 const DIFF = { easy: '易', average: '普', hard: '難' };
 const ATTR = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
@@ -35,7 +35,7 @@ export function worldBrief(world) {
 勢力: ${(world.factions ?? []).map((f) => f.name).join('、') || '—'}　地域: ${(world.regions ?? []).map((r) => r.name).join('、') || '—'}`;
 }
 
-export function buildSuggestPrompt(data, rules, world, { name, concept, origin, pointsTotal, previous, errors }) {
+export function buildSuggestPrompt(data, rules, world, { name, concept, origin, pointsTotal, keep = [], previous, errors }) {
   const c = data.core.creation;
   const originDef = originDefOf(data, origin);
   const cat = catalog(rules, originDef);
@@ -50,7 +50,8 @@ export function buildSuggestPrompt(data, rules, world, { name, concept, origin, 
 - 派生値の購入 derivedBought: hp 1点2pt(0〜5) / mp 1点3pt(0〜10) / will 1点5pt(-4〜4) / per 1点5pt(-4〜4)。
 - 技能には使うポイントを書く。使える値は 1, 2, 4, 8, 12, 16 のみ。技能値 = 基準能力値 + 修正（易: 1pt=±0 2pt=+1 4pt=+2、普: 1pt=-1 2pt=±0 4pt=+1、難: 1pt=-2 2pt=-1 4pt=±0、以降4ptごとに+1）。技能値は${c.skillValueCap}以下。
 - 魔法技能は特徴 magery（魔法適性）がないと取れない。
-- 欠点（負のコスト）の合計は ${c.disadvantageLimit} まで。転生技能の合計は ${c.reincarnationLimit}pt まで。
+${keep.length ? `- 次の転生技能はプレイヤーが選んだもの。必ずそのまま reincarnation に入れ、コストも数に入れる: ${keep.map((e) => `${e.id}（${rules.reincarnation.get(e.id)?.name}、${traitCost(rules.reincarnation.get(e.id), e)}pt）`).join('、')}。ほかの転生技能は、合計の上限に収まるときだけ足してよい。その技能を活かせる能力値・技能・特徴を選ぶ。
+` : ''}- 欠点（負のコスト）の合計は ${c.disadvantageLimit} まで。転生技能の合計は ${c.reincarnationLimit}pt まで。
 - 選択式の特徴は option に選択肢id、レベル制は level、要detail のものは detail に内容（日本語）を書く。weapon_talent の detail は近接武器の技能id、gifted の detail は分類（combat, magic, knowledge, social, survival, craft, body, covert, ranged, melee のいずれか）。
 - この世界の技術と魔法の水準に合わない技能・装備・特徴は選ばない。
 ${!canTakeSpecial(originDef) ? '- このキャラクターは現地人（この世界の生まれ）なので、転生技能は選ばない（reincarnation は空配列）。\n' : ''}${canTakeSpecial(originDef) && !hasPastLife(originDef) ? '- このキャラクターは覚醒者で、前世はない。転生技能は「目覚めた力」として選ぶ。\n' : ''}- past_knowledge（前世の知識）を取る場合、detail に前世の分野名を書く。その分野の技能は customSkill として扱うので skills には含めず、customSkillPoints に使うポイント（4以上、4ptは無償）を書く。
@@ -92,8 +93,8 @@ const roundPoints = (p) => {
 };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v) || 0)));
 
-/** AIの案を、定義済みのidと正しい値だけに正規化する。捨てたものは dropped に記録する。 */
-export function sanitizeProposal(rules, data, raw, base) {
+/** AIの案を、定義済みのidと正しい値だけに正規化する。捨てたものは dropped に記録する。keep はプレイヤーが選んだ転生技能で、必ず残す。 */
+export function sanitizeProposal(rules, data, raw, base, keep = []) {
   const dropped = [];
   const c = data.core.creation;
   const out = {
@@ -129,9 +130,17 @@ export function sanitizeProposal(rules, data, raw, base) {
     const entry = pickEntry(e, rules.traits, '特徴');
     if (entry && !seen.has(entry.id)) { seen.add(entry.id); out.traits.push(entry); }
   }
+  let reincPoints = 0;
+  for (const e of keep) { seen.add(e.id); out.reincarnation.push(structuredClone(e)); reincPoints += traitCost(rules.reincarnation.get(e.id), e); }
   for (const e of Array.isArray(raw?.reincarnation) ? raw.reincarnation : []) {
     const entry = pickEntry(e, rules.reincarnation, '転生技能');
-    if (entry && !seen.has(entry.id)) { seen.add(entry.id); out.reincarnation.push(entry); }
+    if (!entry || seen.has(entry.id)) continue;
+    const def = rules.reincarnation.get(entry.id);
+    const cost = traitCost(def, entry);
+    if (keep.length && reincPoints + cost > c.reincarnationLimit) { dropped.push(`転生技能「${def.name}」（選んだ転生技能と合わせると上限を超える）`); continue; }
+    seen.add(entry.id);
+    reincPoints += cost;
+    out.reincarnation.push(entry);
   }
   const pk = out.reincarnation.find((e) => e.id === 'past_knowledge');
   if (pk) {
@@ -202,6 +211,7 @@ export const ORIGIN_FIELDS = [
   { path: ['past', 'trigger'], label: '転生のきっかけ', max: 120, multiline: true, placeholder: '例：連日の徹夜明け、駅のホームで意識を失った' , past: true },
   { path: ['encounter', 'words'], label: '言われたこと・授かったもの', max: 160, multiline: true, placeholder: '例：誰にも会わなかった。気づくと森にいて、物の名前と効能が頭に浮かぶようになっていた' , past: true },
   { path: ['awakening'], label: '覚醒のきっかけ', max: 160, multiline: true, placeholder: '例：初めて潜ったダンジョンで仲間とはぐれ、暗闇の中で「声」を聞いた', only: 'awakened' },
+  { path: ['present', 'race'], label: '種族', max: 30, placeholder: '例：人間' },
   { path: ['present', 'appearance'], label: '今の姿', max: 80, placeholder: '例：前世のまま。くたびれたスーツ姿' },
   { path: ['present', 'age'], label: '今の年齢', max: 10, placeholder: '例：29歳（見た目は変わらない）' },
   { path: ['present', 'standing'], label: 'この世界での立場', max: 80, placeholder: '例：身元不明の流れ者' },
@@ -211,7 +221,7 @@ export const ORIGIN_FIELDS = [
 
 export function blankOrigin() {
   return { type: '', past: { world: '', name: '', age: '', occupation: '', trigger: '' }, encounter: { who: '', words: '' }, awakening: '',
-    present: { appearance: '', age: '', standing: '' }, regret: '', goal: '' };
+    present: { race: '', appearance: '', age: '', standing: '' }, regret: '', goal: '' };
 }
 
 export function getField(origin, path) {
@@ -223,12 +233,22 @@ export function setField(origin, path, value) {
   o[path[path.length - 1]] = value;
 }
 
+/** 転生ガチャで引いた運命の文章。 */
+export function fateLines(fate) {
+  return [
+    `転生の仕方: ${fate.method.name}（${fate.method.note}）`,
+    `種族: ${fate.race.name}${fate.race.note ? `（${fate.race.note}）` : ''}`,
+    `境遇: ${fate.job.name}（${fate.job.note}）`,
+  ];
+}
+
 /** AIに渡すための経緯の文章。空欄は省く。 */
 export function describeOrigin(data, origin) {
   if (!origin) return '転生の経緯: （未記入）';
   const type = data.origins?.origins.find((o) => o.id === origin.type);
   const who = data.origins?.encounters.find((e) => e.id === origin.encounter?.who)?.label;
   const lines = [`転生の型: ${type ? `${type.name}（${type.description}）` : '（未選択）'}`];
+  if (origin.fate) lines.push(...fateLines(origin.fate));
   if (who && hasPastLife(type)) lines.push(`転生の場面で会った相手: ${who}`);
   for (const f of ORIGIN_FIELDS) {
     if (!fieldApplies(f, type)) continue;
@@ -252,9 +272,11 @@ export function buildOriginPrompt(data, world, { name, concept, origin }) {
   // 型が未選択なら、AIが選んだ型に合う欄だけ書けるように、型ごとの欄も候補に入れる
   const empty = ORIGIN_FIELDS.filter((f) => (def ? fieldApplies(f, def) : true) && !String(getField(origin, f.path)).trim())
     .map((f) => `${f.path.join('.')}（${fieldLabel(f, def)}、${f.max}字以内${f.only ? '。覚醒者だけ' : ''}）`);
+  if (!name?.trim()) empty.unshift('name（この世界での名前、20字以内。世界に合う名前）');
+  if (!concept?.trim()) empty.unshift('concept（人物像、150字以内。性格・得意なこと・弱み）');
   if (!origin.type) empty.unshift('type（転生の型のid）');
   if (!origin.encounter?.who && hasPastLife(def)) empty.unshift('encounter.who（会った相手のid。前世のない型なら書かない）');
-  return `異世界転生もののTRPGで、プレイヤーキャラクターの「転生の経緯」の空欄を埋める。記入済みの内容と矛盾させず、人物像と世界に合わせ、GMが物語のきっかけに使える具体的な内容にする。ありがちな展開に寄せすぎない。転生の向きは問わない（剣と魔法の世界から現代に来ることもある）。現地人（native）と覚醒者（awakened）はこの世界の生まれなので、前世（past）や転生の場面（encounter）の欄は書かない。覚醒者は awakening に力に目覚めたきっかけを書く。
+  return `異世界転生もののTRPGで、プレイヤーキャラクターの「転生の経緯」の空欄を埋める。記入済みの内容と矛盾させず、人物像と世界に合わせ、GMが物語のきっかけに使える具体的な内容にする。ありがちな展開に寄せすぎない。転生の向きは問わない（剣と魔法の世界から現代に来ることもある）。現地人（native）と覚醒者（awakened）はこの世界の生まれなので、前世（past）や転生の場面（encounter）の欄は書かない。覚醒者は awakening に力に目覚めたきっかけを書く。「転生の仕方」「種族」「境遇」が決まっているときは、その3つと特徴の言葉をすべて経緯に活かす（ちぐはぐな組み合わせなら、両立する理由を考える。それが物語の種になる）。物語の始まりの年齢は、自分の意思で動ける年齢にする。
 
 ## 世界
 ${worldBrief(world)}
@@ -278,7 +300,7 @@ ${empty.join('\n')}
 
 ## 返答
 埋める欄だけを持つJSONオブジェクトを返す。形は次のとおり（必要な欄だけ）。
-{"type":"transferred","past":{"name":"","age":"","occupation":"","trigger":""},"encounter":{"who":"none","words":""},"awakening":"","present":{"appearance":"","age":"","standing":""},"regret":"","goal":""}`;
+{"name":"","concept":"","type":"transferred","past":{"name":"","age":"","occupation":"","trigger":""},"encounter":{"who":"none","words":""},"awakening":"","present":{"race":"","appearance":"","age":"","standing":""},"regret":"","goal":""}`;
 }
 
 /** AIの回答から、空欄だった欄だけを取り込む。取り込んだ欄の名前を返す。 */

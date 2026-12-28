@@ -24,8 +24,11 @@ function hashWords(text) {
 
 /** シード値と用途から 0〜n-1 を1つ引く。用途ごとに独立なので、要素どうしが連動しない。 */
 function pick(seed, purpose, n) {
-  return Math.floor(seededRng(hashWords(`${purpose}\u0000${seed}`))() * n);
+  return Math.floor(seedScore(seed, purpose) * n);
 }
+
+/** シード値と用途から 0以上1未満の点を1つ出す。候補に順番を付けるのに使う（engine/fate.mjs）。 */
+export const seedScore = (seed, purpose) => seededRng(hashWords(`${purpose}\u0000${seed}`))();
 
 /** ある型・要素の選択肢。主要脅威だけは全部の型で共通。 */
 export function optionsOf(template, typeId, axis) {

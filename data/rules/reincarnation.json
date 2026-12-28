@@ -1,11 +1,24 @@
 {
   "rulesVersion": "0.1.0",
-  "note": "転生技能はキャラクター作成時にのみ取得できる。取得はポイント制（合計は core.creation.reincarnationLimit まで）。レベルのあるものは成長ポイントで強化できる。",
+  "note": "転生技能はキャラクター作成時にのみ取得できる。取得はポイント制（合計は core.creation.reincarnationLimit まで）。レベルのあるものは成長ポイントで強化できる。cheat は、note記事「異世界転生ガチャ」のチートスキル50種での名前と特徴で、転生ガチャの抽選対象になる。回数や代償のあるもの（type: power / reroll / evade / rewind / regen / income）は engine/powers.mjs が数える。pvp は、PC同士で使うときに変わる点。",
+  "groups": {
+    "battle": "戦い",
+    "magic": "魔力と奇跡",
+    "mind": "心と人づきあい",
+    "sense": "見抜く・調べる",
+    "move": "移動と隠密",
+    "life": "暮らしと道具"
+  },
   "reincarnation": [
     {
       "id": "appraisal_eye",
       "name": "鑑定眼",
       "kind": "reincarnation",
+      "group": "sense",
+      "cheat": {
+        "name": "鑑定(神)",
+        "note": "全情報閲覧・隠し要素も・依存リスク"
+      },
       "cost": 20,
       "effects": [
         {
@@ -19,6 +32,11 @@
       "id": "omni_lingual",
       "name": "言語理解",
       "kind": "reincarnation",
+      "group": "mind",
+      "cheat": {
+        "name": "言語理解",
+        "note": "全言語習得・方言も・頭痛"
+      },
       "cost": 10,
       "effects": [
         {
@@ -36,6 +54,7 @@
       "id": "past_knowledge",
       "name": "前世の知識",
       "kind": "reincarnation",
+      "group": "life",
       "cost": 15,
       "requiresPastLife": true,
       "requiresDetail": true,
@@ -53,6 +72,11 @@
       "id": "pocket_dimension",
       "name": "異空収納",
       "kind": "reincarnation",
+      "group": "life",
+      "cheat": {
+        "name": "アイテムボックス(無限)",
+        "note": "時間停止保存・重量無視"
+      },
       "costPerLevel": 10,
       "minLevel": 1,
       "maxLevel": 3,
@@ -67,6 +91,11 @@
       "id": "mana_overflow",
       "name": "魔力過多",
       "kind": "reincarnation",
+      "group": "magic",
+      "cheat": {
+        "name": "MP無限",
+        "note": "魔法撃ち放題・身体負荷"
+      },
       "cost": 25,
       "requiresTrait": "magery",
       "effects": [
@@ -76,12 +105,13 @@
           "value": 2
         }
       ],
-      "description": "MPが2倍。魔法適性が必要。"
+      "description": "MPが2倍になる。代償：あふれた魔力は隠せず、魔力を感じ取れる者にはすぐ気づかれる。"
     },
     {
       "id": "deaths_edge",
       "name": "死線の勘",
       "kind": "reincarnation",
+      "group": "battle",
       "cost": 20,
       "effects": [
         {
@@ -91,12 +121,17 @@
           "scope": "defense"
         }
       ],
-      "description": "1セッションに1回、自分の防御判定を振り直せる。"
+      "description": "1つの冒険に1回、防御に失敗すると自動で振り直し、良い方を採用する。"
     },
     {
       "id": "growth_boost",
       "name": "経験加速",
       "kind": "reincarnation",
+      "group": "life",
+      "cheat": {
+        "name": "成長率100倍",
+        "note": "1週間でLvMAX・バランス崩壊"
+      },
       "costPerLevel": 15,
       "minLevel": 1,
       "maxLevel": 2,
@@ -107,12 +142,13 @@
           "perLevel": true
         }
       ],
-      "description": "セッションで得る成長ポイント+レベル（上限も同じだけ上がる）。"
+      "description": "冒険が終わるごとに得る成長ポイントに、レベルの分だけ上乗せする。"
     },
     {
       "id": "hero_aptitude",
       "name": "勇者の資質",
       "kind": "reincarnation",
+      "group": "battle",
       "cost": 30,
       "effects": [
         {
@@ -132,6 +168,11 @@
       "id": "status_immunity",
       "name": "状態異常耐性",
       "kind": "reincarnation",
+      "group": "battle",
+      "cheat": {
+        "name": "状態異常無効",
+        "note": "毒呪い無効・酒も効かない"
+      },
       "cost": 20,
       "effects": [
         {
@@ -140,12 +181,13 @@
           "applies": "毒・麻痺・睡眠・魅了・石化への抵抗判定"
         }
       ],
-      "description": "状態異常にかかりにくい。"
+      "description": "毒・麻痺・睡眠・魅了・石化に抵抗する判定に+4。代償：酒に酔えず、痛み止めの薬も効かない。"
     },
     {
       "id": "monster_speech",
       "name": "魔物言語",
       "kind": "reincarnation",
+      "group": "mind",
       "cost": 10,
       "effects": [
         {
@@ -158,6 +200,11 @@
       "id": "auto_mapping",
       "name": "地図化",
       "kind": "reincarnation",
+      "group": "sense",
+      "cheat": {
+        "name": "自動マッピング",
+        "note": "世界地図表示・情報過多"
+      },
       "cost": 10,
       "effects": [
         {
@@ -175,6 +222,7 @@
       "id": "spirit_contract",
       "name": "契約精霊",
       "kind": "reincarnation",
+      "group": "magic",
       "costPerLevel": 10,
       "minLevel": 1,
       "maxLevel": 3,
@@ -192,10 +240,17 @@
       "id": "regeneration",
       "name": "再生",
       "kind": "reincarnation",
+      "group": "battle",
+      "cheat": {
+        "name": "超回復",
+        "note": "即再生・痛みは残る"
+      },
       "cost": 25,
       "effects": [
         {
-          "type": "narrative"
+          "type": "regen",
+          "value": 1,
+          "nightFull": true
         }
       ],
       "description": "戦闘中、自分の手番の開始時にHPが1回復する。一晩の休息でHPが全快する。"
@@ -204,6 +259,7 @@
       "id": "gifted",
       "name": "天賦の才",
       "kind": "reincarnation",
+      "group": "life",
       "cost": 15,
       "requiresDetail": true,
       "effects": [
@@ -214,6 +270,1189 @@
         }
       ],
       "description": "技能の分類1つ（戦闘・魔法・知識など）を選ぶ。その分類の技能は難度が1段階易しいものとして計算する（難→普、普→易）。"
+    },
+    {
+      "id": "time_stop",
+      "name": "時間停止",
+      "kind": "reincarnation",
+      "group": "battle",
+      "cheat": {
+        "name": "時間停止",
+        "note": "5秒停止・老化加速副作用"
+      },
+      "cost": 40,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "boost",
+          "uses": 2,
+          "hp": 3,
+          "bonus": 4,
+          "guard": true,
+          "sure": true,
+          "when": "時を止めて、その間に攻撃する・奪う・逃げる・仕掛ける"
+        }
+      ],
+      "pvp": "1つの冒険で1回まで。相手PCも防御判定はできる（−4）。",
+      "description": "5秒だけ世界を止める。使った行動の判定に+4、相手は防御できず、その間は誰もあなたを攻撃できない。1つの冒険で2回まで。代償：使うたびに体が老い、HPを3失う。"
+    },
+    {
+      "id": "return_by_death",
+      "name": "死に戻り",
+      "kind": "reincarnation",
+      "group": "battle",
+      "cheat": {
+        "name": "死に戻り",
+        "note": "死亡で朝リスタート・精神摩耗"
+      },
+      "cost": 40,
+      "effects": [
+        {
+          "type": "rewind",
+          "uses": 1,
+          "backlash": {
+            "name": "すり減った心",
+            "until": "session",
+            "mods": {
+              "will": -2
+            }
+          }
+        }
+      ],
+      "pvp": "時は巻き戻らない。代わりに、倒れる一撃を受けてもHP1で踏みとどまる（1回だけ）。",
+      "description": "倒れた瞬間、その行動の前まで時が巻き戻る。起きたことを覚えているのはあなただけ。1つの冒険で1回だけ、自動で起きる。代償：心がすり減り、その冒険が終わるまで意志−2。"
+    },
+    {
+      "id": "absolute_evasion",
+      "name": "絶対回避",
+      "kind": "reincarnation",
+      "group": "battle",
+      "cheat": {
+        "name": "絶対回避",
+        "note": "物理攻撃無効・魔法は普通"
+      },
+      "cost": 35,
+      "effects": [
+        {
+          "type": "evade",
+          "uses": 3
+        }
+      ],
+      "pvp": "PC同士の戦いでは、1つの冒険で1回まで。",
+      "description": "刃も拳も矢も、当たる寸前に体が勝手にかわす。防御に失敗した物理攻撃を、1つの冒険で3回まで自動で無効にする。魔法、毒、落下、爆発には効かない。"
+    },
+    {
+      "id": "foresight",
+      "name": "未来予知",
+      "kind": "reincarnation",
+      "group": "battle",
+      "cheat": {
+        "name": "未来予知",
+        "note": "5秒先視認・集中力消耗"
+      },
+      "cost": 25,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "boost",
+          "uses": 3,
+          "mp": 2,
+          "bonus": 3,
+          "defense": 3,
+          "when": "先を読んで動く、相手の次の手をかわす"
+        }
+      ],
+      "pvp": "相手PCの封印した行動の中身は見えない。判定への修正だけが効く。",
+      "description": "5秒先が見える。使った行動の判定に+3、その間の防御に+3。1つの冒険で3回まで。代償：ひどく集中するので、1回ごとにMPを2使う。"
+    },
+    {
+      "id": "body_double",
+      "name": "分身",
+      "kind": "reincarnation",
+      "group": "battle",
+      "cheat": {
+        "name": "分身",
+        "note": "複製・経験値分散・記憶統合混乱"
+      },
+      "cost": 30,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "boost",
+          "uses": 2,
+          "mp": 4,
+          "bonus": 2,
+          "guard": true,
+          "backlash": {
+            "name": "記憶の混線",
+            "until": "next",
+            "mods": {
+              "roll": -2
+            }
+          },
+          "when": "分身と2人がかりで動く、分身をおとりにする"
+        }
+      ],
+      "pvp": "相手PCは、知覚に勝てば本体を見分けられる。見分けられたら、攻撃を分身に押しつけられない。",
+      "description": "自分をもう1人作る。使った行動の判定に+2、その間の敵の攻撃は分身が引き受ける。1つの冒険で2回まで、MPを4使う。代償：分身の記憶が流れ込んで混乱し、次の行動の判定に−2。"
+    },
+    {
+      "id": "titan_strength",
+      "name": "怪力",
+      "kind": "reincarnation",
+      "group": "battle",
+      "cheat": {
+        "name": "怪力",
+        "note": "腕力MAX・加減困難・破壊癖"
+      },
+      "cost": 25,
+      "excludes": [
+        "mighty"
+      ],
+      "effects": [
+        {
+          "type": "derived",
+          "target": "str_bonus",
+          "value": 4
+        },
+        {
+          "type": "skill",
+          "target": "labor",
+          "value": 4
+        },
+        {
+          "type": "situational",
+          "value": -3,
+          "applies": "手先の細かい作業、力の加減が要る判定"
+        }
+      ],
+      "description": "岩を持ち上げ、鉄の扉を曲げる。近接と投擲のダメージ+4、力仕事+4。代償：加減がきかず、手先の細かい作業や手加減の要る判定に−3。"
+    },
+    {
+      "id": "weapon_master",
+      "name": "武器マスター",
+      "kind": "reincarnation",
+      "group": "battle",
+      "cheat": {
+        "name": "武器マスター",
+        "note": "全武器達人・選択困難"
+      },
+      "cost": 20,
+      "effects": [
+        {
+          "type": "skillFloor",
+          "tags": [
+            "melee",
+            "ranged"
+          ],
+          "offset": 2
+        }
+      ],
+      "description": "初めて握った武器でも達人のように扱える。近接と射撃の武器技能すべてが、習っていなくても「基準の能力値+2」になる（上限16）。代償：どの武器も扱えるので、これという一本が決まらない。"
+    },
+    {
+      "id": "death_spell",
+      "name": "即死魔法",
+      "kind": "reincarnation",
+      "group": "battle",
+      "cheat": {
+        "name": "即死魔法",
+        "note": "低確率即死・ボス無効多"
+      },
+      "cost": 35,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "uses": 2,
+          "mp": 6,
+          "hp": 2,
+          "skill": "will",
+          "modifier": -2,
+          "resist": "ht",
+          "target": "any",
+          "onSuccess": [
+            {
+              "kind": "slay",
+              "maxHp": 15,
+              "dice": "2d6"
+            }
+          ],
+          "when": "目の前の1体に死を命じる"
+        }
+      ],
+      "pvp": "PCは即死しない。必ず「防護点を無視した2d6」になる。",
+      "description": "指さした相手の命を絶つ。意志−2で判定し、相手は体力で抵抗する。通れば、最大HP15以下の相手は倒れ、それより強い相手には防護点を無視した2d6のダメージ。1つの冒険で2回まで、MPを6使う。代償：自分の命も削れ、HPを2失う。"
+    },
+    {
+      "id": "overawe",
+      "name": "覇気",
+      "kind": "reincarnation",
+      "group": "battle",
+      "cheat": {
+        "name": "威圧",
+        "note": "弱者気絶・制御困難・恐怖蓄積"
+      },
+      "cost": 20,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "uses": 3,
+          "skill": "will",
+          "modifier": 2,
+          "resist": "will",
+          "area": true,
+          "onSuccess": [
+            {
+              "kind": "cow",
+              "maxHp": 8,
+              "rounds": 1
+            }
+          ],
+          "when": "敵意を向けてくる者をまとめて威圧する"
+        },
+        {
+          "type": "derived",
+          "target": "reaction",
+          "value": -1
+        }
+      ],
+      "pvp": "相手PCは意志で抵抗する。負けても気を失わず、次の行動の判定に−2。",
+      "description": "ひとにらみで場を凍らせる。意志+2で判定し、敵対する者全員が意志で抵抗する。通った相手のうち、最大HP8以下は気を失い、ほかは1回分の行動を失う。1つの冒険で3回まで。代償：怖がられやすくなり、初対面の反応−1。"
+    },
+    {
+      "id": "lost_tongue",
+      "name": "失われた言葉",
+      "kind": "reincarnation",
+      "group": "magic",
+      "cheat": {
+        "name": "翻訳不能",
+        "note": "古代魔法使用可・言葉通じない"
+      },
+      "cost": 10,
+      "requiresTrait": "magery",
+      "excludes": [
+        "omni_lingual"
+      ],
+      "effects": [
+        {
+          "type": "tag",
+          "target": "magic",
+          "value": 2
+        },
+        {
+          "type": "tag",
+          "target": "social",
+          "value": -4
+        }
+      ],
+      "description": "滅びた時代の魔法の言葉だけを話す。魔法の分野の技能すべて+2。代償：人に言葉が通じず、社会の分野の技能すべて−4。"
+    },
+    {
+      "id": "creation_magic",
+      "name": "創造魔法",
+      "kind": "reincarnation",
+      "group": "magic",
+      "cheat": {
+        "name": "創造魔法",
+        "note": "想像で物質化・消費大・知識必要"
+      },
+      "cost": 30,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "mp": 6,
+          "skill": "iq",
+          "modifier": -2,
+          "onSuccess": [
+            {
+              "kind": "create",
+              "maxPrice": 100
+            }
+          ],
+          "when": "その場で必要な物を作り出す（item に近い装備のidを入れてよい）"
+        }
+      ],
+      "pvp": "相手PCの体や持ち物を材料にはできない。",
+      "description": "思い描いた物を形にする。知力−2で判定し、抱えられる大きさまでの物を作れる。値の付く道具なら銀貨100枚分まで。仕組みを知らない物は作れない。MPを6使う。代償：作った物は一晩で消える。"
+    },
+    {
+      "id": "telekinesis",
+      "name": "念動力",
+      "kind": "reincarnation",
+      "group": "magic",
+      "cheat": {
+        "name": "念動力",
+        "note": "非接触操作・重量制限・集中必須"
+      },
+      "cost": 20,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "mp": 1,
+          "skill": "will",
+          "onSuccess": [
+            {
+              "kind": "narrate"
+            }
+          ],
+          "versus": {
+            "resist": "dodge",
+            "onSuccess": [
+              {
+                "kind": "damage",
+                "dice": "1d6"
+              }
+            ]
+          },
+          "when": "離れた物を動かす・押さえる・取り寄せる。敵にぶつけるなら target に相手"
+        }
+      ],
+      "pvp": "相手PCの体を直接つかむときは、相手の筋力で抵抗できる。",
+      "description": "触れずに物を動かす。意志で判定し、人ひとり分の重さまで、見える範囲で動かせる。敵にぶつければ1d6のダメージ（回避で避けられる）。1回ごとにMPを1使う。代償：集中が要り、動きながらは使えない。"
+    },
+    {
+      "id": "gravity_control",
+      "name": "重力操作",
+      "kind": "reincarnation",
+      "group": "magic",
+      "cheat": {
+        "name": "重力操作",
+        "note": "重さ変更・自分も影響"
+      },
+      "cost": 25,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "mp": 4,
+          "skill": "will",
+          "onSuccess": [
+            {
+              "kind": "narrate"
+            }
+          ],
+          "versus": {
+            "resist": "ht",
+            "onSuccess": [
+              {
+                "kind": "stun",
+                "rounds": 2
+              }
+            ]
+          },
+          "backlash": {
+            "onFail": true,
+            "hp": 1
+          },
+          "when": "重くして押さえ込む（target に相手）、軽くして跳ぶ・運ぶ"
+        }
+      ],
+      "pvp": "相手PCは体力で抵抗する。負けても行動は失わず、次の行動の判定に−3。",
+      "description": "物や人の重さを変える。意志で判定し、敵なら体力で抵抗される。通れば地面に押しつけられ、2回分の行動を失う。自分や物を軽くして跳ぶ・運ぶこともできる。MPを4使う。代償：失敗すると、重さが自分に返ってHPを1失う。"
+    },
+    {
+      "id": "steel_thread",
+      "name": "糸操作",
+      "kind": "reincarnation",
+      "group": "magic",
+      "cheat": {
+        "name": "糸操作",
+        "note": "鋼鉄糸・精密動作・指負担"
+      },
+      "cost": 20,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "mp": 2,
+          "skill": "dx",
+          "onSuccess": [
+            {
+              "kind": "narrate"
+            }
+          ],
+          "versus": {
+            "resist": "dodge",
+            "onSuccess": [
+              {
+                "kind": "damage",
+                "dice": "1d3"
+              },
+              {
+                "kind": "stun",
+                "rounds": 1
+              }
+            ]
+          },
+          "when": "糸で絡め取る（target に相手）、罠や足場を作る、物を引き寄せる"
+        }
+      ],
+      "pvp": "相手PCは回避か縄抜けで逃れられる。絡め取っても行動は失わせず、次の行動の判定に−2。",
+      "description": "指先から鋼の糸を繰り出す。敏捷で判定し、敵なら回避で避けられる。当たれば1d3のダメージを与え、絡め取って1回分の行動を奪う。罠を張る、橋を渡す、遠くの物を引き寄せることもできる。MPを2使う。代償：指を酷使する。"
+    },
+    {
+      "id": "spirit_sight",
+      "name": "精霊視",
+      "kind": "reincarnation",
+      "group": "magic",
+      "cheat": {
+        "name": "精霊視",
+        "note": "精霊会話・うるさい・無視困難"
+      },
+      "cost": 10,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "magic_spirit",
+          "value": 2
+        },
+        {
+          "type": "situational",
+          "value": 3,
+          "applies": "自然や場所に残る気配、昔の出来事を精霊から聞く判定"
+        },
+        {
+          "type": "situational",
+          "value": -1,
+          "applies": "静かに集中する必要がある判定"
+        }
+      ],
+      "description": "精霊が見え、話せる。精霊魔法+2、場所に残る気配や昔の出来事を精霊から聞く判定に+3。代償：いつも話しかけられていて、静かに集中する判定に−1。"
+    },
+    {
+      "id": "weather_control",
+      "name": "天候操作",
+      "kind": "reincarnation",
+      "group": "magic",
+      "cheat": {
+        "name": "天候操作",
+        "note": "天気変更・気候変動リスク"
+      },
+      "cost": 15,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "uses": 2,
+          "mp": 6,
+          "skill": "will",
+          "modifier": -2,
+          "onSuccess": [
+            {
+              "kind": "mark",
+              "name": "変えた天気",
+              "until": "night"
+            }
+          ],
+          "when": "天気を変えて、場面全体を有利にする"
+        }
+      ],
+      "pvp": "天気は全員に等しく影響する。",
+      "description": "雨を呼び、霧を払い、嵐を起こす。意志−2で判定し、通れば一晩のあいだ天気が変わる。1つの冒険で2回まで、MPを6使う。代償：無理に変えた天気は、別の土地で帳尻を合わせる。"
+    },
+    {
+      "id": "harvest_god",
+      "name": "農耕神",
+      "kind": "reincarnation",
+      "group": "magic",
+      "cheat": {
+        "name": "農耕神",
+        "note": "植物即成長・土地枯渇"
+      },
+      "cost": 10,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "herbalism",
+          "value": 2
+        },
+        {
+          "type": "skill",
+          "target": "survival",
+          "value": 2
+        },
+        {
+          "type": "narrative"
+        }
+      ],
+      "description": "種を一瞬で芽吹かせ、実らせる。薬草学+2、野外活動+2。食べ物や薬草に困らず、蔦や木を足場や壁にできる。代償：使った土地は、しばらく何も育たなくなる。"
+    },
+    {
+      "id": "monster_charm",
+      "name": "魔物たらし",
+      "kind": "reincarnation",
+      "group": "mind",
+      "cheat": {
+        "name": "魅了(魔)",
+        "note": "魔物にモテる・人間に嫌われる"
+      },
+      "cost": 15,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 5,
+          "applies": "魔物を引きつける・なだめる・従わせる判定"
+        },
+        {
+          "type": "derived",
+          "target": "reaction",
+          "value": -2
+        }
+      ],
+      "description": "なぜか魔物に好かれる。魔物を引きつける・なだめる・従わせる判定に+5。代償：人間には何となく気味悪がられ、初対面の反応−2。"
+    },
+    {
+      "id": "absolute_tame",
+      "name": "絶対のテイム",
+      "kind": "reincarnation",
+      "group": "mind",
+      "cheat": {
+        "name": "テイム(絶対)",
+        "note": "どんな敵も配下・維持コスト"
+      },
+      "cost": 30,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "uses": 2,
+          "mp": 4,
+          "skill": "will",
+          "modifier": 2,
+          "resist": "will",
+          "target": "monster",
+          "healthyPenalty": -4,
+          "onSuccess": [
+            {
+              "kind": "tame"
+            }
+          ],
+          "when": "その場の魔物1体を配下にする"
+        }
+      ],
+      "pvp": "人には効かない。相手PCが連れている魔物には、その主人の意志で抵抗される。",
+      "description": "魔物を1体、配下にする。意志+2で判定し、相手は意志で抵抗する。まだ弱っていない（HPが半分より多い）相手には−4。成功すれば、その冒険のあいだ付き従い、敵がいれば一緒に戦う。1つの冒険で2回まで、MPを4使う。代償：食費と世話はあなた持ち。"
+    },
+    {
+      "id": "affection_gauge",
+      "name": "好感度視認",
+      "kind": "reincarnation",
+      "group": "mind",
+      "cheat": {
+        "name": "好感度視認",
+        "note": "数値化・恋愛ゲーム化"
+      },
+      "cost": 10,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 3,
+          "applies": "相手の機嫌を読む、口説く、贈り物を選ぶ判定"
+        }
+      ],
+      "pvp": "相手PCの数字は見えない。",
+      "description": "相手が自分をどれだけ好きかが、頭の上の数字で見える。相手の機嫌を読む・口説く・贈り物を選ぶ判定に+3。代償：人を数字で見るようになる。"
+    },
+    {
+      "id": "lie_detector",
+      "name": "嘘発見",
+      "kind": "reincarnation",
+      "group": "mind",
+      "cheat": {
+        "name": "嘘発見",
+        "note": "嘘看破・真実の重さ・人間不信"
+      },
+      "cost": 15,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 6,
+          "applies": "嘘やごまかしを見抜く判定"
+        },
+        {
+          "type": "derived",
+          "target": "reaction",
+          "value": -1
+        }
+      ],
+      "pvp": "相手PCは欺瞞で対抗できる。",
+      "description": "嘘を聞くと耳鳴りがする。嘘やごまかしを見抜く判定に+6。代償：人を信じられなくなり、それが顔に出て、初対面の反応−1。"
+    },
+    {
+      "id": "mind_reading",
+      "name": "読心",
+      "kind": "reincarnation",
+      "group": "mind",
+      "cheat": {
+        "name": "読心",
+        "note": "心読取・知りたくない事も"
+      },
+      "cost": 25,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "uses": 2,
+          "mp": 3,
+          "skill": "will",
+          "resist": "will",
+          "target": "any",
+          "onSuccess": [
+            {
+              "kind": "secret"
+            }
+          ],
+          "when": "その場の1人の心を読む"
+        }
+      ],
+      "pvp": "相手PCは意志で抵抗する。負けたら、いま考えていることを1つ、本人が正直に答える。",
+      "description": "人の心の声を聞く。意志で判定し、相手は意志で抵抗する。通れば、その人が隠していることを1つ知る。1つの冒険で2回まで、MPを3使う。代償：知りたくなかったことも聞こえる。"
+    },
+    {
+      "id": "silver_tongue",
+      "name": "交渉の極意",
+      "kind": "reincarnation",
+      "group": "mind",
+      "cheat": {
+        "name": "交渉術",
+        "note": "説得特化・嫌われる・打算的"
+      },
+      "cost": 15,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 4,
+          "applies": "利害を説いて説得・交渉・値切りをする判定"
+        },
+        {
+          "type": "derived",
+          "target": "reaction",
+          "value": -1
+        }
+      ],
+      "pvp": "相手PCの行動は決められない。約束を守るかどうかは相手しだい。",
+      "description": "損得で人を動かす。利害を説いて説得・交渉・値切りをする判定に+4。代償：打算的だと思われ、初対面の反応−1。"
+    },
+    {
+      "id": "binding_pact",
+      "name": "契約の力",
+      "kind": "reincarnation",
+      "group": "mind",
+      "cheat": {
+        "name": "契約",
+        "note": "約束強制・自分も縛る・悪魔的"
+      },
+      "cost": 20,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "uses": 2,
+          "target": "any",
+          "consent": true,
+          "onSuccess": [
+            {
+              "kind": "pact"
+            }
+          ],
+          "when": "相手が同意した約束を契約にする（summary に約束の中身を書く）"
+        },
+        {
+          "type": "urge",
+          "check": "will",
+          "modifier": -6,
+          "when": "自分が結んだ契約に背く行動をとる前"
+        }
+      ],
+      "pvp": "相手PCが画面で同意したときだけ成り立つ。背こうとする側は、どちらも意志−6の判定が要る。",
+      "description": "互いに同意した約束を、破れない契約に変える。相手は、契約に背く行動をとれなくなる。1つの冒険で2回まで。代償：あなたも縛られ、契約に背こうとするたびに意志−6の判定が要る。"
+    },
+    {
+      "id": "net_access",
+      "name": "ネット接続",
+      "kind": "reincarnation",
+      "group": "sense",
+      "cheat": {
+        "name": "ネット接続",
+        "note": "現代Web閲覧・文化汚染"
+      },
+      "cost": 15,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 3,
+          "applies": "時間をかけて調べれば分かる、知識・製作の判定"
+        }
+      ],
+      "pvp": "戦いの最中は調べられない。",
+      "description": "どこにいても、頭の中で現代のネットを検索できる。時間をかけて調べれば分かる知識・製作の判定に+3。代償：持ち込んだ知識は、その世界の文化を少しずつ変えていく。"
+    },
+    {
+      "id": "clairvoyance",
+      "name": "千里眼",
+      "kind": "reincarnation",
+      "group": "sense",
+      "cheat": {
+        "name": "千里眼",
+        "note": "遠方視認・覗き疑惑"
+      },
+      "cost": 15,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "uses": 3,
+          "mp": 1,
+          "onSuccess": [
+            {
+              "kind": "scout"
+            }
+          ],
+          "when": "行ける場所の1つを、行く前に見る（to に出口のidを入れる）"
+        }
+      ],
+      "pvp": "相手PCは、知覚に成功すれば見られていることに気づく。",
+      "description": "遠くの場所を見る。行ける場所を1つ選ぶと、そこの様子と、誰がいるかが分かる。閉ざされた扉の先も見える。1つの冒険で3回まで、MPを1使う。代償：覗きの疑いをかけられやすい。"
+    },
+    {
+      "id": "far_hearing",
+      "name": "千里耳",
+      "kind": "reincarnation",
+      "group": "sense",
+      "cheat": {
+        "name": "千里耳",
+        "note": "噂話聴取・騒音地獄"
+      },
+      "cost": 10,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 5,
+          "applies": "聞き耳を立てる、噂を集める判定"
+        },
+        {
+          "type": "situational",
+          "value": -2,
+          "applies": "騒がしい場所で集中する判定"
+        }
+      ],
+      "description": "壁の向こうのささやきも、遠い酒場の噂も聞こえる。聞き耳と噂集めの判定に+5。代償：うるさい場所では頭が割れそうになり、集中する判定に−2。"
+    },
+    {
+      "id": "structure_scan",
+      "name": "構造解析",
+      "kind": "reincarnation",
+      "group": "sense",
+      "cheat": {
+        "name": "構造解析",
+        "note": "弱点看破・建築物のみ"
+      },
+      "cost": 10,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 5,
+          "applies": "建物・罠・機械の仕組みや弱点を見抜く判定"
+        }
+      ],
+      "description": "建物や仕掛けの骨組みが線になって見える。建物・罠・機械の仕組みや弱点を見抜く判定に+5。生き物には効かない。"
+    },
+    {
+      "id": "dark_eyes",
+      "name": "闇を見る目",
+      "kind": "reincarnation",
+      "group": "sense",
+      "cheat": {
+        "name": "夜目",
+        "note": "暗視・明所眩しい"
+      },
+      "cost": 5,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 4,
+          "applies": "暗闇の中で目を使う判定"
+        },
+        {
+          "type": "situational",
+          "value": -2,
+          "applies": "明るい日差しの下で目を使う判定"
+        }
+      ],
+      "description": "光がまったくなくても、昼のように見える。暗闇で目を使う判定に+4（暗さによる不利を打ち消す）。代償：明るい日差しの下で目を使う判定に−2。"
+    },
+    {
+      "id": "perfect_stealth",
+      "name": "気配遮断",
+      "kind": "reincarnation",
+      "group": "move",
+      "cheat": {
+        "name": "隠密(絶対)",
+        "note": "認識されない・孤独"
+      },
+      "cost": 25,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 6,
+          "applies": "隠れる、忍び寄る、気づかれずに去る判定"
+        },
+        {
+          "type": "derived",
+          "target": "reaction",
+          "value": -1
+        }
+      ],
+      "pvp": "相手PCには+3になる。相手は知覚か観察で対抗する。",
+      "description": "そこにいるのに、誰も気に留めない。隠れる・忍び寄る・気づかれずに去る判定に+6。代償：顔も名前も覚えてもらえず、初対面の反応−1。"
+    },
+    {
+      "id": "phase_walk",
+      "name": "壁抜け",
+      "kind": "reincarnation",
+      "group": "move",
+      "cheat": {
+        "name": "壁抜け",
+        "note": "物体透過・服も透過・裸リスク"
+      },
+      "cost": 20,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "boost",
+          "uses": 3,
+          "mp": 2,
+          "bonus": 6,
+          "when": "壁・扉・枷をすり抜けて進む、隠れる、逃げる"
+        }
+      ],
+      "pvp": "相手PCの攻撃をすり抜けることはできない。",
+      "description": "壁や扉や枷をすり抜ける。すり抜けて進む・隠れる・逃げる行動の判定に+6。1つの冒険で3回まで、MPを2使う。封印や結界のある所は抜けられない。代償：慌てると、服や荷物を向こう側に置いてくる。"
+    },
+    {
+      "id": "shadow_step",
+      "name": "影移動",
+      "kind": "reincarnation",
+      "group": "move",
+      "cheat": {
+        "name": "影移動",
+        "note": "影間ワープ・光厳禁"
+      },
+      "cost": 25,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "boost",
+          "uses": 3,
+          "mp": 3,
+          "bonus": 4,
+          "guard": true,
+          "when": "影に潜って背後を取る、逃げる、忍び込む（暗がりがあるときだけ）"
+        }
+      ],
+      "pvp": "相手PCは、知覚に成功すれば出てくる影が分かり、普通に防御・攻撃できる。",
+      "description": "影から影へ跳ぶ。使った行動の判定に+4、その間は敵の攻撃を受けない。暗がりがある所でだけ使える。1つの冒険で3回まで、MPを3使う。代償：強い光の中では使えない。"
+    },
+    {
+      "id": "shapeshift",
+      "name": "変身",
+      "kind": "reincarnation",
+      "group": "move",
+      "cheat": {
+        "name": "変身",
+        "note": "見た生物化・DNA必要・戻れない危険"
+      },
+      "cost": 20,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "boost",
+          "uses": 3,
+          "mp": 3,
+          "bonus": 5,
+          "backlash": {
+            "check": "will",
+            "name": "元の姿に戻れない",
+            "until": "night"
+          },
+          "when": "変身した体でこそできる行動（飛ぶ、嗅ぐ、潜り込む、なりすます）"
+        }
+      ],
+      "pvp": "相手PCになりすましたときは、本人を知る者が知覚で見破れる。",
+      "description": "触れたことのある生き物に姿を変える。その体だからこそできる行動の判定に+5。1つの冒険で3回まで、MPを3使う。代償：使うたびに意志で判定し、失敗すると、一晩たつまで元の姿に戻れない。"
+    },
+    {
+      "id": "perfect_escape",
+      "name": "逃げ足",
+      "kind": "reincarnation",
+      "group": "move",
+      "cheat": {
+        "name": "逃走",
+        "note": "絶対逃亡・卑怯者扱い"
+      },
+      "cost": 10,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "boost",
+          "uses": 2,
+          "bonus": 8,
+          "guard": true,
+          "when": "逃げる、戦いから離れる"
+        },
+        {
+          "type": "derived",
+          "target": "reaction",
+          "value": -1
+        }
+      ],
+      "pvp": "PC同士の戦いから必ず離れられる。ただし、その場面ではもう相手に手を出せない。",
+      "description": "逃げると決めたら、誰にも捕まらない。逃げる・戦いから離れる行動の判定に+8、その間は敵の攻撃を受けない。1つの冒険で2回まで。代償：卑怯者と呼ばれ、初対面の反応−1。"
+    },
+    {
+      "id": "fortune_ex",
+      "name": "幸運EX",
+      "kind": "reincarnation",
+      "group": "life",
+      "cheat": {
+        "name": "幸運EX",
+        "note": "確率操作・運命の反動"
+      },
+      "cost": 30,
+      "effects": [
+        {
+          "type": "reroll",
+          "uses": 2,
+          "force": true,
+          "backlash": {
+            "name": "運命の反動",
+            "until": "rounds",
+            "rounds": 2,
+            "mods": {
+              "roll": -3
+            }
+          }
+        }
+      ],
+      "pvp": "PC同士の判定では、成功に変えずに振り直しになる。",
+      "description": "運命をねじ曲げる。自分の行動の判定に失敗したとき、それを成功に変える。相手の回避や抵抗も押し切る。1つの冒険で2回まで。代償：反動で、次の2回の行動の判定に−3。"
+    },
+    {
+      "id": "skill_steal",
+      "name": "スキル強奪",
+      "kind": "reincarnation",
+      "group": "life",
+      "cheat": {
+        "name": "スキル強奪",
+        "note": "倒した相手の能力・上書き制限"
+      },
+      "cost": 20,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "uses": 3,
+          "target": "defeated",
+          "onSuccess": [
+            {
+              "kind": "borrow",
+              "penalty": 0,
+              "until": "session"
+            }
+          ],
+          "when": "倒した相手から技能を1つ奪う（target に相手、skill に技能id）"
+        }
+      ],
+      "pvp": "倒したPCの技能を写し取るが、そのPCの技能はなくならない。",
+      "description": "倒した相手の技能を1つ奪い、相手と同じ腕前で使う。1つの冒険で3回まで。代償：持てるのは1つだけで、新しく奪うと前のものは消える。冒険が終わると失われる。"
+    },
+    {
+      "id": "mimicry",
+      "name": "模倣",
+      "kind": "reincarnation",
+      "group": "life",
+      "cheat": {
+        "name": "模倣",
+        "note": "技コピー・一時的・容量制限"
+      },
+      "cost": 15,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "uses": 3,
+          "mp": 2,
+          "skill": "iq",
+          "target": "any",
+          "onSuccess": [
+            {
+              "kind": "borrow",
+              "penalty": -1,
+              "until": "night"
+            }
+          ],
+          "when": "その場の相手の技能を1つ真似る（target に相手、skill に技能id）"
+        }
+      ],
+      "pvp": "相手PCがこの冒険で実際に使った技能だけを真似られる。",
+      "description": "その場にいる相手の技を見て、真似る。知力で判定し、通れば相手より1低い腕前で、一晩のあいだ使える。1つの冒険で3回まで、MPを2使う。代償：覚えていられるのは1つだけ。"
+    },
+    {
+      "id": "passive_income",
+      "name": "不労所得",
+      "kind": "reincarnation",
+      "group": "life",
+      "cheat": {
+        "name": "不労所得",
+        "note": "毎秒金増加・経済破壊リスク"
+      },
+      "cost": 10,
+      "effects": [
+        {
+          "type": "income",
+          "start": 100,
+          "night": 20
+        }
+      ],
+      "description": "懐の金が勝手に増える。冒険の始めに銀貨100枚、一晩休むごとに20枚を得る。代償：出どころの分からない金は、いずれ誰かの目に留まる。"
+    },
+    {
+      "id": "gold_from_nothing",
+      "name": "無からの錬金",
+      "kind": "reincarnation",
+      "group": "life",
+      "cheat": {
+        "name": "錬金(等価無視)",
+        "note": "無から金・市場崩壊"
+      },
+      "cost": 15,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "uses": 1,
+          "mp": 4,
+          "onSuccess": [
+            {
+              "kind": "money",
+              "value": 200
+            }
+          ],
+          "when": "金を作り出す"
+        }
+      ],
+      "description": "何もない所から金を作る。1つの冒険で1回、MPを4使って銀貨200枚分の金を得る。代償：作りすぎた金は市場を壊し、国や商人に目をつけられる。"
+    },
+    {
+      "id": "otherworld_gacha",
+      "name": "異界ガチャ",
+      "kind": "reincarnation",
+      "group": "life",
+      "cheat": {
+        "name": "ガチャ",
+        "note": "金で現代物資召喚・闇鍋"
+      },
+      "cost": 15,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "uses": 3,
+          "money": 30,
+          "onSuccess": [
+            {
+              "kind": "gacha",
+              "items": [
+                "g_flashlight",
+                "g_first_aid_box",
+                "g_energy_drink",
+                "g_multitool",
+                "g_cup_noodles",
+                "g_smoke_ball",
+                "g_rubber_duck",
+                "healing_potion",
+                "mana_potion",
+                "antidote"
+              ]
+            }
+          ],
+          "when": "銀貨30枚を払って引く"
+        }
+      ],
+      "description": "銀貨30枚を払うと、どこかの世界の品が1つ出てくる。何が出るかは選べない。1つの冒険で3回まで。代償：役に立たない物も出る。"
+    },
+    {
+      "id": "panacea_maker",
+      "name": "万能薬づくり",
+      "kind": "reincarnation",
+      "group": "life",
+      "cheat": {
+        "name": "薬師",
+        "note": "万能薬作成・材料稀少"
+      },
+      "cost": 15,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "uses": 2,
+          "money": 20,
+          "skill": "herbalism",
+          "calm": true,
+          "onSuccess": [
+            {
+              "kind": "give",
+              "items": [
+                "g_panacea"
+              ]
+            }
+          ],
+          "when": "時間をかけて万能薬を作る"
+        }
+      ],
+      "description": "どんな病も傷も治す薬を作る。薬草学（なければ知力−2）で判定し、通れば万能薬を1つ得る。飲めばHPが2d6+2回復し、毒や病も消える。1つの冒険で2回まで。戦いの最中には作れない。代償：材料が珍しく、銀貨20枚かかる。"
+    },
+    {
+      "id": "feast_buff",
+      "name": "ごちそうの力",
+      "kind": "reincarnation",
+      "group": "life",
+      "cheat": {
+        "name": "料理バフ",
+        "note": "飯で能力UP・食材依存"
+      },
+      "cost": 15,
+      "effects": [
+        {
+          "type": "power",
+          "mode": "act",
+          "uses": 2,
+          "skill": "cooking",
+          "calm": true,
+          "onSuccess": [
+            {
+              "kind": "heal",
+              "dice": "1d6"
+            },
+            {
+              "kind": "mark",
+              "name": "ごちそうの力",
+              "until": "rounds",
+              "rounds": 6,
+              "mods": {
+                "roll": 1
+              }
+            }
+          ],
+          "when": "料理をふるまう"
+        }
+      ],
+      "pvp": "食べたPC全員に効く。",
+      "description": "作った料理が力になる。料理（なければ知力−2）で判定し、通ればHPが1d6回復し、続く6回の行動の判定に+1。1つの冒険で2回まで。戦いの最中には作れない。代償：食材がなければ始まらない。"
     }
   ]
 }

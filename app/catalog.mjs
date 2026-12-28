@@ -6,6 +6,8 @@ const SCENARIO_INDEX = new URL('../scenarios/index.json', import.meta.url);
 const BACKGROUNDS = new URL('../data/backgrounds.json', import.meta.url);
 const WORLD_GACHA = new URL('../data/templates/world-gacha.json', import.meta.url);
 
+const CHARACTER_GACHA = new URL('../data/templates/character-gacha.json', import.meta.url);
+
 let builtinPromise = null;
 function builtin() {
   builtinPromise ??= Promise.all([
@@ -31,6 +33,13 @@ let gachaPromise = null;
 export function worldGacha() {
   gachaPromise ??= fetch(WORLD_GACHA).then((r) => r.json());
   return gachaPromise;
+}
+
+let fatePromise = null;
+/** 転生ガチャの抽選表。 */
+export function characterGacha() {
+  fatePromise ??= fetch(CHARACTER_GACHA).then((r) => r.json());
+  return fatePromise;
 }
 
 /** ワールドの一覧。各要素は { id, title, genre, summary, source: 'builtin' | 'mine' }。 */

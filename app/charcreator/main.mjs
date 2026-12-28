@@ -2,13 +2,14 @@
 // 数値はすべて engine/points.mjs で計算し、保存とAI呼び出しは app/adapters を通す。
 import { validateCharacter, skillValue, derivedValues, skillDef, traitCost, buildRules, hasPastLife, canTakeSpecial } from '../../engine/points.mjs';
 import { worldExtension } from '../../engine/validate.mjs';
-import { listWorlds, getWorld } from '../catalog.mjs';
+import { listWorlds, getWorld, characterGacha } from '../catalog.mjs';
+import { blankFate, fatePanel, fateResult, refitFate } from './fate.mjs';
 import { thumbImg, ORIGIN_ART } from '../art.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
 import { buildSuggestPrompt, sanitizeProposal, capSkills, makePastKnowledgeSkill, PAST_KNOWLEDGE_SKILL_ID,
-  ORIGIN_FIELDS, blankOrigin, getField, setField, buildOriginPrompt, mergeOrigin, allowedOrigins, originDefOf, fieldLabel } from './suggest.mjs';
+  ORIGIN_FIELDS, blankOrigin, fateLines, getField, setField, buildOriginPrompt, mergeOrigin, allowedOrigins, originDefOf, fieldLabel } from './suggest.mjs';
 
 const DEFAULT_WORLD = 'astra';
 
@@ -54,6 +55,10 @@ const state = {
   ownedOnly: false,
   traitKind: 'advantage',
   traitQuery: '',
+  reincGroup: 'all',
+  reincQuery: '',
+  fate: blankFate(),
+  fateTemplate: null,
   library: [],
   ai: { busy: false, ctl: null, result: null, error: null },
   armed: null, // 二段階確認中のボタン
@@ -125,6 +130,72 @@ async function applyWorld(id) {
   state.rules = buildRules(state.data, worldExtension(world));
   state.ch.worldId = world.id;
   renderWorldField();
+  if (state.fateTemplate) { refitFate(state.fate, fateEnv()); renderFate(); }
+  commit();
+}
+
+// ---------- 転生ガチャ ----------
+
+const fateEnv = () => ({ template: state.fateTemplate, data: state.data, rules: state.rules, world: state.world });
+
+function renderFate() {
+  const sec = $('#fate-sec');
+  const f = state.fate;
+  sec.hidden = !f.open;
+  $('#btn-fate').setAttribute('aria-expanded', String(f.open));
+  if (!f.open || !state.fateTemplate) return;
+  const focused = document.activeElement?.closest('#fate-sec') ? document.activeElement.id : '';
+  // 書きかけの登録票を消すときだけ、もう一度確かめる
+  const safe = state.isSample || isPristine(state.ch);
+  const make = h('button', { type: 'button', class: 'btn primary', id: 'fate-new' }, 'この運命で新しく作る');
+  make.addEventListener('click', () => { if (safe) applyFate(true); else twoStep('fate-new', make, 'この運命で新しく作る', '今の登録票を消して作る', () => applyFate(true)); });
+  const actions = h('div', { class: 'row-actions fate-go' }, make,
+    safe ? null : h('button', { type: 'button', class: 'btn', id: 'fate-merge', onclick: () => applyFate(false) }, '今の登録票に写す'),
+    h('span', { class: 'hint' }, safe ? '白紙の登録票に、引いた運命と選んだチートを写します。' : '「写す」は、書いてある欄をそのまま残します。保存していない登録票は、新しく作ると消えます。'));
+  sec.replaceChildren(...fatePanel(f, fateEnv(), { render: renderFate, actions }).filter(Boolean));
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+}
+
+async function toggleFate(open = !state.fate.open) {
+  state.fate.open = open;
+  try { state.fateTemplate ??= await characterGacha(); } catch { state.fate.open = false; setStatus('転生ガチャの抽選表を読み込めませんでした。', true); }
+  renderFate();
+  if (state.fate.open) { $('#fate-sec').scrollIntoView({ block: 'start' }); $('#fate-seed')?.focus({ preventScroll: true }); }
+}
+
+/** まだ何も書かれていない登録票か。 */
+const isPristine = (ch) => !ch.name.trim() && !ch.concept.trim() && !ch.traits.length && !ch.reincarnation.length && !Object.keys(ch.skills).length && !ch.origin?.type;
+
+/** 引いた運命を登録票に写す。書いてある欄は変えず、前に写した運命の分だけを入れ替える。 */
+function applyFate(fresh) {
+  const r = fateResult(state.fate, fateEnv());
+  if (fresh) loadCharacter(blankCharacter());
+  const ch = state.ch;
+  const og = ch.origin;
+  const old = og.fate;
+  const put = (key, value, oldValue) => { if (!og.present[key]?.trim() || og.present[key] === oldValue) og.present[key] = value; };
+  put('race', r.race.name, old?.race.name);
+  put('standing', r.job.name, old?.job.name);
+  og.type = r.method.origin;
+  if (r.method.who && !og.encounter.who) og.encounter.who = r.method.who;
+  for (const id of old?.cheats ?? []) { const def = state.rules.reincarnation.get(id); if (def && hasTrait(id)) removeTrait(def, 'reincarnation'); }
+  const added = [];
+  for (const def of r.cheats) {
+    if (!hasTrait(def.id)) addTrait(def, 'reincarnation');
+    const need = def.requiresTrait ? state.rules.traits.get(def.requiresTrait) : null;
+    if (need && !hasTrait(need.id)) { addTrait(need, 'traits'); added.push(need.name); }
+  }
+  og.fate = { ...r.record, cheats: r.cheats.map((c) => c.id) };
+  state.tab = 'origin';
+  state.fate.open = false;
+  renderFate();
+  commit();
+  setStatus(`「${r.method.name}／${r.race.name}／${r.job.name}」の運命を登録票に写しました。${added.length ? `必要な「${added.join('、')}」も加えました。` : ''}${state.gm?.available ? '次は「名前と経緯をAIに考えてもらう」、その次は「配分案を作る」。' : ''}`);
+  $('#status').scrollIntoView({ block: 'start' });
+}
+
+function clearFate() {
+  delete state.ch.origin.fate;
   commit();
 }
 
@@ -306,7 +377,8 @@ function stepper(id, value, min, max, onChange, label) {
 }
 
 function panelOrigin() {
-  const og = state.ch.origin;
+  const ch = state.ch;
+  const og = ch.origin;
   const od = state.data.origins;
   const def = originDefOf(state.data, og);
   const pastLife = hasPastLife(def);
@@ -323,19 +395,27 @@ function panelOrigin() {
 
   const chosen = od.origins.find((o) => o.id === og.type);
   let suggestion = null;
-  if (chosen?.suggestedTraits.length) {
-    const chips = chosen.suggestedTraits.map((id) => {
+  const fate = og.fate;
+  const wanted = [...new Set([...(fate?.traits ?? []), ...(chosen?.suggestedTraits ?? [])])]
+    .filter((id) => state.rules.traits.has(id) || (canTakeSpecial(chosen) && state.rules.reincarnation.has(id)));
+  if (wanted.length) {
+    const chips = wanted.map((id) => {
       const def = state.rules.traits.get(id) ?? state.rules.reincarnation.get(id);
       const owned = hasTrait(id);
       const tab = state.rules.reincarnation.has(id) ? 'reinc' : 'traits';
       return h('button', { type: 'button', class: `filter${owned ? ' owned-chip' : ''}`, title: owned ? '取得済み' : `${tab === 'reinc' ? '転生技能' : '特徴・欠点'}のタブで取れます`,
         onclick: () => {
           state.tab = tab;
-          if (tab === 'traits') { state.traitKind = def.kind; state.traitQuery = def.name; }
+          if (tab === 'traits') { state.traitKind = def.kind; state.traitQuery = def.name; } else { state.reincGroup = 'all'; state.reincQuery = def.name; }
           renderPanel();
         } }, `${owned ? '✓ ' : ''}${def?.name ?? id}`);
     });
-    suggestion = h('div', { class: 'filters' }, h('span', { class: 'hint' }, 'この型によくある特徴（取るかは自由）：'), chips);
+    const skillChips = (fate?.skills ?? []).map((id) => state.rules.skills.get(id)).filter(Boolean).map((s) => h('button', { type: 'button', class: `filter${ch.skills[s.id] ? ' owned-chip' : ''}`, title: '技能のタブで取れます',
+      onclick: () => { state.tab = 'skills'; state.skillTag = 'all'; state.ownedOnly = false; state.skillQuery = s.name; renderPanel(); } }, `${ch.skills[s.id] ? '✓ ' : ''}${s.name}`));
+    suggestion = [
+      h('div', { class: 'filters' }, h('span', { class: 'hint' }, `${fate ? 'この運命' : 'この型'}によくある特徴（取るかは自由）：`), chips),
+      skillChips.length ? h('div', { class: 'filters' }, h('span', { class: 'hint' }, `「${fate.job.name}」らしい技能：`), skillChips) : null,
+    ];
   }
 
   const who = h('select', { id: 'f-origin-who' });
@@ -360,22 +440,27 @@ function panelOrigin() {
   const aiStop = ai.busy ? h('button', { type: 'button', class: 'btn', onclick: () => ai.ctl?.abort() }, '中止') : null;
 
   return [
+    fate ? h('div', { class: 'fate-note' },
+      h('div', {}, h('b', {}, `引いた運命「${fate.seed}」`), h('ul', { class: 'plain' }, fateLines(fate).map((l) => h('li', {}, l)))),
+      h('div', { class: 'row-actions' },
+        state.gm?.available ? h('button', { type: 'button', class: 'btn small primary', id: 'btn-fate-ai', disabled: state.originAi.busy, onclick: fillOrigin }, state.originAi.busy ? '考えています…' : '名前と経緯をAIに考えてもらう') : null,
+        h('button', { type: 'button', class: 'btn small', onclick: clearFate }, '運命を外す'))) : null,
     h('p', { class: 'hint' }, 'あなたがどうやってこの世界に来たのか。ポイントには影響しませんが、GMはこの経緯を物語のきっかけに使います。'),
     h('h3', {}, '転生の型'),
     h('div', { class: 'origin-types', role: 'radiogroup', 'aria-label': '転生の型' }, types),
-    suggestion,
+    ...(suggestion ?? []),
     !canTakeSpecial(def) ? h('p', { class: 'reinc-banner' }, '現地人はこの世界の生まれなので、前世や転生の場面の欄はありません。転生技能は取れず、代わりに特徴「土地の者」（この世界の地理・法と慣習・礼儀作法・情報収集+2、住人への反応+1）が自動で付きます。') : null,
     awakened ? h('p', { class: 'reinc-banner' }, '覚醒者はこの世界の生まれで、前世はありません。代わりに、転生技能を「覚醒スキル」として取れます（「前世の知識」だけは取れません）。') : null,
     h('div', { class: 'origin-grid' },
       !pastLife ? null : group('前世', ['past.world', 'past.name', 'past.age', 'past.occupation', 'past.trigger']),
       !pastLife ? null : group('転生の場面', ['encounter.words'], [h('div', { class: 'field' }, h('label', { for: 'f-origin-who' }, '会った相手'), who)]),
       awakened ? group('力に目覚めた日', ['awakening']) : null,
-      group('今の自分', ['present.appearance', 'present.age', 'present.standing']),
+      group('今の自分', ['present.race', 'present.appearance', 'present.age', 'present.standing']),
       group(pastLife ? '心残りと目的' : '心残りと目的（これまでの人生で）', ['regret', 'goal']),
     ),
     h('div', { class: 'row-actions' }, aiBtn, aiStop),
     h('p', { class: `hint${ai.isError ? ' status error' : ''}` }, ai.message || (state.gm?.available
-      ? '書いた欄はそのまま残し、空いている欄だけを人物像と経緯に合わせて埋めます。'
+      ? '書いた欄はそのまま残し、空いている欄だけを人物像と経緯に合わせて埋めます。名前と人物像も、空いていれば考えます。'
       : 'AIで空欄を埋める機能は claude.ai 上でこのページを開いたときに使えます。')),
   ];
 }
@@ -388,6 +473,11 @@ async function fillOrigin() {
     const prompt = buildOriginPrompt(state.data, state.world, { name: state.ch.name, concept: $('#f-concept').value.trim(), origin: state.ch.origin });
     const raw = await state.gm.json(prompt, { tier: 'default', fresh: true, signal: ctl.signal });
     const filled = mergeOrigin(state.data, state.world, state.ch.origin, raw);
+    for (const [key, id, label, max] of [['concept', '#f-concept', '人物像', 300], ['name', '#f-name', '名前', 40]]) {
+      if (state.ch[key].trim() || typeof raw?.[key] !== 'string' || !raw[key].trim()) continue;
+      state.ch[key] = $(id).value = raw[key].trim().slice(0, max);
+      filled.unshift(label);
+    }
     state.originAi = { busy: false, ctl: null, isError: false,
       message: filled.length ? `埋めた欄：${filled.join('、')}。自由に書き換えてください。` : '埋める欄がありませんでした。' };
     commit();
@@ -513,6 +603,7 @@ function effectNotes(def) {
   const notes = [];
   for (const e of def.effects ?? []) {
     if (e.type === 'situational') notes.push(`条件付き：${e.applies}`);
+    if (e.type === 'power') notes.push(`使いどころ：${e.when}`);
     if (e.type === 'urge') notes.push(`衝動：${e.when}（${ATTR_NAME[e.check] ?? e.check}判定）`);
   }
   return notes;
@@ -560,6 +651,7 @@ function traitRow(def, listKey) {
   return h('div', { class: `item${owned ? ' owned' : ''}${listKey === 'reincarnation' ? ' reinc' : ''}` },
     h('div', { class: 'title' },
       h('label', { class: 'check', for: `tr-${def.id}` }, checkbox, def.name),
+      def.cheat && def.cheat.name !== def.name ? h('span', { class: 'meta' }, `記事の「${def.cheat.name}」`) : null,
       h('span', { class: `cost${(cost ?? def.cost ?? def.costPerLevel ?? def.options?.[0]?.cost ?? 0) < 0 ? ' neg' : ''}` }, owned ? `${cost}pt` : costText(def)),
       def.requiresTrait ? h('span', { class: 'meta' }, `「${state.rules.traits.get(def.requiresTrait)?.name}」が必要`) : null),
     h('div', { class: 'controls' }),
@@ -660,14 +752,26 @@ function panelReinc() {
   if (!canTakeSpecial(def)) {
     return [h('div', { class: 'reinc-banner' }, h('b', {}, '現地人は転生技能を取れません。'), ' 転生の型を現地人以外にすると取れるようになります。')];
   }
+  const all = [...state.rules.reincarnation.values()].filter((t) => hasPastLife(def) || !t.requiresPastLife || hasTrait(t.id));
+  const listEl = h('div', { class: 'list' });
+  const fill = () => {
+    const q = state.reincQuery.trim();
+    const rows = all.filter((t) => (state.reincGroup === 'all' || (state.reincGroup === 'owned' ? hasTrait(t.id) : t.group === state.reincGroup))
+      && (!q || [t.name, t.description, t.cheat?.name].some((x) => x?.includes(q)))).map((t) => traitRow(t, 'reincarnation'));
+    listEl.replaceChildren(...(rows.length ? rows : [h('p', { class: 'empty' }, `条件に合う${word}はありません`)]));
+  };
+  const groups = [['all', `すべて ${all.length}`], ['owned', '取得済み'], ...Object.entries(state.data.reincarnation.groups)].map(([id, name]) =>
+    h('button', { type: 'button', class: 'filter', 'aria-pressed': String(state.reincGroup === id), onclick: () => { state.reincGroup = id; renderPanel(); } }, name));
+  const search = h('input', { class: 'inline-input', id: 'f-reinc-q', type: 'search', placeholder: `${word}を探す`, value: state.reincQuery });
+  search.addEventListener('input', () => { state.reincQuery = search.value; fill(); });
+  fill();
   return [
     h('div', { class: 'reinc-banner' },
       h('b', {}, `${word}はキャラクター作成時にしか取得できません。`),
       ` 冒険の途中で新しく得ることはできず、レベルのあるものだけ後から強化できます。合計 ${lim}pt まで（現在 `,
       h('span', { class: 'num' }, used), 'pt）。'),
-    h('div', { class: 'list' }, [...state.rules.reincarnation.values()]
-      .filter((t) => hasPastLife(def) || !t.requiresPastLife || state.ch.reincarnation.some((e) => e.id === t.id))
-      .map((t) => traitRow(t, 'reincarnation'))),
+    h('div', { class: 'filters' }, groups, search),
+    listEl,
   ];
 }
 
@@ -677,7 +781,7 @@ function panelGear() {
   const spent = moneySpent(ch);
   const groups = {};
   for (const e of state.rules.equipment.values()) {
-    if (e.id === 'unarmed') continue;
+    if (e.id === 'unarmed' || e.summonOnly) continue;
     (groups[e.kind] ??= []).push(e);
   }
   const row = (def) => {
@@ -718,6 +822,9 @@ function panelGear() {
 
 // ---------- AIの配分案 ----------
 
+/** ガチャで選んだ転生技能。AIの配分案でも外さない。 */
+const keptCheats = () => state.ch.reincarnation.filter((e) => state.ch.origin?.fate?.cheats?.includes(e.id) && state.rules.reincarnation.has(e.id));
+
 async function suggest({ fresh = false, fixFrom = null } = {}) {
   const concept = $('#f-concept').value.trim();
   if (!concept && !state.ch.origin?.type) { setStatus('先に「人物像」か「経緯」を書いてください。', true); $('#f-concept').focus(); return; }
@@ -729,13 +836,14 @@ async function suggest({ fresh = false, fixFrom = null } = {}) {
     concept,
     origin: state.ch.origin,
     pointsTotal: state.ch.pointsTotal,
+    keep: keptCheats(),
     previous: fixFrom?.raw ?? null,
     errors: fixFrom?.errors ?? null,
   });
   try {
     const raw = await state.gm.json(prompt, { tier: 'default', fresh: fresh || !!fixFrom, signal: ctl.signal });
     const base = { ...state.ch };
-    const s = sanitizeProposal(state.rules, state.data, raw, base);
+    const s = sanitizeProposal(state.rules, state.data, raw, base, keptCheats());
     s.character.money = moneyBudget(s.character) - moneySpent(s.character);
     const v = validateCharacter(state.rules, s.character, { phase: 'creation' });
     state.ai = { busy: false, ctl: null, result: { ...s, raw, validation: v }, error: null };
@@ -783,7 +891,7 @@ function renderProposal() {
       h('li', {}, `転生技能：${names(r.character.reincarnation, state.rules.reincarnation).join('、') || 'なし'}`),
     ),
     v.errors.length ? h('ul', { class: 'issues' }, v.errors.map((e) => h('li', { class: 'error' }, e))) : h('p', { class: 'hint' }, '作成ルール上の問題はありません。'),
-    r.dropped.length ? h('p', { class: 'hint' }, `定義にないため除いたもの：${r.dropped.join('、')}`) : null,
+    r.dropped.length ? h('p', { class: 'hint' }, `案から除いたもの：${r.dropped.join('、')}`) : null,
     r.adjusted?.length ? h('p', { class: 'hint' }, `技能値の上限（${state.data.core.creation.skillValueCap}）を超えていたため下げたもの：${r.adjusted.map((a) => `${skillDef(state.rules, r.character, a.id)?.name ?? a.id} ${a.from}→${a.to}pt（技能値${a.value}）`).join('、')}`) : null,
     h('div', { class: 'row-actions' },
       h('button', { class: 'btn primary', type: 'button', onclick: applyProposal }, 'この案を反映する'),
@@ -841,6 +949,7 @@ function loadCharacter(ch, { sample = false } = {}) {
   state.ai = { busy: false, ctl: null, result: null, error: null };
   renderProposal();
   commit();
+  renderFate();
   if (!sample) setStatus(`「${state.ch.name || '名前なし'}」を開きました。`);
 }
 
@@ -911,7 +1020,9 @@ async function boot() {
   $('#btn-suggest').addEventListener('click', () => suggest());
   $('#btn-stop').addEventListener('click', () => state.ai.ctl?.abort());
   $('#btn-save').addEventListener('click', save);
-  $('#btn-dismiss-sample').addEventListener('click', () => { state.isSample = false; $('#sample-notice').hidden = true; saveDraft(); });
+  $('#btn-dismiss-sample').addEventListener('click', () => { state.isSample = false; $('#sample-notice').hidden = true; saveDraft(); renderFate(); });
+  $('#btn-fate').addEventListener('click', () => toggleFate());
+  $('#btn-fate-2').addEventListener('click', () => toggleFate(true));
   const newBtn = $('#btn-new');
   newBtn.addEventListener('click', () => twoStep('new', newBtn, '新規作成', '白紙にする', () => {
     loadCharacter(blankCharacter());

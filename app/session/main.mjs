@@ -11,11 +11,12 @@ import { thumbImg, ORIGIN_ART } from '../art.mjs';
 import { validateCharacter, derivedValues } from '../../engine/points.mjs';
 import {
   rulesFor, initSession, sanitizeAdjudication, resolveAction, runEvents, applyNarrationEffects,
-  currentLocation, presentNpcs, exitsOf,
+  currentLocation, presentNpcs, exitsOf, rerollFrom,
 } from '../../engine/resolve.mjs';
+import { powersOf, ownedEffect, usesLeft, costLine, markLine, rerollChoices } from '../../engine/powers.mjs';
 import {
   buildAdjudicationPrompt, buildNarrationPrompt, splitNarration, parseEffects, resultLines,
-  buildSummaryPrompt, buildGrowthPrompt,
+  buildSummaryPrompt, buildGrowthPrompt, growthBonus,
 } from './prompts.mjs';
 
 const DEFAULT_WORLD = 'astra';
@@ -251,7 +252,7 @@ function rollChips(rolls) {
     h('span', { class: 'dice', role: 'img', 'aria-label': `出目 ${r.dice.join('、')}` }, r.dice.map(die)),
     h('span', { class: 'roll-label' }, r.label),
     h('span', { class: 'roll-num' }, h('b', { class: 'num' }, r.total), ' ／ 目標 ', h('span', { class: 'num' }, r.effective), ' 以下'),
-    h('b', { class: 'roll-out' }, r.critical === 'success' ? '決定的成功' : r.critical === 'failure' ? '致命的失敗' : r.success ? '成功' : '失敗'))));
+    h('b', { class: 'roll-out' }, r.forced ? '成功に変えた' : r.critical === 'success' ? '決定的成功' : r.critical === 'failure' ? '致命的失敗' : r.success ? '成功' : '失敗'))));
 }
 
 function adjLine(adj) {
@@ -262,6 +263,11 @@ function adjLine(adj) {
   if (adj.attack) parts.push(`${st.rules.equipment.get(adj.attack.weapon)?.name}で攻撃`, adj.attack.modifier ? `修正 ${adj.attack.modifier}` : null, adj.attack.modifierReason);
   if (adj.spell) parts.push(`${name(adj.spell.school)}（${st.rules.core.magic.scales.find((x) => x.id === adj.spell.scale)?.name}）`, adj.spell.modifierReason);
   if (adj.kind === 'no_roll') parts.push('判定なし');
+  if (adj.power) {
+    const def = st.rules.reincarnation.get(adj.power.id);
+    parts.unshift(`「${def?.name}」を使う`);
+    if (adj.power.modifier) parts.push(`修正 ${adj.power.modifier > 0 ? '+' : ''}${adj.power.modifier}`, adj.power.modifierReason);
+  }
   if (adj.kind === 'move') parts.push('移動');
   if (adj.kind === 'rest') parts.push(adj.rest?.kind === 'night' ? '一晩休む' : '少し休む');
   if (adj.kind === 'use_item') parts.push(`${st.rules.equipment.get(adj.item?.id)?.name}を使う`);
@@ -313,7 +319,42 @@ function renderLive() {
     L.adj ? adjLine(L.adj) : null,
     L.rolls?.length ? rollChips(L.rolls) : null,
     L.narration ? h('div', { class: 'narration' }, paragraphs(L.narration)) : null,
-    h('p', { class: 'phase' }, L.phase));
+    L.choice ? h('div', { class: 'fate-choice' },
+      h('p', {}, '判定に失敗した。運命を変えるか？'),
+      h('div', { class: 'row-actions' },
+        L.choice.options.map((o) => h('button', { type: 'button', class: 'btn primary', onclick: () => L.choice.done(o) }, `${o.name}で${o.force ? '成功に変える' : '振り直す'}（残り${o.left}回）`)),
+        h('button', { type: 'button', class: 'btn', onclick: () => L.choice.done(null) }, 'このまま受け入れる'))) : null,
+    L.phase ? h('p', { class: 'phase' }, L.phase) : null);
+}
+
+/** 失敗した判定を変えるかをプレイヤーに選んでもらう。中止は「受け入れる」と同じ。 */
+function askReroll(options, rolls, signal) {
+  return new Promise((resolve) => {
+    const done = (o) => { st.live.choice = null; signal.removeEventListener('abort', quit); resolve(o); };
+    const quit = () => done(null);
+    signal.addEventListener('abort', quit);
+    Object.assign(st.live, { rolls, phase: '', choice: { options, done } });
+    render();
+    $('.fate-choice .btn')?.focus({ preventScroll: true });
+    $('.fate-choice')?.scrollIntoView({ block: 'center' }); // 選ばないと先へ進まないので、必ず見える位置に出す
+  });
+}
+
+/** 転生技能の残り回数と、いま残っている反動。 */
+function powerRows() {
+  const pc = st.s.pc;
+  const rows = (pc.reincarnation ?? []).map((e) => {
+    const def = st.rules.reincarnation.get(e.id);
+    if (!def) return null;
+    const limited = ['power', 'reroll', 'evade', 'rewind'].flatMap((t) => ownedEffect(st.rules, { reincarnation: [e] }, t))[0]?.eff;
+    const left = limited ? usesLeft(pc, e.id, limited) : null;
+    const cost = limited ? costLine({ ...limited, uses: null }) : '';
+    return h('li', { class: left === 0 ? 'closed' : '' }, h('details', {},
+      h('summary', {}, def.name, left !== null ? h('span', { class: `pill ${left ? 'good' : ''}` }, `残り${left}回`) : null, cost ? h('span', { class: 'meta' }, cost) : null),
+      h('p', { class: 'hint' }, def.description)));
+  }).filter(Boolean);
+  const luck = ownedEffect(st.rules, { traits: pc.traits }, 'reroll').map(({ def, eff }) => h('li', {}, def.name, ' ', h('span', { class: `pill ${usesLeft(pc, def.id, eff) ? 'good' : ''}` }, `残り${usesLeft(pc, def.id, eff)}回`)));
+  return [...rows, ...luck];
 }
 
 function renderMain() {
@@ -327,8 +368,9 @@ function renderMain() {
     const hints = [
       ...presentNpcs(s).filter((n) => n.def.kind === 'npc').map((n) => `${n.def.name}に話しかける`),
       '周りをよく調べる',
+      ...powersOf(st.rules, s.pc).filter((p) => p.left !== 0 && p.eff.target !== 'defeated').slice(0, 2).map((p) => `「${p.name}」を使って、`),
       ...exitsOf(s).filter((x) => x.open).map((x) => x.label),
-    ].slice(0, 5);
+    ].slice(0, 7);
     input = h('div', { class: 'act-box' },
       h('div', { class: 'act-top' }, h('label', { for: 'act', class: 'act-label' }, `${s.pc.name || 'あなた'}の行動`),
         h('span', { class: 'mini-status num' }, `HP ${s.pc.state.hp}/${d.hp}　MP ${s.pc.state.mp}/${d.mp}`)),
@@ -374,19 +416,23 @@ function renderSide() {
   const d = derivedValues(st.rules, pc);
   const npcs = presentNpcs(s);
   const allClues = s.scenario.locations.flatMap((l) => l.clues ?? []);
+  const powers = powerRows();
+  const special = st.rules.origins.get(pc.origin?.type)?.reincarnated === false ? '覚醒スキル' : '転生技能';
+  const states = [...(pc.state.conditions ?? []), ...(pc.state.marks ?? []).map(markLine), ...(pc.state.borrowed ? [`${pc.state.borrowed.from}から得た「${pc.state.borrowed.name}」`] : [])];
   return h('aside', { class: 'window play-side', 'aria-label': 'ステータス' },
     h('div', { class: 'sec' },
       h('h2', {}, pc.name || '名前なし'),
       bar('HP', pc.state.hp, d.hp, pc.state.hp <= d.hp / 3 ? 'over' : ''),
       bar('MP', pc.state.mp, d.mp, 'mp'),
-      pc.state.conditions?.length ? h('p', { class: 'hint' }, `状態：${pc.state.conditions.join('、')}`) : null,
+      states.length ? h('p', { class: 'hint' }, `状態：${states.join('、')}`) : null,
+      powers.length ? [h('h3', {}, special), h('ul', { class: 'plain powers' }, powers)] : null,
       h('h3', {}, '持ち物'),
       h('ul', { class: 'plain' }, (pc.equipment ?? []).map((e) => h('li', {}, `${st.rules.equipment.get(e.id)?.name ?? e.id}${(e.qty ?? 1) > 1 ? ` ×${e.qty}` : ''}${e.equipped ? '（装備中）' : ''}`)),
         h('li', { class: 'hint' }, `所持金 ${pc.money ?? 0} 銀貨`))),
     h('div', { class: 'sec' },
       h('h3', {}, 'この場にいる者'),
       npcs.length ? h('ul', { class: 'plain' }, npcs.map(({ def, rt }) => h('li', {}, def.name, ' ',
-        h('span', { class: `pill ${ATTITUDE[rt.attitude]?.[1] ?? ''}` }, ATTITUDE[rt.attitude]?.[0] ?? rt.attitude),
+        rt.tamed ? h('span', { class: 'pill good' }, '配下') : h('span', { class: `pill ${ATTITUDE[rt.attitude]?.[1] ?? ''}` }, ATTITUDE[rt.attitude]?.[0] ?? rt.attitude),
         rt.hp < (def.statblock?.hp ?? 10) ? h('span', { class: 'meta' }, ` ${hurt(rt, def)}`) : null)))
         : h('p', { class: 'hint' }, '誰もいない'),
       h('h3', {}, '行ける場所'),
@@ -407,7 +453,7 @@ function renderEnd() {
     h('p', {}, `冒険は終わった。結末「${s.ending?.title ?? ''}」`),
     s.growthApplied ? h('p', { class: 'hint' }, `成長ポイント ${s.growthApplied} を登録票のキャラクターに反映済みです。`)
       : g?.points !== undefined ? h('div', {},
-        h('p', {}, `GMの提案：成長ポイント ${g.points}（上限 ${max}）`),
+        h('p', {}, `GMの提案：成長ポイント ${g.points}（${g.bonus ? `経験加速の+${g.bonus}を含む。` : ''}GMが付けられるのは${max}まで）`),
         h('p', { class: 'hint' }, g.reason),
         h('div', { class: 'row-actions' },
           h('button', { type: 'button', class: 'btn primary', onclick: applyGrowth, disabled: !s.pc.id }, '登録票のキャラクターに反映する'),
@@ -440,7 +486,7 @@ async function submit() {
   const input = $('#act');
   const text = input?.value.trim();
   if (!text || st.busy) return;
-  const s = st.s;
+  let s = st.s;
   const rules = st.rules;
   const ctl = new AbortController();
   Object.assign(st, { busy: true, ctl, error: '', follow: true, live: { action: text, phase: 'GMが裁定しています…' } });
@@ -478,7 +524,22 @@ async function submit() {
   }
 
   // ② 解決（ここから先は状態が変わる。中止しても結果は残す）
-  const res = resolveAction(rules, s, adj);
+  // 失敗を変えられる力が残っていれば選んでもらうため、写しの上で解決し、決まってから本物と入れ替える
+  let trial = structuredClone(s);
+  let res = resolveAction(rules, trial, adj);
+  for (;;) {
+    const used = res.reroll?.ids ?? [];
+    const options = ctl.signal.aborted ? [] : rerollChoices(rules, s.pc, res)
+      .map((o) => ({ ...o, left: o.left - used.filter((id) => id === o.id).length })).filter((o) => o.left > 0);
+    if (!options.length) break;
+    st.live = { action: text, adj };
+    const choice = await askReroll(options, [res.mainRoll, res.opposedRoll].filter(Boolean), ctl.signal);
+    if (!choice) break;
+    trial = structuredClone(s);
+    res = resolveAction(rules, trial, adj, undefined, rerollFrom(res, choice));
+  }
+  st.s = trial;
+  s = trial;
   const gmTexts = [...(s.pendingGmTexts ?? []), ...runEvents(rules, s, res)];
   s.pendingGmTexts = [];
   st.live = { action: text, adj, rolls: res.rolls, phase: 'GMが結果を描写しています…', narration: '' };
@@ -499,8 +560,11 @@ async function submit() {
     narration = `（描写を用意できませんでした：${e.message}）\n${resultLines(rules, s, adj, res).join('\n')}${gmTexts.length ? `\n${gmTexts.join('\n')}` : ''}`;
   }
 
-  const eff = s.status === 'active' ? applyNarrationEffects(rules, s, effects) : { applied: [], dropped: effects.map((x) => ({ effect: x, why: 'PCが倒れている' })) };
-  const later = runEvents(rules, s, { ...res, moved: null, defeated: [], ending: null });
+  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects)
+    : { applied: [], dropped: effects.map((x) => ({ effect: x, why: res.rewound ? '時が巻き戻った' : 'PCが倒れている' })) };
+  const after = { ...res, moved: null, defeated: [], tamed: [], ending: null };
+  const later = runEvents(rules, s, after);
+  if (after.rewound && !res.rewound) later.push(`PCは倒れたが「${after.rewound}」が起き、この行動の前まで時が巻き戻った。覚えているのはPCだけ`);
   if (later.length) s.pendingGmTexts = later;
 
   pushLog({
@@ -548,9 +612,9 @@ async function suggestGrowth() {
   render();
   try {
     const raw = await st.gm.json(buildGrowthPrompt(st.rules, st.s, st.log), { tier: 'default', effort: 'low', fresh: true });
-    const bonus = (st.s.pc.reincarnation ?? []).filter((e) => e.id === 'growth_boost').reduce((n, e) => n + (e.level ?? 1), 0);
-    const max = st.rules.core.growth.perSessionMax + bonus;
-    st.growth = { points: Math.max(0, Math.min(max, Math.round(Number(raw?.points) || 0))), reason: String(raw?.reason ?? '').slice(0, 300) };
+    const bonus = growthBonus(st.rules, st.s.pc);
+    const max = st.rules.core.growth.perSessionMax;
+    st.growth = { points: Math.max(0, Math.min(max, Math.round(Number(raw?.points) || 0))) + bonus, bonus, reason: String(raw?.reason ?? '').slice(0, 300) };
   } catch (e) {
     st.growth = { error: e.message };
   }

@@ -126,21 +126,35 @@ export function derivedValues(rules, ch) {
       if (eff.type === 'derivedMultiplier') v[eff.target] *= eff.value;
     }
   }
+  // 冒険中の反動や一時的な強化（engine/powers.mjs の印）
+  for (const m of ch.state?.marks ?? []) {
+    for (const [k, n] of Object.entries(m.mods ?? {})) if (k in v) v[k] += n;
+  }
   return v;
 }
 
-/** 技能値（常時有効な特徴の修正込み）。未修得なら既定値、使えなければ null。 */
+/** 技能値（常時有効な特徴の修正込み）。未修得なら既定値、使えなければ null。奪った・真似た技能の方が高ければそちら。 */
 export function skillValue(rules, ch, id, derived = derivedValues(rules, ch)) {
+  const own = ownSkillValue(rules, ch, id, derived);
+  const b = ch.state?.borrowed;
+  return b?.skill === id ? Math.max(own ?? -Infinity, b.value) : own;
+}
+
+function ownSkillValue(rules, ch, id, derived) {
   const def = skillDef(rules, ch, id);
   if (!def) return null;
   const owned = ownedEffects(rules, ch);
   if (def.requires && !owned.some((o) => o.def.id === def.requires)) return null;
   const points = (ch.skills ?? {})[id] ?? 0;
   const base = derived[def.attr];
-  let value;
-  if (points > 0) value = base + skillOffset(points, effectiveDifficulty(rules, ch, def), rules.core);
-  else if (def.default) value = base + rules.core.skillCost.untrainedPenalty;
-  else return null;
+  // 武器マスターのように、習っていなくても一定の腕前になるもの
+  const floors = owned.flatMap((o) => o.def.effects ?? [])
+    .filter((e) => e.type === 'skillFloor' && e.tags.some((t) => (def.tags ?? []).includes(t)))
+    .map((e) => Math.min(rules.core.creation.skillValueCap, base + e.offset));
+  let value = floors.length ? Math.max(...floors) : null;
+  if (points > 0) value = Math.max(value ?? -Infinity, base + skillOffset(points, effectiveDifficulty(rules, ch, def), rules.core));
+  else if (def.default) value = Math.max(value ?? -Infinity, base + rules.core.skillCost.untrainedPenalty);
+  if (value === null) return null;
 
   for (const { def: t, entry, level } of owned) {
     for (const eff of t.effects ?? []) {
@@ -227,6 +241,18 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
     if (def?.grantedBy) errors.push(`${def.name}は転生の型によって自動で付く特徴なので、取得できません`);
   }
   for (const e of ch.reincarnation ?? []) checkEntry(e, rules.reincarnation.get(e.id), '転生技能');
+  for (const id of owned) {
+    const def = rules.traits.get(id) ?? rules.reincarnation.get(id);
+    for (const x of def?.excludes ?? []) {
+      if (owned.has(x)) errors.push(`「${def.name}」と「${(rules.traits.get(x) ?? rules.reincarnation.get(x))?.name ?? x}」は一緒に取れません`);
+    }
+  }
+  if (phase === 'creation') {
+    for (const e of ch.equipment ?? []) {
+      const def = rules.equipment.get(e.id);
+      if (def?.summonOnly) errors.push(`${def.name}は最初から持つことはできません`);
+    }
+  }
 
   const originType = ch.origin?.type;
   const originDef = originType ? rules.origins?.get(originType) : null;

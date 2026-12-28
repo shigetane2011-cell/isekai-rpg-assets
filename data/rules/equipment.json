@@ -39,6 +39,14 @@
     { "id": "healer_kit", "name": "治療道具", "kind": "gear", "notes": "これがないと応急手当・医術-2", "price": 30 },
     { "id": "camping_gear", "name": "野営道具", "kind": "gear", "notes": "野外活動+1", "price": 20 },
     { "id": "rations", "name": "携帯食(1日分)", "kind": "consumable", "price": 2 },
-    { "id": "crowbar", "name": "鉄梃", "kind": "gear", "notes": "扉や箱をこじ開ける力仕事+2", "price": 10 }
+    { "id": "crowbar", "name": "鉄梃", "kind": "gear", "notes": "扉や箱をこじ開ける力仕事+2", "price": 10 },
+    {"id": "g_flashlight", "name": "懐中電灯", "kind": "gear", "notes": "松明より明るく、片手で消せる", "price": 0, "summonOnly": true},
+    {"id": "g_first_aid_box", "name": "救急箱", "kind": "consumable", "effect": {"heal": "1d6+3"}, "price": 0, "summonOnly": true},
+    {"id": "g_energy_drink", "name": "栄養ドリンク", "kind": "consumable", "effect": {"mp": "1d6"}, "price": 0, "summonOnly": true},
+    {"id": "g_multitool", "name": "十徳ナイフ", "kind": "gear", "notes": "細工・錠前+1、錠前道具の代わりになる", "price": 0, "summonOnly": true},
+    {"id": "g_cup_noodles", "name": "カップ麺", "kind": "consumable", "effect": {"heal": "1d3"}, "price": 0, "summonOnly": true},
+    {"id": "g_smoke_ball", "name": "煙玉", "kind": "gear", "notes": "逃げる・隠れる判定+2。1回で使い切る", "price": 0, "summonOnly": true},
+    {"id": "g_rubber_duck", "name": "ゴムのアヒル", "kind": "gear", "notes": "鳴る。それだけ", "price": 0, "summonOnly": true},
+    {"id": "g_panacea", "name": "万能薬", "kind": "consumable", "effect": {"heal": "2d6+2", "cure": "all"}, "price": 0, "summonOnly": true}
   ]
 }

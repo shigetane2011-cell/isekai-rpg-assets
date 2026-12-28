@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { buildRules, validateCharacter, isValidSkillPoints } from '../engine/points.mjs';
 import { checkRuleData, checkWorld, checkScenario, worldExtension } from '../engine/validate.mjs';
 import { checkTemplate } from '../engine/gacha.mjs';
+import { checkFateTemplate } from '../engine/fate.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
@@ -30,6 +31,11 @@ report('ルールデータ', base.errors, base.notes);
 {
   const r = checkTemplate(readJson(join(ROOT, 'data/templates/world-gacha.json')), base.ctx.originIds);
   report('世界ガチャの抽選表 data/templates/world-gacha.json', r.errors, r.notes);
+  const f = checkFateTemplate(readJson(join(ROOT, 'data/templates/character-gacha.json')), {
+    origins: data.origins.origins, encounterIds: new Set(data.origins.encounters.map((e) => e.id)),
+    traitIds: base.ctx.traitIds, skillIds: base.ctx.skillIds, cheatCount: data.reincarnation.reincarnation.filter((t) => t.cheat).length,
+  });
+  report('転生ガチャの抽選表 data/templates/character-gacha.json', f.errors, f.notes);
 }
 
 // 組み込みのワールド（シナリオの点検で参照する）

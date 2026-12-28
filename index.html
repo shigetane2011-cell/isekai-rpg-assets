@@ -33,6 +33,7 @@
     </div>
     <div class="toolbar create-only">
       <button class="btn primary" id="btn-save">保存</button>
+      <button class="btn" id="btn-fate" aria-expanded="false" aria-controls="fate-sec">転生ガチャ</button>
       <button class="btn" id="btn-library" aria-expanded="false" aria-controls="library-sec">保存済み</button>
       <button class="btn" id="btn-new">新規作成</button>
       <span class="chip" id="storage-chip">保存先を確認中…</span>
@@ -49,14 +50,17 @@
     </div>
   </section>
 
+  <section class="sheet" id="fate-sec" aria-label="転生ガチャ" hidden></section>
+
   <p class="status" id="status" role="status" aria-live="polite"></p>
 
   <div class="layout">
     <main class="sheet">
       <div class="sec">
         <div class="notice" id="sample-notice" hidden>
-          <span>見本のキャラクター「ユウト」を表示しています。書き換えて使うか、「新規作成」で白紙から始められます。</span>
-          <button class="btn small" id="btn-dismiss-sample">見本のまま続ける</button>
+          <span>見本のキャラクター「ユウト」を表示しています。運命を引いて作るか、「新規作成」で白紙から始められます。</span>
+          <span class="row-actions"><button class="btn small primary" id="btn-fate-2">転生ガチャで作る</button>
+          <button class="btn small" id="btn-dismiss-sample">見本のまま続ける</button></span>
         </div>
         <div class="field">
           <label for="f-world">世界</label>

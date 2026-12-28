@@ -48,7 +48,9 @@
 - **固定またはレベル制**：コストは `cost + costPerLevel × レベル`。固定なら `cost` だけを書く。魔法適性のように「基本5pt＋1レベル10pt、レベル0から」というものは、`cost` と `costPerLevel` の両方を書き、`minLevel: 0` にする。
 - **選択式**：`options: [{ id, label, cost }]`。
 
-欠点のコストは負の数で書く。内容を自分で書く必要があるもの（誓い、宿敵など）には `requiresDetail: true` をつける。他の特徴が前提のもの（魔力過多には魔法適性が要る）には `requiresTrait` を書く。
+欠点のコストは負の数で書く。内容を自分で書く必要があるもの（誓い、宿敵など）には `requiresDetail: true` をつける。他の特徴が前提のもの（魔力過多には魔法適性が要る）には `requiresTrait`、一緒に取れないものには `excludes`（idの配列）を書く。
+
+転生技能は、このほかに分類 `group`（ファイル先頭の `groups` のid）、元になった記事のチート `cheat: { name, note }`、PVPでの扱い `pvp` を持つ。相手のPCに効くものは `pvp` が必須。代償は説明文に「代償：…」と書く（画面はここで区切って色を変える）。装備で `summonOnly: true` のものは、技能で呼び出したときだけ手に入り、作成時には買えない。
 
 #### 効果の種類
 
@@ -64,13 +66,19 @@
 | `skillCostTier` | 選んだ分類の技能の難度を軽くする（天賦の才） | コード |
 | `customSkill` | 独自の技能を持ち込む（前世の知識） | コード |
 | `resource` | 所持金などの倍率 | コード |
-| `reroll` | 振り直しの回数 | コード（回数を数える） |
+| `power` | 回数や支払いのある力。`mode: boost` は別の行動に添えて有利にし、`mode: act` はそれ自体が1つの行動になる | **AIが使う場面を読み取り**、回数・支払い・判定・結果はコード |
+| `reroll` | 失敗の振り直し（`force` なら成功に変える、`scope: defense` なら防御で自動） | コード（使うかはプレイヤーが選ぶ） |
+| `evade` / `rewind` | 攻撃を自動でかわす（絶対回避）／倒れたら行動の前に戻る（死に戻り） | コード |
+| `regen` / `income` | 休んだときの回復の倍率や自動回復／冒険の始めと一晩ごとの収入 | コード |
+| `skillFloor` | 分類の技能すべてを、最低でも決まった値で使える（武器マスター） | コード |
 | `growthBonus` | 成長ポイントの増加 | コード |
 | `unlock` | 技能群を習得可能にする | コード |
 | `situational` | 条件（`applies`）に当てはまる判定で±値 | **AIが該当を判断**し、数値はコードが足す |
 | `urge` | 決まった場面（`when`）で衝動判定を求める | **AIが場面を判断**し、判定はコードが振る |
 | `companion` | 同行するNPC（契約精霊） | AIがNPCとして動かす |
 | `narrative` | 数値を持たない効果 | AIが描写で扱う |
+
+`power` の主な項目：`uses`（1つの冒険での回数）、`mp` / `hp` / `money`（支払い）、`bonus`（添えた行動への修正）、`skill`（力の判定に使う技能か能力値）、`target`（any／monster／defeated）、`resist`（相手の抵抗）、`onSuccess`（成功したときに起きることの列）、`backlash`（反動）、`versus`（PC相手のときの置き換え）、`when`（AIに渡す使いどころ）。帳簿（残り回数・支払い・印）は `engine/powers.mjs`、解決は `engine/resolve.mjs` が受け持つ。
 
 `perLevel: true` なら値にレベルを掛ける。選択式の特徴は `valueByOption` で選択肢ごとに値を書ける。
 
@@ -109,11 +117,15 @@
   "type": "transferred",
   "past": { "name": "佐藤 悠斗", "age": "29歳", "occupation": "製薬会社の研究員", "trigger": "徹夜明けの駅のホームで意識を失った" },
   "encounter": { "who": "none", "words": "誰にも会わなかった。気づくと森にいた" },
-  "present": { "appearance": "前世のまま", "age": "29歳", "standing": "身元不明の流れ者" },
+  "present": { "race": "人間", "appearance": "前世のまま", "age": "29歳", "standing": "身元不明の流れ者" },
   "regret": "実家の母に連絡できなかった",
   "goal": "誰かの役に立つ薬を作る"
 }
 ```
+
+転生ガチャで作ったキャラクターは `origin.fate` に引いた結果 `{ seed, method, race, job, traits, skills, cheats }` を持つ。`method`・`race`・`job` は `{ name, note }`、`traits`・`skills` は勧めるもののid、`cheats` はガチャで選んだ転生技能のid（AIの配分案でも外さない）。`present.race`（種族）は描写のための文字で、数値には影響しない。
+
+冒険の間だけの記録は `state` に入る：`used`（力ごとの使った回数）、`marks`（反動や変身などの一時的な印。`{ name, until, left, mods }`）、`borrowed`（奪った・真似た技能）。
 
 `worldId` はキャラクターの世界で、技能・特徴・装備はその世界のルール（ワールドの追加・制限を反映したもの）で計算する。`type` は `data/rules/origins.json` の転生の型（現地人 `native`、覚醒者 `awakened`、生まれ直し `reborn`、転移 `transferred`、召喚 `summoned`、憑依 `possessed`、その他 `other`）で、世界の `allowedOrigins` にあるものだけ選べる。`past.world` は前世の世界で、転生の向きは問わない。現地人は前世の欄を持たず、転生技能を取れず、特徴「土地の者」（`grantedBy: native`）が自動で付く。覚醒者は前世の欄の代わりに `awakening`（覚醒のきっかけ）を持ち、転生技能を「覚醒スキル」として取れる（`requiresPastLife` の付いた「前世の知識」は取れない）。型の定義の `reincarnated` は前世があるか、`specialSkills` は転生技能を取れるかを表す、`encounter.who` は同じファイルの `encounters` のid。型ごとに「よくある特徴」（`suggestedTraits`）と、GMが物語に使う観点（`gmHooks`）が定義されている。`concept` は人物像（性格や振る舞い）を書く欄で、前世や転生の事情は `origin` に書く。
 
@@ -150,6 +162,17 @@
 - `axes`：要素の一覧。`secret: true` の要素（魔王の実態、神々の関与）は、真相をGMだけの欄に書かせる。
 
 組み合わせは 5型 × 5×5×5×30×5 ＝ 93,750通り。抽選は `engine/gacha.mjs` がコードで行い、AIには引かせない。要素ごとに独立した乱数を使うので、同じシード値なら必ず同じ骨格になり、要素どうしは連動しない。選択肢を足したり直したりするときは、この表だけを変える（数が変わると、同じシード値の結果も変わる）。
+
+### 転生ガチャの抽選表
+
+`data/templates/character-gacha.json` は、キャラクターの運命を引くための表である。転生方法20・種族20・境遇30は同じ記事のテンプレによる。
+
+- `methods`：転生の仕方。`origin` が転生の型のid。世界の `allowedOrigins` にない型のものは引かれない。記事の20に、覚醒者の8つと現地人の1つを足した。
+- `races` / `animals`：種族。`match` の言葉がワールドの種族名と合えば、その世界の呼び名を使う。合うものがなければ「珍しい種族」の印が付く。現代の世界では人間だけになる。動物転生は `animals` から引く。
+- `jobs`：境遇。`modern` は現代の世界での言い換え。
+- `cheatCandidates`：チートの候補を何枚出すか。
+
+抽選は `engine/fate.mjs` がコードで行う。世界ガチャと同じ仕組みで、同じ世界と同じシード値なら同じ結果になり、要素どうしは連動しない。1つだけ引き直したり、選んで決めたりもできる。
 
 ルールは「本体 → ワールド → シナリオ」の順に重ねる（`engine/points.mjs` の `buildRules(data, ワールドの拡張, シナリオの拡張)`）。ワールドが使えなくしたものは、シナリオでも使えない。ワールドとシナリオの拡張のidは衝突してはならない。
 
