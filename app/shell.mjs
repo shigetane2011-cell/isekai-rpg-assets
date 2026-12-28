@@ -1,13 +1,13 @@
 // 画面の切り替え。どれも同じページなので、保存領域を共有する。
 //   #world：ワールド工房（GM役）　#create：転生者登録票（プレイヤー）　#scenario：シナリオ工房（GM役）　#play：冒険
-import './charcreator/main.mjs';
+import { showCreate } from './charcreator/main.mjs';
 import { setHero, showHero } from './hero.mjs';
 import { PAGE_ART } from './art.mjs';
 import { showPlay, playState, restorePlay } from './session/main.mjs';
 import { showWorld, worldState, restoreWorld } from './workshop/world.mjs';
 import { showScenario, scenarioState, restoreScenario } from './workshop/scenario.mjs';
 
-const VIEWS = { world: showWorld, create: null, scenario: showScenario, play: showPlay };
+const VIEWS = { world: showWorld, create: showCreate, scenario: showScenario, play: showPlay };
 
 setHero('world', { art: PAGE_ART.world, title: 'ワールド工房', lead: '遊ぶ世界を作ります。ガチャで引くか、思いつきを書いてAIに下書きしてもらえます。' });
 setHero('create', { art: PAGE_ART.create, title: '転生者登録票', lead: 'どの世界で、どんな人として遊ぶかを決めます。' });

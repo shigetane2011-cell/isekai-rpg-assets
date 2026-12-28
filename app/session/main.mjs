@@ -110,15 +110,18 @@ async function loadCharacters() {
   st.characters = [...chars, ...(sample ? [{ ...sample, id: null, _sample: true }] : [])];
   st.pickChar = Math.min(st.pickChar ?? 0, st.characters.length - 1);
   // キャラクターごとの世界を読み、その世界のルールで作成ルール上の問題を数える
-  st.issues = new Map();
+  // 世界は工房で手直しされているかもしれないので、開くたびに読み直す
+  const issues = new Map();
+  const worlds = new Map();
   for (const [i, ch] of st.characters.entries()) {
     const wid = ch.worldId ?? DEFAULT_WORLD;
-    if (!st.worlds.has(wid)) st.worlds.set(wid, await getWorld(wid));
-    const world = st.worlds.get(wid);
-    if (!world) { st.issues.set(i, [`世界「${wid}」が見つかりません`]); continue; }
+    if (!worlds.has(wid)) worlds.set(wid, await getWorld(wid));
+    const world = worlds.get(wid);
+    if (!world) { issues.set(i, [`世界「${wid}」が見つかりません`]); continue; }
     const phase = ch.history?.length ? 'play' : 'creation';
-    st.issues.set(i, validateCharacter(rulesFor(st.data, world, null), ch, { phase }).errors);
+    issues.set(i, validateCharacter(rulesFor(st.data, world, null), ch, { phase }).errors);
   }
+  Object.assign(st, { issues, worlds });
 }
 
 async function pickCharacter(i) {

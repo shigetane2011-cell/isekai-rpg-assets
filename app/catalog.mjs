@@ -47,10 +47,11 @@ export function characterGacha() {
 /**
  * ワールドの一覧。各要素は { id, title, genre, summary, source: 'builtin' | 'mine' | 'shared' }。
  * shared を true にすると、ほかの人が卓で使っている自作の世界も含める（キャラクター作成用）。
+ * 自作の一覧を読めないときは組み込みだけを返す。strict を true にすると、代わりに失敗を知らせる。
  */
-export async function listWorlds({ shared = false } = {}) {
+export async function listWorlds({ shared = false, strict = false } = {}) {
   const [b, store] = await Promise.all([builtin(), createStore()]);
-  const mine = await store.worlds.list().catch(() => []);
+  const mine = await store.worlds.list().catch((e) => { if (strict) throw e; return []; });
   return [
     ...b.worlds.map((w) => ({ ...w, source: 'builtin' })),
     ...mine.map((w) => ({ id: w.id, version: w.version, title: w.title, genre: w.genre, summary: w.summary, cover: w.backgrounds?.[0], source: 'mine', updatedAt: w.updatedAt })),

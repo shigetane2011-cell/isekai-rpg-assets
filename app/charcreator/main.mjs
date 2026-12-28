@@ -134,8 +134,8 @@ function keepIncident() {
 async function applyWorld(id) {
   let world = await getWorld(id).catch(() => null);
   if (!world) {
-    if (id !== DEFAULT_WORLD) setStatus(`世界「${id}」が見つからないため、${DEFAULT_WORLD} として扱います。`, true);
     world = await getWorld(DEFAULT_WORLD);
+    if (id !== DEFAULT_WORLD) setStatus(`選んでいた世界が見つからないので、「${world.title}」に変えました。`, true);
   }
   state.world = world;
   state.rules = buildRules(state.data, worldExtension(world));
@@ -1100,10 +1100,31 @@ async function boot() {
   renderProposal();
 }
 
+/** 世界の一覧を読み直す。選んでいる世界が工房で手直しされていたら中身も入れ替え、消されていたら知らせる。 */
+async function refreshWorlds() {
+  let list;
+  try { list = await listWorlds({ shared: true, strict: true }); } catch {
+    setStatus('自作の世界の一覧を読み込めませんでした。少し待ってから、この画面を開き直してください。', true);
+    return;
+  }
+  // 卓の世界は、一覧を読めなかっただけかもしれないので、選んでいるものは残す
+  const old = state.world?.source === 'shared' && !list.some((w) => w.id === state.world.id) ? state.worldList.find((w) => w.id === state.world.id) : null;
+  state.worldList = old ? [...list, old] : list;
+  const now = state.worldList.find((w) => w.id === state.ch.worldId);
+  if (now?.id === state.world?.id && (now?.updatedAt ?? '') === (state.world?.updatedAt ?? '')) renderWorldField();
+  else await applyWorld(state.ch.worldId);
+}
+
+/** 登録票の画面を開いたとき。工房で保存した世界が、ページを読み直さなくても選べるようにする。 */
+export async function showCreate() {
+  await booted;
+  if (state.ch) await refreshWorlds();
+}
+
 /** 冒険の画面から「この世界のキャラクターを作る」で来たとき。書きかけがあれば、世界は切り替えずに案内だけする。 */
 export async function createFor(world) {
   await booted;
-  state.worldList = await listWorlds({ shared: true }).catch(() => state.worldList);
+  await refreshWorlds();
   if (state.isSample || isPristine(state.ch)) {
     // 卓の世界なら、そこで起きている異変に関わる人として作り始める
     loadCharacter({ ...blankCharacter(), worldId: world.id, incident: world.activeIncidents?.[0]?.id ?? '' });
