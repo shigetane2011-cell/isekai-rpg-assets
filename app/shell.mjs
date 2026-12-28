@@ -9,9 +9,9 @@ import { showScenario, scenarioState, restoreScenario } from './workshop/scenari
 
 const VIEWS = { world: showWorld, create: null, scenario: showScenario, play: showPlay };
 
-setHero('world', { art: PAGE_ART.world, title: 'ワールド工房', lead: '世界をひとつ引くか、ひとことの構想から書き起こす。' });
-setHero('create', { art: PAGE_ART.create, title: '転生者登録票', lead: 'どの世界に、どんなあなたで降り立つかを決める。' });
-setHero('scenario', { art: PAGE_ART.scenario, title: 'シナリオ工房', lead: '世界の上で遊ぶ、一回分の冒険を用意する。' });
+setHero('world', { art: PAGE_ART.world, title: 'ワールド工房', lead: '遊ぶ世界を作ります。ガチャで引くか、思いつきを書いてAIに下書きしてもらえます。' });
+setHero('create', { art: PAGE_ART.create, title: '転生者登録票', lead: 'どの世界で、どんな人として遊ぶかを決めます。' });
+setHero('scenario', { art: PAGE_ART.scenario, title: 'シナリオ工房', lead: '選んだ世界で遊ぶシナリオを作ります。' });
 
 function route() {
   const name = location.hash.slice(1);

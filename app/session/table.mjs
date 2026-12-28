@@ -473,7 +473,7 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
       if (s.clash || (!all && (standing(s.pcs[id]) || hasHostile(setActor(s, id))))) return null;
       const names = partyOf(s).filter((x) => (all || x.id === id) && !standing(x.pc)).map((x) => x.pc.name || '名前なし').join('と');
       wakeParty(s, all ? null : [id]);
-      return { s, entries: [{ type: 'system', narration: all ? `どれほど時間が経ったのか。${names}は冷たい地面の上で目を覚ました。襲ってきた者の姿はもうない。体じゅうが痛むが、まだ生きている。` : `${names}の運命は、まだ尽きていなかった。冷えきった体に息が戻り、ゆっくりと目を開ける。` }] };
+      return { s, entries: [{ type: 'system', narration: all ? `${names}は、しばらくたってから地面の上で目を覚ました。襲ってきた相手はもういない。体じゅうが痛い。` : `${names}は息を吹き返し、目を開けた。体はすっかり冷えている。` }] };
     }),
 
     /** 自分だけが知る行動を、みんなに明かす。 */

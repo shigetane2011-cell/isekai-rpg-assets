@@ -157,7 +157,7 @@ const STEPS = {
       narration = sp.narration;
       effects = parseEffects(sp.effectsText);
     } catch (e) {
-      narration = `（描写を用意できませんでした：${e.message}）${gmTexts.length ? '\nまわりで何かが動いた。くわしくは、次の描写で語られる。' : ''}`;
+      narration = `（描写を用意できませんでした：${e.message}）${gmTexts.length ? '\nまわりで何か起きています。続きは次の場面で出ます。' : ''}`;
       s.pendingGmTexts = gmTexts;
     }
     // 誰が受け取るのかが決まっていない効果と、持ち物を動かす効果（奪い合いはエンジンが済ませている）は使わない

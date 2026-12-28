@@ -1,5 +1,5 @@
 // ワールドとシナリオをAIに下書き・手直しさせるプロンプト。返答はJSONオブジェクト1つ。
-import { worldBlock } from '../session/prompts.mjs';
+import { worldBlock, PLAIN } from '../session/prompts.mjs';
 import { describeDraw } from '../../engine/gacha.mjs';
 
 const ATTR = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
@@ -64,6 +64,7 @@ ${task}
 
 ## 書き方
 - プレイヤーに見せる情報（summary, genre, tone, technology, magic, regions, factions, peoples, religion, history, glossary）と、GMだけが知る情報（gmGuide, secrets）を分ける。secrets には物語の核になる真相を1〜3文で書く。
+${PLAIN}
 - 地域・勢力・種族はそれぞれ2〜5個。勢力には転生者への態度（stance）を書く。用語集は3〜8語。
 - allowedOrigins は次の転生の型から、この世界で起こりうるものを選ぶ。現地人（native）は基本的に含める。転生者が来ない世界なら arrivals を false にし、native だけ（現代人が力に目覚める世界なら awakened も）にする。
 ${originList(data)}
@@ -81,6 +82,8 @@ ${WORLD_SHAPE}`;
 
 const SCENARIO_RULES = (rules, backgrounds) => `## シナリオの書き方
 - シナリオは「台本」ではなく「事実と状況の集まり」。分岐を書き込まず、場所・人物・手がかり・条件を用意する。プレイヤーは想定外の行動をとるので、GM（AI）が即興できる材料を書く。
+${PLAIN}
+- 導入（start.introduction）は、PCがいまどこにいて、まわりで誰が何をしているかを書く。gmText は描写の材料なので、起きることだけを書く。結末（endings）の text は、そのあと何がどうなったかを書いて終わる。
 - 1人でも遊べるようにする。戦闘だけでなく、交渉・隠密・知恵・技能で切り抜けられる道を必ず用意する。
 - 場所（locations）は各場所に public（PCに見える描写）と secret（GMだけが知ること）を書く。出口（exits）の condition でフラグによる通行条件を付けられる。通れない間は参加者の画面に出ない（隠し道になる）。閉じた門のように、通れなくても在ることが見て分かる出口だけ "hidden": false を付ける。手がかり（clues）の discover は {"skill":"技能id","modifier":数}、判定なしで分かるなら null。setsFlag で見つけたときにフラグを立てられる（道が開く、など）。危険（hazards）はその場所に初めて入ったときに1回だけ判定される。
 - NPC・魔物（npcs）は public / secret / motivation / knows / attitude（hostile / unfriendly / neutral / favorable / friendly）を持つ。戦う可能性があるものには statblock を書く：{"hp":数,"dr":数,"speed":数,"dodge":数,"will":数,"per":数,"ht":数,"attacks":[{"name":"","skill":命中の技能値（整数）,"damage":"1d6+1","reach":["engaged"]}],"skills":{"技能id":数},"tags":[]}。目安：一般人HP10・回避8、手強い敵HP15〜20・技能値12〜14、ボスHP20〜30・防護点2〜4。最初から襲ってくる敵は少なくし、威嚇（unfriendly）から始めて、PCの行動で敵対に変わる形を好む。助けた子どもや道案内のように、途中から一行について歩く人には "follow":条件 を書く（条件を満たしている間、一行と一緒に場所を移る）。

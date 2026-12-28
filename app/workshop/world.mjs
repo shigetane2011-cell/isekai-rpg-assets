@@ -132,10 +132,10 @@ function renderGacha() {
   const ai = aiBox(st.ai, {
     title: '足したい希望があれば（なくてもよい）',
     placeholder: '例：海の上の町を舞台にしたい。暗すぎないように',
-    buttonLabel: 'この骨格で世界を書いてもらう',
+    buttonLabel: 'この設定で世界を書いてもらう',
     available: st.gm?.available,
     optional: true,
-    hint: 'AIが名前・地域・勢力・歴史・秘密までひとそろい書きます。同じ骨格でも、文章は書くたびに変わります。',
+    hint: '名前・地域・勢力・歴史・秘密まで、AIがまとめて書きます。同じ設定でも、文章は毎回変わります。',
     run: async (text, signal) => {
       const draw = structuredClone(g.draw);
       const { type, items, incidents } = describeDraw(st.template, draw);
@@ -263,7 +263,7 @@ function renderEditor() {
     !st.maker ? null
       : h('div', { class: 'sec gm-only' },
         h('h3', {}, 'GMだけが知ること（参加者には見せない）'),
-        w.gacha ? h('p', { class: 'hint' }, `世界ガチャの骨格：${w.gacha.type}／${w.gacha.items.map((i) => `${i.label}「${i.name}」`).join('、')}`) : null,
+        w.gacha ? h('p', { class: 'hint' }, `世界ガチャで引いた設定：${w.gacha.type}／${w.gacha.items.map((i) => `${i.label}「${i.name}」`).join('、')}`) : null,
         textArea(w, 'gmGuide', 'GMへの指示', { readonly: ro, rows: 3, onChange: changed }),
         textArea(w, 'secrets', '世界の秘密', { readonly: ro, rows: 3, onChange: changed })),
     h('div', { class: 'sec' },

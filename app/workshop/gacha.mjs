@@ -27,7 +27,7 @@ export function gachaPanel(template, g, { render, ai, busy }) {
   return h('section', { class: 'sheet ws-editor gacha' },
     h('div', { class: 'sec' },
       h('h2', {}, '世界ガチャ'),
-      h('p', { class: 'hint' }, `好きな言葉をシード値にすると、${worldTotal(template)}通りの中から世界の骨格がひとつ決まります。同じシード値なら、いつ誰が引いても同じ骨格です。`),
+      h('p', { class: 'hint' }, `好きな言葉をシード値にすると、${worldTotal(template)}通りの中から世界の大まかな設定が決まります。同じシード値なら、誰が引いても同じ結果です。`),
       h('div', { class: 'gacha-form' },
         h('div', { class: 'field' }, h('label', { for: 'gacha-seed' }, 'シード値'), seed),
         h('div', { class: 'field' }, h('label', { for: 'gacha-type' }, '世界の型'), type)),

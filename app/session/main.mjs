@@ -362,7 +362,7 @@ function paint(el) {
   }
   if (!st.s) {
     const world = st.worlds?.get(st.characters?.[st.pickChar]?.worldId ?? DEFAULT_WORLD);
-    setHero('play', { art: looksModern(world) ? PAGE_ART.lobbyModern : PAGE_ART.lobby, title: '冒険', lead: 'キャラクターとシナリオを選んで、GMと物語を始める。' });
+    setHero('play', { art: looksModern(world) ? PAGE_ART.lobbyModern : PAGE_ART.lobby, title: '冒険', lead: 'キャラクターとシナリオを選ぶと、冒険を始められます。' });
     el.replaceChildren(...renderLobby().filter(Boolean));
     return;
   }
@@ -577,7 +577,7 @@ async function wakeUp() {
   const s = st.s;
   wakeParty(s);
   const start = st.log.length;
-  pushLog({ type: 'system', narration: 'どれほど時間が経ったのか。あなたは冷たい地面の上で目を覚ました。襲ってきた者の姿はもうない。体じゅうが痛むが、まだ生きている。' });
+  pushLog({ type: 'system', narration: 'しばらくたってから、あなたは地面の上で目を覚ました。襲ってきた相手はもういない。体じゅうが痛い。' });
   await persist(start);
   render();
 }

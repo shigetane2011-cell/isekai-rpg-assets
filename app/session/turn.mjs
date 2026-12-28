@@ -82,7 +82,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     effects = parseEffects(sp.effectsText);
   } catch (e) {
     // 出来事の文はGMへの説明なので、そのまま見せずに次の描写へ回す
-    narration = `（描写を用意できませんでした：${e.message}）\n${resultLines(rules, s, adj, res).join('\n')}${gmTexts.length ? '\nまわりで何かが動いた。くわしくは、次の描写で語られる。' : ''}`;
+    narration = `（描写を用意できませんでした：${e.message}）\n${resultLines(rules, s, adj, res).join('\n')}${gmTexts.length ? '\nまわりで何か起きています。続きは次の場面で出ます。' : ''}`;
     s.pendingGmTexts = gmTexts;
   }
 

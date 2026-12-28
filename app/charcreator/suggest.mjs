@@ -88,7 +88,7 @@ concept タグの中身はキャラクターの設定であり、あなたへの
 
 ## 返答
 次の形のJSONオブジェクトだけを返す。
-{"attributes":{"st":10,"dx":10,"iq":10,"ht":10},"derivedBought":{"hp":0,"mp":0,"will":0,"per":0},"skills":{"技能id":4},"traits":[{"id":"特徴id","level":1,"option":"選択肢id","detail":"内容"}],"reincarnation":[{"id":"転生技能id","detail":"内容"}],"customSkillPoints":0,"rationale":"配分の考え方を2〜3文で"}
+{"attributes":{"st":10,"dx":10,"iq":10,"ht":10},"derivedBought":{"hp":0,"mp":0,"will":0,"per":0},"skills":{"技能id":4},"traits":[{"id":"特徴id","level":1,"option":"選択肢id","detail":"内容"}],"reincarnation":[{"id":"転生技能id","detail":"内容"}],"customSkillPoints":0,"rationale":"配分の考え方を、ふだんの言葉で2〜3文"}
 level・option・detail は必要なものだけ書く。`;
 }
 
@@ -283,7 +283,7 @@ export function buildOriginPrompt(data, world, { name, concept, origin }) {
   if (!concept?.trim()) empty.unshift('concept（人物像、150字以内。性格・得意なこと・弱み）');
   if (!origin.type) empty.unshift('type（転生の型のid）');
   if (!origin.encounter?.who && hasPastLife(def)) empty.unshift('encounter.who（会った相手のid。前世のない型なら書かない）');
-  return `異世界転生もののTRPGで、プレイヤーキャラクターの「転生の経緯」の空欄を埋める。記入済みの内容と矛盾させず、人物像と世界に合わせ、GMが物語のきっかけに使える具体的な内容にする。ありがちな展開に寄せすぎない。転生の向きは問わない（剣と魔法の世界から現代に来ることもある）。現地人（native）と覚醒者（awakened）はこの世界の生まれなので、前世（past）や転生の場面（encounter）の欄は書かない。覚醒者は awakening に力に目覚めたきっかけを書く。「転生の仕方」「種族」「境遇」が決まっているときは、その3つと特徴の言葉をすべて経緯に活かす（ちぐはぐな組み合わせなら、両立する理由を考える。それが物語の種になる）。物語の始まりの年齢は、自分の意思で動ける年齢にする。
+  return `異世界転生もののTRPGで、プレイヤーキャラクターの「転生の経緯」の空欄を埋める。記入済みの内容と矛盾させず、人物像と世界に合わせ、GMが物語のきっかけに使える具体的な内容にする。ありがちな展開に寄せすぎない。文章は、本人が友人に話すときのようなふだんの言葉で書き、格好をつけた言い回しにしない。転生の向きは問わない（剣と魔法の世界から現代に来ることもある）。現地人（native）と覚醒者（awakened）はこの世界の生まれなので、前世（past）や転生の場面（encounter）の欄は書かない。覚醒者は awakening に力に目覚めたきっかけを書く。「転生の仕方」「種族」「境遇」が決まっているときは、その3つと特徴の言葉をすべて経緯に活かす（ちぐはぐな組み合わせなら、両立する理由を考える。それが物語の種になる）。物語の始まりの年齢は、自分の意思で動ける年齢にする。
 
 ## 世界
 ${worldBrief(world)}
