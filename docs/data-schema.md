@@ -8,7 +8,7 @@
 | ルールデータ | `data/rules/*.json` | ときどき（技能の追加、コストの調整） |
 | ワールド | `worlds/<id>/world.json`（組み込み）、保存先の保管庫（自作） | 世界を足すたび |
 | シナリオ | `scenarios/<id>/scenario.json`（組み込み）、保存先の保管庫（自作） | シナリオを足すたび |
-| セッション | Artifactの共有データベース | プレイ中ずっと |
+| セッション | Artifactのデータベース（1人用は本人専用、複数人の卓は共有） | プレイ中ずっと |
 
 すべてのデータは `node tools/validate.mjs` で点検できる。点検に通らないものは公開しない。
 
@@ -277,21 +277,41 @@
 
 `{uid}` がない参加者（組織外の編集者など）は、端末内に保存する。
 
-### 複数人用（設計）
+### 複数人用（実装済み）
 
-セッションはArtifactの共有データベース（`db` 機能）に置く。パスと中身は次のとおり。
+複数人の卓は、共有の領域に置く。`{席}` は参加するときに作る席のid。
 
-| パス | 中身 |
+| パス | 中身 | 書く人 |
+|---|---|---|
+| `sessions/{sid}` | 卓の札。一覧に出す要点だけ（題名、世界、状態、参加者の名前、いま番の席、結末） | 卓を立てた人、手番ロックを持つ端末、席の本人（`people` の自分の分） |
+| `sessions/{sid}/parts/state` | 冒険の状態（下記） | 手番ロックを持つ端末 |
+| `sessions/{sid}/log/{0000〜}` | ログを20件ずつまとめた文書 `{ entries: [...] }` | 手番ロックを持つ端末 |
+| `sessions/{sid}/seats/{席}` | `{ by: [識別子…], pc, joinedAt, left?, growth? }`。`by` に自分の識別子がある席が自分の席 | 本人 |
+| `sessions/{sid}/moves/{席}` | 書いた行動 `{ id, text, at }`。`text` が空なら取り下げ | 本人 |
+| `sessions/{sid}/talk/{席}` | 相談の発言 `{ items: [{ at, text }] }`（新しい50件） | 本人 |
+| `sessions/{sid}/lock/turn` | 手番ロック（`acquire` によるリース）と、解決中の表示に使う `{ by, label, until, pid? }` | ロックを取る端末 |
+| `worlds/{wid}` | 卓で共有した自作の世界。`secrets`・`gmGuide`・`gacha` を除いた写し。`{wid}` は `元のid_作った人の印` | 卓を立てた人 |
+
+「書く人」は画面の側の決まりで、データベースの規則で強制してはいない。
+
+冒険の状態は `initParty` が作る。1人用との違いは次のとおり。
+
+| 項目 | 中身 |
 |---|---|
-| `sessions/{sid}` | シナリオidと版、ルールの版、参加者、モード（探索・戦闘・PVP）、現在地、フラグ、手番、あらすじ、PVP設定 |
-| `sessions/{sid}/chars/{uid}` | そのプレイヤーのキャラクター（上の形式）と現在の状態 |
-| `sessions/{sid}/npcs/{npcId}` | NPCの現在の状態（HP、態度、位置、生死） |
-| `sessions/{sid}/log/{chunk}` | ログを20件ずつまとめた文書（1件：時刻、行動者、行動文、裁定、出目、結果、描写、公開範囲、捨てた効果） |
-| `sessions/{sid}/sealed/{round}_{uid}` | PVPの封印提出：最初はハッシュだけ、開示後に本文とsalt |
-| `data/users/{uid}/sealed/{sid}_{round}` | 開示前の行動文とsalt（本人だけが読める） |
-| `sessions/{sid}/lock` | 解決処理の手番ロック（db の `acquire` によるリース） |
-| `data/users/{uid}/library/characters/{cid}` | 保管中のキャラクター（本人だけが読める） |
+| `kind` | `"party"` |
+| `status` | `lobby`（控室）/ `active` / `down`（全員が倒れた）/ `ended` |
+| `members` | PCのid（`pc1`、`pc2`…）を加わった順に並べたもの。抜けても番号は使い回さない |
+| `pcs` | `{ pc1: キャラクターと現在の状態 }`。抜けたPCは `away: true` |
+| `seatOf` | `{ pc1: 席のid }` |
+| `actor` | いま行動している（最後に行動した）PC |
+| `acted` / `round` | この巡で行動を終えたPC / 終わった巡の数 |
+| `done` | `{ pc1: 最後に解決した行動のid }`。`moves` のidと同じなら解決済み |
+| `rev` | 書き込みごとに1つ増える通し番号。先を越されたかの確認に使う |
+| `clueOwner` | ひそかに見つけた手がかりと、それを知るPC |
+| `secretNotes` | ひそかな行動の要約と、それを知るPC（新しい20件。GMのAIに渡す） |
 
-`{uid}` は `user` 機能の `id()` である。組織外の参加者は `id()` が null のことがあり、その場合キャラクターは端末内に保管する（`architecture.md` 4章）。
+エンジンの中では、`s.pc` が `s.pcs[s.actor]` と同じものを指す。保存するときは `packParty` で外し、読んだら `setActor` で戻す。ログの1件には、行動した人（`who`、`pid`）と公開範囲（`visibility`：`all` / `actor`）が加わり、種類に `pass`（様子を見た・飛ばした・別れた）が増える。
 
-ログは20件ずつ1文書にまとめる（1文書の上限は256KiB、1つのArtifactのデータベースは25,000文書まで）。セッションには、開始した時点のシナリオを写して持たせ、`scenarioVersion` と `rulesVersion` も記録する。
+PVPの段階で足すもの：`sessions/{sid}/sealed/{round}_{席}`（最初はハッシュだけ、開示後に本文とsalt）と、`data/users/{uid}/sealed/{sid}_{round}`（開示前の本文とsalt。本人だけが読める）。
+
+1文書の上限は256KiB、1つのArtifactのデータベースは25,000文書までである。

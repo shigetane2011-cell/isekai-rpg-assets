@@ -212,7 +212,7 @@ function renderWorldField() {
   paintBackdrop();
   const sel = $('#f-world');
   if (!sel) return;
-  sel.replaceChildren(...state.worldList.map((w) => h('option', { value: w.id, selected: w.id === state.ch.worldId }, `${w.title}${w.source === 'mine' ? '（自作）' : ''}`)));
+  sel.replaceChildren(...state.worldList.map((w) => h('option', { value: w.id, selected: w.id === state.ch.worldId }, `${w.title}${{ mine: '（自作）', shared: '（卓の世界）' }[w.source] ?? ''}`)));
   const w = state.world;
   const re = w?.reincarnation ?? {};
   const types = allowedOrigins(state.data, w).map((o) => o.name).join('・');
@@ -1006,7 +1006,7 @@ async function boot() {
     return;
   }
   $('#rules-version').textContent = state.data.core.rulesVersion;
-  state.worldList = await listWorlds().catch(() => []);
+  state.worldList = await listWorlds({ shared: true }).catch(() => []);
   state.world = await getWorld(DEFAULT_WORLD);
   state.rules = buildRules(state.data, worldExtension(state.world));
   $('#f-world').addEventListener('change', (e) => applyWorld(e.target.value));
@@ -1078,4 +1078,17 @@ async function boot() {
   renderProposal();
 }
 
-boot();
+/** 冒険の画面から「この世界のキャラクターを作る」で来たとき。書きかけがあれば、世界は切り替えずに案内だけする。 */
+export async function createFor(world) {
+  await booted;
+  state.worldList = await listWorlds({ shared: true }).catch(() => state.worldList);
+  if (state.isSample || isPristine(state.ch)) {
+    loadCharacter({ ...blankCharacter(), worldId: world.id });
+    setStatus(`「${world.title}」のキャラクターを白紙から作ります。`);
+  } else {
+    renderWorldField();
+    setStatus(`「${world.title}」で遊ぶには、「世界」の欄でこの世界を選んで保存してください。`);
+  }
+}
+
+const booted = boot();

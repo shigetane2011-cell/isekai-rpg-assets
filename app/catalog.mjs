@@ -42,13 +42,18 @@ export function characterGacha() {
   return fatePromise;
 }
 
-/** ワールドの一覧。各要素は { id, title, genre, summary, source: 'builtin' | 'mine' }。 */
-export async function listWorlds() {
+/**
+ * ワールドの一覧。各要素は { id, title, genre, summary, source: 'builtin' | 'mine' | 'shared' }。
+ * shared を true にすると、ほかの人が卓で使っている自作の世界も含める（キャラクター作成用）。
+ */
+export async function listWorlds({ shared = false } = {}) {
   const [b, store] = await Promise.all([builtin(), createStore()]);
   const mine = await store.worlds.list().catch(() => []);
   return [
     ...b.worlds.map((w) => ({ ...w, source: 'builtin' })),
     ...mine.map((w) => ({ id: w.id, version: w.version, title: w.title, genre: w.genre, summary: w.summary, cover: w.backgrounds?.[0], source: 'mine', updatedAt: w.updatedAt })),
+    ...(shared && store.tables ? await store.tables.worlds.list().catch(() => []) : []).filter((w) => w.sharedBy !== store.tables.me.id)
+      .map((w) => ({ id: w.id, version: w.version, title: w.title, genre: w.genre, summary: w.summary, cover: w.backgrounds?.[0], source: 'shared', updatedAt: w.updatedAt })),
   ];
 }
 
@@ -58,7 +63,9 @@ export async function getWorld(id) {
   if (row) return { ...(await fetchFile(row.file)), source: 'builtin' };
   const store = await createStore();
   const w = await store.worlds.get(id).catch(() => null);
-  return w ? { ...w, source: 'mine' } : null;
+  if (w) return { ...w, source: 'mine' };
+  const { sharedBy: _by, ...shared } = (await store.tables?.worlds.get(id).catch(() => null)) ?? {};
+  return shared.id ? { ...shared, source: 'shared' } : null;
 }
 
 /** シナリオの一覧。worldId を渡すとそのワールドのものだけ。 */

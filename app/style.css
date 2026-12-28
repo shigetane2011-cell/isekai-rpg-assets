@@ -106,7 +106,7 @@ body:not([data-view="create"]) :is(.create-only, #view-create) { display: none !
 .sec h3, .panel h3 { font: 700 19px/1.4 var(--font-display); }
 .field { display: grid; gap: 6px; align-content: start; }
 .field label, .act-label { font-size: 15px; font-weight: 700; }
-:is(.field, .row-edit, .ai-box, .act-box, .ws-list, .sub-controls, .gacha-tools, .filters, .item .controls) :is(input:not([type="checkbox"], [type="radio"]), textarea, select), .inline-input {
+:is(.field, .row-edit, .ai-box, .act-box, .ws-list, .sub-controls, .gacha-tools, .filters, .say, .item .controls) :is(input:not([type="checkbox"], [type="radio"]), textarea, select), .inline-input {
   width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); padding: 9px 12px; font-size: 16px; }
 .field textarea { min-height: 88px; resize: vertical; line-height: 1.7; }
 :is(input, textarea):disabled { opacity: .85; }
@@ -134,10 +134,10 @@ details.json summary { cursor: pointer; font-weight: 700; }
 .issues li.error { background: var(--bad-soft); color: var(--bad); font-weight: 700; }
 .issues li.warn { background: var(--warn-soft); color: var(--warn); }
 .issues li.ok { color: var(--good); padding-left: 0; }
-.bar-track, .meter .bar, .gauge .bar { position: relative; min-height: 0; height: 12px; border-radius: 99px; background: rgb(255 255 255 / .14); overflow: hidden; }
-.meter .bar span, .gauge .bar span { display: block; height: 100%; border-radius: 99px; background: #7fb0ff; transition: width .4s; }
+.bar-track, .meter .bar, .gauge .bar, .mate .bar { position: relative; min-height: 0; height: 12px; border-radius: 99px; background: rgb(255 255 255 / .14); overflow: hidden; }
+:is(.meter, .gauge, .mate) .bar span { display: block; height: 100%; border-radius: 99px; background: #7fb0ff; transition: width .4s; }
 .gauge .bar span.mp { background: #c79bff; }
-:is(.meter, .gauge) .bar span.over { background: #ff7c8f; }
+:is(.meter, .gauge, .mate) .bar span.over { background: #ff7c8f; }
 
 /* ---------- ステータスウィンドウ ---------- */
 .window {
@@ -406,6 +406,35 @@ ul.plain li.closed { color: var(--muted); }
 .gauge-top .num { font-size: 21px; }
 ul.clues li { padding-left: 14px; position: relative; }
 ul.clues li::before { content: ""; position: absolute; left: 0; top: .7em; width: 6px; height: 6px; border-radius: 50%; background: var(--gold); }
+
+/* ---------- 複数人の卓 ---------- */
+.you.other { background: var(--paper); border-radius: 12px 12px 12px 2px; }
+.who-tag.name { display: block; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.entry.system .after { font-size: 14px; line-height: 1.8; }
+.secret-note { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.turn-line { font-weight: 700; color: var(--muted); font-size: 15px; }
+.turn-line.mine { color: var(--accent); }
+.sent { display: grid; gap: 6px; }
+.sent .you { max-height: 6.4em; overflow-y: auto; }
+.mate { display: grid; gap: 6px; padding: 10px 0; justify-items: start; }
+.mate .bar { width: 100%; height: 7px; z-index: auto; }
+.mate-top { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.mate.now b { color: var(--accent); }
+.talk { max-height: 260px; overflow-y: auto; scrollbar-width: thin; }
+.talk li { display: grid; gap: 1px; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+.talk li b { font-size: 13px; color: var(--muted); }
+.talk li.mine b { color: var(--accent); }
+.say { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-top: 10px; }
+.table-item .pills { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 4px; }
+.table-item .pills .pill { font-size: 13px; color: var(--muted); }
+.table-item .pills .pill.good { color: var(--good); }
+.table-item .pills .pill.warn { color: var(--warn); }
+.table-item .pills .pill.bad { color: var(--bad); }
+.seats li { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 0; }
+.seats li img { width: 72px; height: 54px; object-fit: cover; border-radius: 8px; }
+.seats li .pill { margin-left: 8px; }
+.steps { padding-left: 1.4em; display: grid; gap: 8px; line-height: 1.8; }
+.act-box .join { padding: 0; }
 
 /* ---------- 狭い画面 ---------- */
 .dock { display: none; }

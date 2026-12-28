@@ -18,7 +18,22 @@
 //   sessions.saveLog(id, log, fromIndex) → Promise<void>  fromIndex 以降が変わったログ
 //   sessions.remove(id)            → Promise<void>
 //
-// 複数人用（後の段階で実装）: acquireTurn / seal / reveal
+//   tables                         複数人の卓（共有の保存先）。共有の保存先が使えなければ null
+//     me                           { id, source }  この参加者の識別子
+//     canWrite()                   → Promise<boolean|null>   null は不明（書いてみるまで分からない）
+//     watchList(onChange, onState) → unsubscribe   卓の札（card）の一覧
+//     create({ card, state, log, seat }) → Promise<{ sid, seatId }>
+//     watch(sid, onChange, onState) → unsubscribe  onChange(種類, 値)：card / state / log / seats / moves / talk / lock
+//     load(sid)                    → Promise<{ card, state, log, seats, moves }>   いまの値を1回読む
+//     save(sid, { state, log, fromIndex, card })   → Promise<void>   手番ロックを持っている間だけ呼ぶ
+//     saveSeat / saveMove / saveTalk(sid, seatId, 値)、removeSeat(sid, seatId) → Promise<void>   自分の席の分だけ書く
+//     newSeatId()                  → string
+//     patchCard(sid, 差分)          → Promise<void>
+//     rev(sid)                     → Promise<number|null>   状態の通し番号
+//     acquireTurn(sid, holder, ttlMs, note) → Promise<{ acquired, expiresAt }>   releaseTurn(sid, holder)
+//     remove(sid)                  → Promise<void>
+//     worlds                       卓で共有した自作の世界（秘密は除く）：list() / get(id) / share(world)
+//   PVP用（後の段階で実装）: seal / reveal
 
 const LOG_CHUNK = 20;
 const summaryOf = (id, st) => ({ id, scenarioTitle: st.scenario?.title ?? '', pcName: st.pc?.name ?? '', status: st.status, ending: st.ending?.title ?? null, updatedAt: st.updatedAt ?? '' });
@@ -245,15 +260,130 @@ function createArtifactSessions(db, uid) {
   };
 }
 
+// ---------- 複数人の卓 ----------
+// sessions/{sid}               卓の札（一覧に出す要点だけ。小さく保つ）
+// sessions/{sid}/parts/state   冒険の状態（世界・シナリオ・一行）。手番ロックを持つ端末だけが書く
+// sessions/{sid}/log/{0000〜}  記録（LOG_CHUNK 件ずつ）。同上
+// sessions/{sid}/seats/{席}    席：誰が、どのキャラクターで参加しているか。本人が書く
+// sessions/{sid}/moves/{席}    その席の、まだ解決していない行動。本人が書く
+// sessions/{sid}/talk/{席}     その席の相談の発言（新しい50件）。本人が書く
+// sessions/{sid}/lock/turn     手番ロック（acquire によるリース）
+// worlds/{wid}                 卓で共有した自作の世界
+
+const plainJson = (v) => JSON.parse(JSON.stringify(v));
+const chunkId = (c) => String(c).padStart(4, '0');
+const toMap = (snap) => Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+const toLog = (snap) => [...snap.docs].sort((a, b) => a.id.localeCompare(b.id)).flatMap((d) => d.data().entries ?? []);
+
+async function createTables() {
+  const use = globalThis.claude?.use;
+  if (typeof use !== 'function') return null;
+  const [db, user] = await Promise.all([use('db'), use('user')]);
+  if (!db) return null;
+  const uid = await user?.id?.().catch(() => null);
+  const me = uid ? { id: uid, source: 'account' } : deviceIdentity();
+  const root = (sid) => db.doc(`sessions/${sid}`);
+  const part = (sid) => root(sid).collection('parts').doc('state');
+  const lock = (sid) => root(sid).collection('lock').doc('turn');
+
+  /** 購読をまとめて張る。10秒たっても確かな値が届かなければ stale を伝える。 */
+  function watchAll(subs, onChange, onState) {
+    let stale = false;
+    const pending = new Set(subs.map((x) => x.key));
+    const tell = (error = null) => onState?.({ loading: pending.size > 0 && !stale, stale, error });
+    const timer = setTimeout(() => { if (pending.size) { stale = true; tell(); } }, 10000);
+    const offs = subs.map(({ key, ref, read }) => ref.onSnapshot((snap) => {
+      if (!snap.metadata.fromCache && pending.delete(key) && !pending.size) { clearTimeout(timer); stale = false; tell(); }
+      onChange(key, read(snap));
+    }, (e) => { clearTimeout(timer); tell(e); }));
+    return () => { clearTimeout(timer); for (const off of offs) off(); };
+  }
+
+  async function saveLog(sid, log, fromIndex) {
+    const last = Math.floor(Math.max(0, log.length - 1) / LOG_CHUNK);
+    for (let c = Math.floor(fromIndex / LOG_CHUNK); c <= last; c++) {
+      await root(sid).collection('log').doc(chunkId(c)).set(plainJson({ entries: log.slice(c * LOG_CHUNK, (c + 1) * LOG_CHUNK) }));
+    }
+  }
+
+  const doc = (snap) => (snap.exists ? snap.data() : null);
+  const now = () => new Date().toISOString();
+  return {
+    me,
+    async canWrite() { try { return await user?.can?.('data.write') ?? null; } catch { return null; } },
+    newSeatId: () => newId('seat'),
+    watchList: (onChange, onState) => watchAll([{
+      key: 'list', ref: db.collection('sessions').orderBy('updatedAt', 'desc').limit(50),
+      read: (snap) => snap.docs.map((d) => ({ ...d.data(), id: d.id })),
+    }], (_key, rows) => onChange(rows), onState),
+    async create({ card, state, log, seat }) {
+      const sid = newId('table');
+      const seatId = newId('seat');
+      // 札は最後に書く。途中で止まっても、中身のない卓が一覧に出ない
+      await part(sid).set(plainJson({ ...state, updatedAt: now() }));
+      await saveLog(sid, log, 0);
+      await root(sid).collection('seats').doc(seatId).set(plainJson(seat));
+      await root(sid).set(plainJson({ ...card, host: seatId, people: { [seatId]: { name: seat.pc.name, by: seat.by } }, createdAt: now(), updatedAt: now() }));
+      return { sid, seatId };
+    },
+    watch: (sid, onChange, onState) => watchAll([
+      { key: 'card', ref: root(sid), read: doc },
+      { key: 'state', ref: part(sid), read: doc },
+      { key: 'log', ref: root(sid).collection('log'), read: toLog },
+      { key: 'seats', ref: root(sid).collection('seats'), read: toMap },
+      { key: 'moves', ref: root(sid).collection('moves'), read: toMap },
+      { key: 'talk', ref: root(sid).collection('talk'), read: toMap },
+      { key: 'lock', ref: lock(sid), read: doc },
+    ], onChange, onState),
+    async load(sid) {
+      const [card, state, log, seats, moves] = await Promise.all([
+        root(sid).get(), part(sid).get(), root(sid).collection('log').get(), root(sid).collection('seats').get(), root(sid).collection('moves').get()]);
+      if (!state.exists) throw { code: 'not_found', message: 'この卓は見つかりません（片づけられたのかもしれません）' };
+      return plainJson({ card: doc(card) ?? {}, state: state.data(), log: toLog(log).slice(0, state.data().logCount ?? undefined), seats: toMap(seats), moves: toMap(moves) });
+    },
+    async save(sid, { state, log, fromIndex, card }) {
+      // 記録 → 状態の順に書く。状態の logCount より先の記録は、途中で止まった書きかけとして読み捨てられる
+      if (log.length > fromIndex) await saveLog(sid, log, fromIndex);
+      await part(sid).set(plainJson({ ...state, logCount: log.length, updatedAt: now() }));
+      await root(sid).update(plainJson({ ...card, updatedAt: now() }));
+    },
+    /** 状態の通し番号。書く直前に、ほかの端末が先に進めていないかを確かめる。 */
+    async rev(sid) { return (await part(sid).get()).data()?.rev ?? null; },
+    saveSeat: (sid, seatId, seat) => root(sid).collection('seats').doc(seatId).set(plainJson(seat)),
+    removeSeat: (sid, seatId) => root(sid).collection('seats').doc(seatId).delete(),
+    saveMove: (sid, seatId, move) => root(sid).collection('moves').doc(seatId).set(plainJson(move)),
+    saveTalk: (sid, seatId, items) => root(sid).collection('talk').doc(seatId).set(plainJson({ items: items.slice(-50) })),
+    patchCard: (sid, patch) => root(sid).update(plainJson({ ...patch, updatedAt: now() })),
+    acquireTurn: (sid, holder, ttlMs, note) => lock(sid).acquire({ holder, ttlMs, data: plainJson(note) }),
+    // 解放の命令はないので、いちばん短い期限で取り直して、すぐ切れるようにする
+    releaseTurn: (sid, holder) => lock(sid).acquire({ holder, ttlMs: 1000, data: { by: null, label: '' } }).catch(() => {}),
+    async remove(sid) {
+      await root(sid).delete();
+      for (const c of ['log', 'seats', 'moves', 'talk']) {
+        const snap = await root(sid).collection(c).get();
+        for (const d of snap.docs) await root(sid).collection(c).doc(d.id).delete();
+      }
+      await part(sid).delete();
+      await lock(sid).delete();
+    },
+    worlds: {
+      async list() { return (await db.collection('worlds').get()).docs.map((d) => ({ ...d.data(), id: d.id })); },
+      async get(id) { return doc(await db.doc(`worlds/${id}`).get()); },
+      async share(world) {
+        const { secrets: _s, gmGuide: _g, gacha: _r, ...open } = world;
+        await db.doc(`worlds/${world.id}`).set(plainJson({ ...open, sharedBy: me.id, updatedAt: now() }));
+      },
+    },
+  };
+}
+
 /** 使える中で最も良い Store を返す。ページ内で1つだけ作る。 */
 let storePromise = null;
 export function createStore() {
   storePromise ??= (async () => {
-    try {
-      const s = await createArtifactStore();
-      if (s) return s;
-    } catch { /* 代替に切り替える */ }
-    return createDeviceStore();
+    const [mine, tables] = await Promise.all([createArtifactStore().catch(() => null), createTables().catch(() => null)]);
+    // 識別子のない参加者は、自分のキャラクターは端末に置きつつ、共有の卓には参加できる
+    return { ...(mine ?? createDeviceStore()), tables };
   })();
   return storePromise;
 }
