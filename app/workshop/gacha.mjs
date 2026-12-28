@@ -1,6 +1,6 @@
 // 世界ガチャの欄：シード値で世界の骨格を引き、AIに下書きさせる前に選び直せる。
 import { h } from '../dom.mjs';
-import { thumb, WORLD_TYPE_ART } from '../art.mjs';
+import { wide, focus, WORLD_TYPE_ART } from '../art.mjs';
 import { AXES, drawWorld, redraw, choose, worldNumber, optionsOf, labelOf, isSecret } from '../../engine/gacha.mjs';
 
 export const blankGacha = () => ({ seed: '', typeId: '', draw: null, hide: true });
@@ -63,7 +63,7 @@ function resultRows(template, g, { render, busy }) {
     return h('div', {
       class: `gacha-row card-${axis}${hidden ? ' face-down' : ''}${fresh === 'all' || fresh === axis ? ' deal' : ''}`,
       'data-axis': axis,
-      style: `--i:${fresh === 'all' ? i : 0};${axis === 'type' ? `background-image:url("${thumb(WORLD_TYPE_ART[d.type])}")` : ''}`,
+      style: `--i:${fresh === 'all' ? i : 0};${axis === 'type' ? `background-image:url("${wide(WORLD_TYPE_ART[d.type])}");background-position:${focus(WORLD_TYPE_ART[d.type])}` : ''}`,
     },
     h('span', { class: 'gacha-label' }, label, secret && !hidden ? h('span', { class: 'pill warn' }, '秘密') : null),
     hidden ? h('p', { class: 'gacha-name' }, '伏せてあります') : h('p', { class: 'gacha-name' }, o.name),

@@ -56,10 +56,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ---------- 大きな絵 ---------- */
 .hero { position: relative; background: var(--dusk); color: #fff; overflow: hidden; }
 .hero-pic { position: absolute; inset: 0; background: center 42% / cover no-repeat; }
-.hero-pic[data-art="altar"] { background-position: center 22%; }
-.hero-pic[data-art="city"] { background-position: center 24%; }
-.hero-pic[data-art="night"] { background-position: center 66%; }
-.hero-pic[data-art="wasteland"] { background-position: center 30%; }
 .hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgb(26 14 46 / .9), rgb(26 14 46 / .28) 62%, rgb(26 14 46 / .1)); }
 .hero-in { position: relative; z-index: 1; max-width: 1240px; margin: 0 auto; padding: 24px 20px 26px; min-height: clamp(230px, 38vh, 360px); display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 18px 32px; }
 .hero h1 { font: 700 clamp(34px, 5vw, 52px)/1.1 var(--font-display); text-shadow: 0 2px 18px rgb(20 8 40 / .75); text-wrap: balance; }

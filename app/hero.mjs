@@ -1,5 +1,5 @@
 // 画面の上に置く大きな絵と見出し。画面ごとに覚えておき、表示中の画面の分だけを出す。
-import { wide } from './art.mjs';
+import { wide, focus } from './art.mjs';
 
 const heroes = new Map();
 const $ = (id) => document.getElementById(id);
@@ -20,6 +20,7 @@ export function showHero(view) {
   if (pic.dataset.art === (o.art ?? '')) return;
   pic.dataset.art = o.art ?? '';
   pic.style.backgroundImage = o.art ? `url("${wide(o.art)}")` : '';
+  pic.style.backgroundPosition = focus(o.art);
   // 絵が変わったときだけ、ゆっくり現れる
   pic.classList.remove('arrive');
   void pic.offsetWidth;

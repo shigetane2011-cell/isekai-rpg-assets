@@ -11,12 +11,12 @@
     },
     {
       "id": "reiwa_tokyo",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "title": "令和の東京",
       "genre": "現代日本（異世界から現代への転生）",
       "summary": "剣と魔法の異世界で死んだ勇者や魔王や村娘が、現代の東京に生まれ変わってくる。魔力の薄いこの世界で、前世の力と記憶をどう使うか。",
       "file": "worlds/reiwa_tokyo/world.json",
-      "cover": "night"
+      "cover": "tokyo"
     }
   ]
 }

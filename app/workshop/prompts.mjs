@@ -59,7 +59,7 @@ ${task}
 - 地域・勢力・種族はそれぞれ2〜5個。勢力には転生者への態度（stance）を書く。用語集は3〜8語。
 - allowedOrigins は次の転生の型から、この世界で起こりうるものを選ぶ。現地人（native）は基本的に含める。転生者が来ない世界なら arrivals を false にし、native だけ（現代人が力に目覚める世界なら awakened も）にする。
 ${originList(data)}
-- backgrounds は場面の背景画像。次の中から、この世界に合うものを選ぶ：${bgs}
+- backgrounds は場面の背景画像。次の中から、この世界に合うものを3〜8枚選ぶ。先頭は世界の表紙になるので、いちばん似合うものを置く：${bgs}
 - 既存の技能で足りない、この世界に固有の技能や装備があれば ruleExtensions に足してよい（それぞれ0〜4個。id は x_ で始める）。技能の形：{"id":"x_...","name":"","attr":"st|dx|iq|ht|will|per","difficulty":"easy|average|hard","default":true,"tags":["body|combat|melee|ranged|magic|knowledge|social|survival|craft|covert"],"description":""}（難技能は default:false）。装備の形：{"id":"x_...","name":"","kind":"gear|weapon|armor|consumable","price":数,"notes":""}（武器は "skill":"技能id","damage":"1d6+1","hands":1,"reach":["engaged"]、射撃武器は "ranged":true と reach に "near","mid"、鎧は "dr":数）。
 - この世界にあり得ない既存の装備は ruleRestrictions.equipment に挙げて使えなくしてよい。
 - 既存の技能: ${skillIds}

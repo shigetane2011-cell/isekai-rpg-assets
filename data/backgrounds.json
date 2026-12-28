@@ -84,6 +84,76 @@
       "label": "戦場",
       "wide": "img/wide/battle.jpg",
       "thumb": "img/thumb/battle.jpg"
+    },
+    {
+      "id": "closet_door",
+      "file": "closet_door.jpg",
+      "label": "押し入れの奥の異世界",
+      "wide": "img/wide/closet_door.jpg",
+      "thumb": "img/thumb/closet_door.jpg"
+    },
+    {
+      "id": "explorer_hall",
+      "file": "explorer_hall.jpg",
+      "label": "探索者の受付広間",
+      "wide": "img/wide/explorer_hall.jpg",
+      "thumb": "img/thumb/explorer_hall.jpg"
+    },
+    {
+      "id": "ballroom",
+      "file": "ballroom.jpg",
+      "label": "本の中の舞踏会",
+      "wide": "img/wide/ballroom.jpg",
+      "thumb": "img/thumb/ballroom.jpg"
+    },
+    {
+      "id": "awakening",
+      "file": "awakening.jpg",
+      "label": "力に目覚める瞬間",
+      "wide": "img/wide/awakening.jpg",
+      "thumb": "img/thumb/awakening.jpg"
+    },
+    {
+      "id": "steam_city",
+      "file": "steam_city.jpg",
+      "label": "蒸気機関の都市",
+      "wide": "img/wide/steam_city.jpg",
+      "thumb": "img/thumb/steam_city.jpg"
+    },
+    {
+      "id": "dungeon_gate",
+      "file": "dungeon_gate.jpg",
+      "label": "街に開いた迷宮の入口",
+      "wide": "img/wide/dungeon_gate.jpg",
+      "thumb": "img/thumb/dungeon_gate.jpg"
+    },
+    {
+      "id": "platform",
+      "file": "platform.jpg",
+      "label": "夜の駅のホーム",
+      "wide": "img/wide/platform.jpg",
+      "thumb": "img/thumb/platform.jpg"
+    },
+    {
+      "id": "school",
+      "file": "school.jpg",
+      "label": "放課後の学校",
+      "wide": "img/wide/school.jpg",
+      "thumb": "img/thumb/school.jpg"
+    },
+    {
+      "id": "shopping_street",
+      "file": "shopping_street.jpg",
+      "label": "地方の商店街",
+      "wide": "img/wide/shopping_street.jpg",
+      "thumb": "img/thumb/shopping_street.jpg"
+    },
+    {
+      "id": "tokyo",
+      "file": "tokyo.jpg",
+      "label": "現代の大都市",
+      "wide": "img/wide/tokyo.jpg",
+      "thumb": "img/thumb/tokyo.jpg"
     }
   ],
   "portraits": [
