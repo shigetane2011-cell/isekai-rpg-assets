@@ -104,7 +104,7 @@ async function rewriteStories(item, change) {
     const kept = next && JSON.stringify(next) !== JSON.stringify(stripMeta(saved)) ? await st.store.scenarios.save(next) : null;
     if (!draft) continue;
     draft.data = rewrite(draft.data, change);
-    if (kept) Object.assign(draft, { stamp: kept.updatedAt, print: printOf(stripMeta(kept)) }); // この下書きの元が、いま保存したものに変わった
+    if (kept && draft.stamp === saved.updatedAt) Object.assign(draft, { stamp: kept.updatedAt, print: printOf(stripMeta(kept)) }); // この下書きの元が、いま保存したものに変わった。もともと古い版から書いていたなら、そのまま
     draftShelf('scenario').put(draft);
   }
 }
@@ -288,16 +288,17 @@ function writeBlank() {
 
 const F = makeFields('w', () => desk.typed());
 
-/** 保存した世界で、次にできること。遊ぶのに足りないもの（キャラクター → シナリオ）を作るボタンを青くし、そろっていれば「遊ぶ」を青くする。 */
+/** 保存した世界で、次にできること。青くして先頭に置くのは、遊ぶのに足りないもの（キャラクター → シナリオ）を作るボタン。そろっていれば「遊ぶ」。 */
 function nextSteps(item) {
   const heroes = st.people.filter((c) => c.worldId === item.key).sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
   const ready = heroes.length > 0 && st.stories.some((s) => s.worldId === item.key);
-  const btn = (label, first, onclick) => h('button', { type: 'button', class: `btn${first && !isFirstLook() && !desk.busy(item.key) ? ' primary' : ''}`, onclick }, label);
-  return [
-    ready ? btn('この世界で遊ぶ', true, () => playWith({ characterId: heroes[0].id })) : null,
-    btn('この世界でキャラクターを作る', !heroes.length, async () => { chooseWorld(item.key); await go('create'); createFor(item.data); }),
-    btn('この世界のシナリオを作る', heroes.length && !ready, () => newScenarioFor({ worldId: item.key })),
-  ];
+  const btn = (label, onclick) => ({ label, onclick });
+  const [play, hero, story] = [btn('この世界で遊ぶ', () => playWith({ characterId: heroes[0].id })),
+    btn('この世界でキャラクターを作る', async () => { chooseWorld(item.key); await go('create'); createFor(item.data); }),
+    btn('この世界のシナリオを作る', () => newScenarioFor({ worldId: item.key }))];
+  const main = !isFirstLook() && !desk.busy(item.key);
+  return (ready ? [play, hero, story] : heroes.length ? [story, hero] : [hero, story])
+    .map(({ label, onclick }, i) => h('button', { type: 'button', class: `btn${main && !i ? ' primary' : ''}`, onclick }, label));
 }
 
 const BLOCKS = [
@@ -448,7 +449,7 @@ function rules(w, title, locked) {
 
 function ruleFields(w, ext, off, banned) {
   const drop = (list, x) => { list.splice(list.indexOf(x), 1); desk.changed(); };
-  const skills = [...buildRules(st.data, worldExtension(w)).skills.values()].map((s) => [s.id, s.name]);
+  const known = buildRules(st.data, worldExtension(w));
   const row = (list, x, fields) => h('div', { class: 'row-edit' }, fields, h('button', { type: 'button', class: 'btn small', onclick: () => drop(list, x) }, `「${x.name || '名前なし'}」を消す`));
   const more = h('select', { id: 'wf-rules-more' }, h('option', { value: '' }, '選ぶと足せます'),
     st.data.equipment.equipment.filter((e) => e.price > 0 && !(off.equipment ?? []).includes(e.id)).map((e) => h('option', { value: e.id }, e.name)));
@@ -456,7 +457,7 @@ function ruleFields(w, ext, off, banned) {
   return [
     h('div', { class: 'list-edit' },
       (ext.skills ?? []).map((x, i) => row(ext.skills, x, skillRow(F, x, `rules/skills/${i}`))),
-      (ext.equipment ?? []).map((x, i) => row(ext.equipment, x, gearRow(F, x, `rules/equipment/${i}`, { world: w, skills })))),
+      (ext.equipment ?? []).map((x, i) => row(ext.equipment, x, gearRow(F, x, `rules/equipment/${i}`, { world: w, rules: known })))),
     small('新しく増やすときは、AIに「○○という技能を足して」と頼んでください。'),
     banned.length ? h('div', { class: 'field', id: 'wf-rules-off', tabindex: -1 }, h('b', { class: 'act-label' }, 'この世界では使えないもの'),
       h('div', { class: 'filters' }, banned.map((x) => h('button', { type: 'button', class: 'filter', onclick: () => drop(off[x.kind], x.id) }, `${x.name}を使えるように戻す`)))) : null,

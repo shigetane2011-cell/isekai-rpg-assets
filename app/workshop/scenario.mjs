@@ -95,8 +95,7 @@ export async function showScenario() {
     const [{ data }, bgs, store, gm, example] = loaded;
     Object.assign(st, { data, bgs, store, gm, example, ctx: checkRuleData(data, bgs).ctx, ready: true });
   }
-  const { worlds, people: mine } = await surveyWorlds(st.store, [keptWorld, st.worldId]);
-  Object.assign(st, { worlds, people: mine });
+  st.worlds = (await surveyWorlds(st.store, [keptWorld, st.worldId])).worlds;
   const has = (id) => st.worlds.some((w) => w.id === id);
   // 書きかけのものを開いているなら、ほかの画面で世界を選び直していても、そのまま見せる
   const form = st.forms.get(d.mode);
@@ -152,9 +151,9 @@ function followUp(character, after) {
 /** 舞台の世界と、そのシナリオの一覧を読む。続けて別の世界を選んだら、先のものは捨てて false。 */
 async function loadWorld(id) {
   const n = ++st.asked;
-  const w = id ? await getWorld(id) : null;
+  const [w, mine] = await Promise.all([id ? getWorld(id) : null, st.store.characters.list().catch(() => [])]);
   if (n !== st.asked) return false;
-  Object.assign(st, { worldId: id, world: w ? stripMeta(w) : null });
+  Object.assign(st, { worldId: id, world: w ? stripMeta(w) : null, people: mine });
   // 世界を書き換えて、選んであった異変がなくなっていたら、選び直す
   for (const f of st.forms.values()) if (f.worldId === id && !f.incidents.every((x) => incidentsOf(st.world).some((y) => y.id === x))) f.incidents = startIncidents(st.world);
   await desk.refresh();
@@ -415,7 +414,7 @@ function inner(sc, fixed) {
     group('flags', '物語の節目', sc.flags, 'どこまで進んだかを、GMが覚えておくための印です。', desk.part('flags', '節目の一覧', () => h('ul', { class: 'plain' }, sc.flags.map((f) => h('li', {}, f.description || '（説明なし）', f.eventOnly ? h('span', { class: 'meta' }, '　決まった出来事でだけ変わります') : null))), () => sc.flags.map((f, i) => F.text(f, 'description', `節目 ${i + 1}`, `flags/${i}`)), { tag: 'h4' })),
     group('events', '出来事', sc.events, null, sc.events.map((e, i) => card('events', i, whenText(sc, e, { npc, loc }), () => h('p', {}, e.gmText), () => F.area(e, 'gmText', '起きること（GMが描写の材料にする文）', `events/${i}`)))),
     group('endings', '結末', sc.endings, null, sc.endings.map((e, i) => card('endings', i, e.title, () => [h('p', {}, e.text), whenEnds(sc, e)], () => [F.text(e, 'title', '結末の名前', `endings/${i}`), F.area(e, 'text', '結末の文（参加者が最後に読む文）', `endings/${i}`), whenEnds(sc, e), e.condition ? h('p', { class: 'hint' }, '条件を変えるときは、AIに頼んでください。') : null]))),
-    group('rules', 'この話だけの品物', items, null, desk.part('rules', '品物の一覧', () => readCards(items.map((x) => ({ name: x.name, lines: [x.notes ?? x.description, h('span', { class: 'meta' }, gearLine(st.world, x))] }))), () => h('div', { class: 'list-edit' }, items.map((x, i) => h('div', { class: 'row-edit' }, gearRow(F, x, `rules/equipment/${i}`, { world: st.world, skills: [...rules.skills.values()].map((s) => [s.id, s.name]) })))), { tag: 'h4' })),
+    group('rules', 'この話だけの品物', items, null, desk.part('rules', '品物の一覧', () => readCards(items.map((x) => ({ name: x.name, lines: [x.notes ?? x.description, x.price > 0 ? h('span', { class: 'meta' }, gearLine(st.world, x)) : null] }))), () => h('div', { class: 'list-edit' }, items.map((x, i) => h('div', { class: 'row-edit' }, gearRow(F, x, `rules/equipment/${i}`, { world: st.world, rules })))), { tag: 'h4' })),
     jsonEditor(sc, {
       label: 'シナリオのデータを直接書き換える（上級者向け）',
       onApply: fixed ? null : (obj) => { d.item.data = keep(adopt(obj, sc.worldId), { ...sc, incidents: obj.incidents }); desk.changed(); },

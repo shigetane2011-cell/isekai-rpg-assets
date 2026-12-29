@@ -44,7 +44,7 @@ export function worldChanges(a, b, names) {
   rows(out, 'glossary', '用語', a.glossary, b.glossary, { name: (g) => g.term, text: (g) => line(g.meaning) });
   texts(out, 'lore', [['religion', '信仰'], ['history', '歴史']], a, b);
   rows(out, 'rules/skills', 'この世界だけの技能', a.ruleExtensions?.skills, b.ruleExtensions?.skills, { text: (x) => line(x.description) });
-  rows(out, 'rules/equipment', 'この世界だけの品物', a.ruleExtensions?.equipment, b.ruleExtensions?.equipment, { text: (x) => line(x.notes, x.price ? `値段：${coins(b, x.price)}` : '') });
+  rows(out, 'rules/equipment', 'この世界だけの品物', a.ruleExtensions?.equipment, b.ruleExtensions?.equipment, { text: (x) => line(x.notes, x.price > 0 ? `値段：${coins(b, x.price)}` : '') });
   const banned = (w) => ({ off: listOf(w.ruleRestrictions?.equipment).map(names.item).join('、') });
   texts(out, 'rules', [['off', '手に入らない品物']], banned(a), banned(b));
   const open = ({ gmGuide: _g, secrets: _s, ...x }) => x;

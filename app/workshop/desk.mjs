@@ -343,8 +343,8 @@ export function makeDesk(cfg) {
     return h('section', { class: 'ws-block', id: `${ns}-check` },
       h('div', { class: 'block-head' }, h('h3', {}, '点検', list.length ? h('span', { class: 'count num' }, `${list.length}件`) : null)),
       issuesBox(list, { onGo: goTo, onFix: (p) => fix('check', p), handy: (p) => cfg.handy(p.at, d.maker), busy: ai.busy, hidden: !d.maker && list.some((p) => !cfg.readable(p.at)),
-        // 1件だけで、その行にもう「AIに直してもらう」が付いているなら、下には出さない
-        fix: !list.length ? null : ai.busy ? aiNote(ai, 'check') : [list.length > 1 || cfg.handy(list[0].at, d.maker) || !(d.maker || cfg.readable(list[0].at)) ? h('div', { class: 'row-actions' }, fixButton(list.length)) : null, aiNote(ai, 'check')] }));
+        // まとめて頼むボタンは、保存していないものがある間は、下の帯に出ている
+        fix: !list.length ? null : ai.busy ? aiNote(ai, 'check') : [d.item.dirty ? null : h('div', { class: 'row-actions' }, fixButton(list.length)), aiNote(ai, 'check')] }));
   }
 
   // ---------- 保存 ----------
@@ -523,7 +523,7 @@ export function makeDesk(cfg) {
 
   // ---------- 新しい版のページへの引き継ぎ ----------
 
-  const dump = () => ({ drafts: shelf.dump(), mode: d.mode, key: d.item?.key ?? null, maker: d.maker, edit: [...d.edit], asks: [...jobs].filter(([, ai]) => ai.text).map(([key, ai]) => [key, ai.text]) });
+  const dump = () => ({ drafts: shelf.dump(), rest: [...rest.values()], mode: d.mode, key: d.item?.key ?? null, maker: d.maker, edit: [...d.edit], asks: [...jobs].filter(([, ai]) => ai.text).map(([key, ai]) => [key, ai.text]) });
   let kept = null;
   function restore(saved) {
     if (saved?.draft && saved.dirty && !saved.mode) { // 下書きを1つだけ持っていた、もっと前の版から
@@ -533,6 +533,7 @@ export function makeDesk(cfg) {
     }
     if (!saved?.mode) return;
     shelf.absorb(saved.drafts);
+    for (const x of saved.rest ?? []) rest.set(x.key, x);
     for (const [key, text] of saved.asks ?? []) aiOf(key).text = text;
     kept = saved;
   }

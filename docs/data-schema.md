@@ -221,7 +221,7 @@
 | `summary` / `genre` | ○ | 紹介とジャンル（プレイヤーに見せる） |
 | `tone` / `technology` / `magic` | | 雰囲気、技術の水準、魔法や超常の扱い |
 | `reincarnation` | ○ | `{ arrivals, allowedOrigins, fromWorlds, commonKnowledge }`。別の世界から人が来るか、選べる転生の型、どこから来るか、どう見られているか。`arrivals: false` なら選べる型は `native` と `awakened` だけ |
-| `currency` | | 通貨（ルール上の銀貨との換算を書く） |
+| `currency` | | 通貨。1つの文で書く。世界の画面で「お金の名前」と「銀貨1枚はいくつ分か」の2つの欄に書くと、`円（銀貨1枚＝1000円）`、銀貨と同じ値打ちなら `灯貨（銀貨1枚と同じ）` の形になる。値段はこの文から換算して出す（`engine/gear.mjs` の `moneyOf` と `coins`）。換算が読めなければ、銀貨の枚数で出す |
 | `regions` / `factions` / `peoples` | | `{ id, name, description }` の配列。勢力には `stance`（転生者への態度） |
 | `religion` / `history` / `glossary` | | 信仰、歴史、用語集 `{ term, meaning }` |
 | `gmGuide` / `secrets` | | GMだけが知ること（プレイヤーには見せない） |
@@ -297,6 +297,7 @@
 | `items` | | シナリオ固有のアイテム（装備データと同じ形） |
 | `events` | | 条件で起きる出来事 |
 | `endings` | ○ | 結末（1つ以上） |
+| `sequel` | | 前の冒険の続きとして作ったときだけ持つ記録 `{ pcId, pcName, title }`。だれの続きか、前の話の題は何か。画面が入れるもので、AIには書かせない |
 
 `eventOnly: true` のフラグは出来事によってしか変わらず、AIは描写の効果として変更できない。物語の要所（封印が解けた、など）を守るために使う。
 
@@ -385,6 +386,18 @@
 | `untold` | 描写が届かなかった訳。そのときの裁定と結果は、セッションの状態の `untold` に控え、描写だけを頼み直すのに使う（次の行動を始めると消える） |
 
 書きかけの行動文は、保存先ではなく端末（localStorage の `isekai-trpg.draft.{sid}`）に置く。
+
+保存していない世界とシナリオも端末に置く（`isekai-trpg.drafts.world` と `isekai-trpg.drafts.scenario`。idごとに1件）。入れるのは保存していないものだけで、保存するか捨てると消える。読み書きは `app/workshop/drafts.mjs` の `draftShelf(kind)` を通す。
+
+| 項目 | 内容 |
+|---|---|
+| `key` / `data` | idと、いまの中身。一度も保存していないものの `key` は `draft_` で始まる |
+| `source` / `base` | 一度も保存していなければ `draft` と `null`、保存してある自分の物を直している途中なら `mine` とそのid |
+| `stamp` / `print` | 書き始めたときに保存されていた物の、保存した時刻と中身の指紋。別の端末で保存し直されたことに気づくのに使う |
+| `dirty` | 保存していない変更があるか |
+| `past` / `ahead` | AIの手直しの控え（5回分まで）と、元に戻したあとでやり直す分。頼む前とAIの答えを持ち、いまの中身と突き合わせて、AIが変えた所だけを戻す（`app/workshop/merge.mjs`） |
+
+制作者の見え方で開いている自分の世界とシナリオのidは、`isekai-trpg.maker-view` に覚えておく。
 
 `{uid}` がない参加者（組織外の編集者など）は、端末内に保存する。
 

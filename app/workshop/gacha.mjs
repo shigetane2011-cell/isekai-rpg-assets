@@ -2,7 +2,7 @@
 import { h, $, bringTo, notify } from '../dom.mjs';
 import { wide, focus, worldTypeArt } from '../art.mjs';
 import { fit } from './shared.mjs';
-import { axesOf, drawWorld, redraw, choose, worldNumber, optionsOf, labelOf, isSecret } from '../../engine/gacha.mjs';
+import { normalizeSeed, axesOf, drawWorld, redraw, choose, worldNumber, optionsOf, labelOf, isSecret } from '../../engine/gacha.mjs';
 
 export const blankGacha = () => ({ seed: '', typeId: '', draw: null, hide: true, wish: '' });
 
@@ -12,7 +12,7 @@ const randomSeed = () => { const pick = () => WORDS[Math.floor(Math.random() * W
 
 /** 希望を書く1行の欄。長く書くと伸びる。画面の下の帯に、AIに頼むボタンと並べて置く（world.mjs）。 */
 export function wishField(g) {
-  const wish = h('textarea', { id: 'gacha-wish', rows: 1, maxlength: 1500, placeholder: '例：海の上の町を舞台に。暗すぎないように' });
+  const wish = h('textarea', { id: 'gacha-wish', rows: 1, maxlength: 1500, placeholder: '例：海の上の町。暗すぎないように' });
   wish.value = g.wish;
   wish.addEventListener('input', () => { g.wish = wish.value; fit(wish); });
   return h('div', { class: 'field' }, h('label', { for: 'gacha-wish' }, '足したい希望（なくてもよい）'), wish);
@@ -21,10 +21,16 @@ export function wishField(g) {
 /** g は blankGacha() の状態。render は描き直し。note は、AIに書いてもらうとどうなるかの説明。引いた設定でAIに頼むボタンは、画面の下の帯にある。 */
 export function gachaPanel(template, g, { render, busy, note }) {
   const seed = h('input', { id: 'gacha-seed', value: g.seed, maxlength: 60, autocomplete: 'off', placeholder: '例：運命、猫、2026', disabled: busy });
-  // 引く前のボタンは1つだけ。言葉を書いたかどうかで、押すとどうなるかが変わる
-  const label = () => (g.draw || g.seed.trim() ? 'この言葉で引く' : 'おまかせで引く');
-  const byWord = h('button', { type: 'button', class: `btn${g.draw ? '' : ' primary'}`, id: 'gacha-draw', disabled: busy, onclick: () => draw() }, label());
-  seed.addEventListener('input', () => { g.seed = seed.value; byWord.textContent = label(); });
+  // 引くボタンは1つ。言葉があればその言葉で、なければおまかせで引く。引いたあとは、言葉を書き換えたときと、結果に手を入れたときだけ出す（転生ガチャと同じ）
+  const pull = h('button', { type: 'button', class: `btn${g.draw ? '' : ' primary'}`, id: 'gacha-draw', disabled: busy, onclick: () => draw() });
+  const pullRow = h('div', { class: 'row-actions' }, pull);
+  const mark = () => {
+    const word = normalizeSeed(g.seed);
+    pull.textContent = word ? 'この言葉で引く' : 'おまかせで引く';
+    pullRow.hidden = !!g.draw && (!word || (word === g.draw.seed && !g.draw.changed.length));
+  };
+  mark();
+  seed.addEventListener('input', () => { g.seed = seed.value; mark(); });
   const draw = (random) => {
     if (random || !g.seed.trim()) g.seed = randomSeed();
     const before = JSON.stringify(g.draw);
@@ -49,7 +55,7 @@ export function gachaPanel(template, g, { render, busy, note }) {
         h('div', { class: 'field' }, h('label', { for: 'gacha-seed' }, '好きな言葉（なくてもよい）'), seed),
         h('div', { class: 'field' }, h('label', { for: 'gacha-type' }, '世界の型'), type)),
       h('label', { class: 'check', for: 'gacha-hide' }, hide, '秘密の要素は伏せたまま引く（自分も遊ぶなら、こちらがおすすめ）'),
-      h('div', { class: 'row-actions' }, byWord)),
+      pullRow),
     !g.draw ? null : h('div', { class: 'sec' }, resultRows(template, g, { render, busy, again: () => draw(true) }), h('p', { class: 'hint' }, note)));
 }
 
@@ -90,7 +96,7 @@ function resultRows(template, g, { render, busy, again }) {
   return [
     h('div', { class: 'gacha-head' },
       h('h2', {}, `「${d.seed}」の世界`),
-      h('span', { class: 'gacha-no num' }, g.hide ? `${total.toLocaleString('ja-JP')}通りの中のひとつ` : `No. ${number.toLocaleString('ja-JP')} ／ ${total.toLocaleString('ja-JP')}`),
+      g.hide ? null : h('span', { class: 'gacha-no num' }, `No. ${number.toLocaleString('ja-JP')} ／ ${total.toLocaleString('ja-JP')}`),
       h('button', { type: 'button', class: 'btn small', id: 'gacha-random', disabled: busy, onclick: again }, 'もう一度引く')),
     h('div', { class: `gacha-rows${axes.length > 5 ? ' many' : ''}` }, ['type', ...axes].map(card)),
     d.changed.length ? h('p', { class: 'hint' }, `引いた結果から変えた要素：${d.changed.map((a) => labelOf(template, d.type, a)).join('、')}`) : null,
