@@ -1,16 +1,20 @@
 // 登録票の、選ぶ欄：能力値・技能・特徴と欠点・転生技能。
 // 並べ方と探し方は3つとも同じ：取っているもの、おすすめ、畳んだ分類の順。探すと、分類に関係なく全体から出る。
-import { skillValue, derivedValues, skillDef, traitCost, hasPastLife, canTakeSpecial, effectiveDifficulty, targetsOf } from '../../engine/points.mjs';
+import { skillValue, derivedValues, skillDef, traitCost, pointBreakdown, hasPastLife, canTakeSpecial, effectiveDifficulty, targetsOf } from '../../engine/points.mjs';
 import { gearFacts, silverNote, isGoods } from '../../engine/gear.mjs';
 import { makePastKnowledgeSkill, PAST_KNOWLEDGE_SKILL_ID, originDefOf, capSkills } from './suggest.mjs';
+import { getWorld } from '../catalog.mjs';
 import { h, askChoice } from '../dom.mjs';
-import { POINT_STEPS, ATTR_NAME, DIFF_NAME, state, commit, goPanel, stepper, isPlayed } from './main.mjs';
-import { adviseSkills, adviseTraits, overCap, valueParts } from './advice.mjs';
-import { search } from './words.mjs';
-import { keep, counter, picker, results, block, fold, itemRow, signed } from './picks.mjs';
+import { POINT_STEPS, ATTR_NAME, DIFF_NAME, state, commit, goPanel, renderPanel, specialWord, stepper, isPlayed } from './main.mjs';
+import { goIssue, renderSummary } from './summary.mjs';
+import { adviceText, adviseSkills, adviseTraits, overCap, valueParts } from './advice.mjs';
+import { search, leadsTo } from './words.mjs';
+import { keep, counter, picker, results, block, fold, itemRow, leftBlock, foldAll, signed } from './picks.mjs';
 
 const TIER_NAME = { easy: '易しい', average: 'ふつう', hard: '難しい' };
 const points = (n) => `${n < 0 ? `−${-n}` : n}pt`;
+
+let wish = ''; // 「前世の知識」を取ったら、専門の欄に入れる言葉
 
 export function hasTrait(id) {
   return state.ch.traits.some((t) => t.id === id) || state.ch.reincarnation.some((t) => t.id === id);
@@ -18,9 +22,44 @@ export function hasTrait(id) {
 
 const traitDef = (id) => state.rules.traits.get(id) ?? state.rules.reincarnation.get(id);
 
-// ---------- 上限を超えた技能 ----------
+// ---------- 絞り込み ----------
 
-let told = null; // 押した所に出す、直前の操作の結果 { place, text }
+/** 絞り込みと検索の、開いた直後の形。 */
+const PLAIN = {
+  skills: { skillTag: 'all', ownedOnly: false, skillQuery: '' },
+  traits: { traitGroup: 'all', traitKind: 'advantage', traitQuery: '' },
+  reinc: { reincGroup: 'all', reincQuery: '' },
+  gear: { gearGroup: '', gearQuery: '', allKits: false },
+};
+
+/** 選ぶ欄の検索・分類・開いた見出しを、開いた直後の形に戻す。別の人を開いたときや、ポイントを使いに来たときに呼ぶ。描き直しは呼ぶ側で行う。 */
+export function resetFilters() {
+  Object.assign(state, ...Object.values(PLAIN));
+  foldAll();
+  advised = { key: '', ch: null };
+  told = null;
+  wish = '';
+}
+
+/** ポイントが足りないときに減らす所：いちばん多く使っている欄の、いちばん高いもの。 */
+export function placeToCut() {
+  const { ch, rules } = state;
+  const b = pointBreakdown(rules, ch);
+  const top = (list) => list.sort((x, y) => y[1] - x[1]).map(([id]) => id);
+  const cost = (map, list) => top(list.filter((e) => map.has(e.id)).map((e) => [`tr-${e.id}`, traitCost(map.get(e.id), e)]));
+  const [tab] = top([['attrs', b.attrs + b.derived], ['skills', b.skills], ['traits', b.advantages], ['reinc', b.reincarnation]]);
+  const focus = {
+    attrs: () => top([...rules.core.attributes.map((a) => [`v-${a.id}-down`, (ch.attributes[a.id] - a.base) * a.costPerLevel]), ...rules.core.derived.map((x) => [`v-d-${x.id}-down`, (ch.derivedBought[x.id] ?? 0) * x.costPerLevel])]),
+    skills: () => top(Object.entries(ch.skills).map(([id, p]) => [`sk-${id}`, p])),
+    traits: () => cost(rules.traits, ch.traits),
+    reinc: () => cost(rules.reincarnation, ch.reincarnation),
+  }[tab]();
+  return { tab, ...PLAIN[tab], focus };
+}
+
+// ---------- 直前の操作の結果と、上限を超えた技能 ----------
+
+let told = null; // 押した所に出す、直前の操作の結果 { place, text }。取ったときは { took: 押した部品の名前 }
 
 /** 値を変えて描き直す。押した部品は同じ高さに残す。 */
 function change(el, act, tell = null) {
@@ -104,7 +143,6 @@ const reincGroupName = (t) => state.data.reincarnation.groups[t.group] ?? 'こ�
 const special = () => originDefOf(state.data, state.ch.origin);
 const allTraits = () => [...state.rules.traits.values()].filter((t) => !t.grantedBy);
 const allReinc = () => (canTakeSpecial(special()) ? [...state.rules.reincarnation.values()].filter((t) => hasPastLife(special()) || !t.requiresPastLife || hasTrait(t.id)) : []);
-const specialWord = () => (hasPastLife(special()) ? '転生技能' : '覚醒スキル');
 
 const INDEX = {
   skills: () => allSkills().map((s) => ({ item: s, name: s.name, text: `${s.description ?? ''} ${(s.tags ?? []).map(tagName).join(' ')}` })),
@@ -115,15 +153,15 @@ const INDEX = {
 /** 探す言葉に合う物が、ほかの欄にいくつあるか。押すと、同じ言葉で探した所へ移る。 */
 export function elsewhere(here, query) {
   const go = {
-    skills: ['技能', { skillTag: 'all', ownedOnly: false, skillQuery: query }],
-    traits: ['特徴・欠点', { traitGroup: 'all', traitQuery: query }],
-    reinc: [specialWord(), { reincGroup: 'all', reincQuery: query }],
-    gear: ['店の品', { gearGroup: '', gearQuery: query }],
+    skills: ['技能', { ...PLAIN.skills, skillQuery: query }],
+    traits: ['特徴・欠点', { ...PLAIN.traits, traitQuery: query }],
+    reinc: [specialWord(), { ...PLAIN.reinc, reincQuery: query }],
+    gear: ['店の品', { ...PLAIN.gear, gearQuery: query }],
   };
   return Object.entries(go).filter(([tab]) => tab !== here).map(([tab, [name, to]]) => ({ name, count: search(INDEX[tab](), query).length, go: () => goPanel({ tab, ...to }) }));
 }
 
-/** おすすめは、その欄を開いている間は並びを変えない（取ったそばから消えると、押した所が分からなくなるため）。 */
+/** おすすめは、その欄を開いている間は選び直さない（取るたびに顔ぶれが入れ替わると、見比べられないため）。 */
 let advised = { key: '', ch: null };
 let lastTab = null;
 /** 別の欄から移ってきたら、おすすめを選び直し、前の操作の結果を片づける。 */
@@ -131,18 +169,86 @@ function enter(tab) {
   if (lastTab === tab) return;
   advised[tab] = null;
   told = null;
+  if (tab !== 'reinc') wish = '';
   lastTab = tab;
 }
 function advice(tab, make) {
   const { ch } = state;
-  const key = JSON.stringify([ch.id, ch.worldId, ch.origin?.type, ch.origin?.fate?.seed, ch.concept, ch.kit]);
+  const key = JSON.stringify([ch.id, ch.worldId, ch.origin?.type, ch.origin?.fate?.seed, adviceText(ch), ch.kit]);
   if (advised.key !== key || advised.ch !== ch) advised = { key, ch };
   return advised[tab] ??= make();
 }
-/** おすすめの見出しに添える、選んだ訳。 */
-const because = (why, plainText) => (why.length ? `${why.slice(0, 3).join('、')}に合うもの` : plainText);
+/**
+ * おすすめの欄。取ったものは外し、いま取った所にだけ、どこへ入ったかを1行で残す。
+ *   best: { list, why }　plainText: 決め手がないときに、見出しに添える文　has(x): 取っているか　row(x, 訳): 1行
+ *   own(x): 取っているほうの行で、触りたい順に並べた部品の名前（最後は行そのものの名前）　todo(x): まだ決めていないこと
+ */
+function bestBlock(id, best, plainText, { has, row, own, todo = () => null }) {
+  const rows = best.list.map((x) => {
+    if (!has(x)) return row(x, best.why.get(x.id) ?? null);
+    const pressed = `r-${own(x).at(-1)}`;
+    if (told?.took !== pressed) return null;
+    const open = todo(x);
+    return h('div', { class: 'took' }, h('p', { role: 'status' }, `「${x.name}」を取りました。${open ? `${open}。` : ''}`),
+      h('button', { type: 'button', class: 'text-link', id: `done-${pressed}`, onclick: () => show(own(x)) }, open ? '決める' : '取ったものを見る'));
+  }).filter(Boolean);
+  return rows.length ? block(`best-${id}`, 'おすすめ', best.why.size ? null : plainText, h('div', { class: 'list' }, rows)) : null;
+}
+/** 同じ欄の中の行へ移る。ids は、触りたい順に並べた部品の名前。 */
+function show(ids) {
+  const el = ids.map((x) => document.getElementById(x)).find(Boolean);
+  el?.scrollIntoView({ block: 'center' });
+  el?.focus({ preventScroll: true });
+}
+/** 「取っているもの」だけを見ていて、1つもないとき。 */
+const nothing = (tab, label) => [h('p', { class: 'empty' }, 'まだ何も取っていません。'), h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn small', id: 'btn-show-all', onclick: () => goPanel({ tab, ...PLAIN[tab] }) }, label))];
 const tagPill = (name) => h('span', { class: 'pill' }, name);
 const eg = (list) => list.slice(0, 6).map((x) => x.name).join('、');
+
+// ---------- この世界では使えないもの ----------
+
+const foreign = new Map(); // ほかの世界だけにある技能や品の名前（id → 名前）
+const looked = new Set(); // 名前を探し終えたid
+
+/** この世界のルールにない物の名前。元のデータにもなければ、ほかの世界の中を探し、見つかったら描き直す。それまでは（見つからなければ、ずっと）null。 */
+export function foreignName(kind, id) {
+  const name = state.rules[kind].get(id)?.name ?? state.data[kind][kind].find((x) => x.id === id)?.name ?? foreign.get(id) ?? null;
+  if (!name && !looked.has(id)) {
+    looked.add(id);
+    Promise.all(state.worldList.map((w) => getWorld(w.id).catch(() => null))).then((list) => {
+      for (const w of list) for (const x of Object.values(w?.ruleExtensions ?? {}).flat()) if (x?.id && x.name) foreign.set(x.id, x.name);
+      if (foreign.has(id)) { renderSummary(); renderPanel(); }
+    });
+  }
+  return name;
+}
+
+/** 登録票に残っているのに、いまの世界や転生のしかたでは使えないもの。kind はルールの中の名前、ids() はそのid。 */
+const LEFT = {
+  skills: { kind: 'skills', word: () => '技能', ids: () => Object.keys(state.ch.skills).filter((id) => state.ch.skills[id] > 0 && !allSkills().some((s) => s.id === id)) },
+  traits: { kind: 'traits', word: () => '特徴', ids: () => state.ch.traits.map((e) => e.id).filter((id) => !allTraits().some((t) => t.id === id)) },
+  reinc: { kind: 'reincarnation', word: specialWord, ids: () => state.ch.reincarnation.map((e) => e.id).filter((id) => !allReinc().some((t) => t.id === id)) },
+};
+
+function leftovers(tab) {
+  const { kind, word, ids } = LEFT[tab];
+  const barred = tab === 'reinc' && !canTakeSpecial(special()); // 世界ではなく、転生のしかたのせいで取れない
+  return leftBlock(`left-${tab}`, barred ? 'いまの転生のしかたでは使えないもの' : 'この世界では使えないもの',
+    `残したままでは冒険に出られません。${barred ? '転生のしかた' : '世界'}を元に戻せば、また使えます。`,
+    ids().map((id) => ({
+      id,
+      name: foreignName(kind, id) ?? `名前の分からない${word()}`,
+      value: kind === 'skills' ? points(state.ch.skills[id]) : null,
+      drop: (btn) => change(btn, () => { if (kind === 'skills') delete state.ch.skills[id]; else removeTrait({ id }, kind); }),
+    })));
+}
+
+/** 点検で見つかった、この世界のルールにないもの { kind, id } を、確認事項の行にする。 */
+export function leftIssue({ kind, id }) {
+  const [tab, { word }] = Object.entries(LEFT).find(([, x]) => x.kind === kind);
+  const name = foreignName(kind, id);
+  return { level: 'error', text: `この世界では使えない${word()}${name ? `「${name}」` : ''}が残っています`, go: { tab, ...PLAIN[tab], focus: [`drop-${id}`] } };
+}
 
 // ---------- 技能 ----------
 
@@ -158,31 +264,34 @@ export function panelSkills() {
   const tags = [...Object.keys(state.data.skills.tags), 'local'].map((tag) => ({ tag, name: tagName(tag) ?? 'この世界の技能', list: inTag(tag) })).filter((x) => x.list.length);
   // 近接と射撃は、まるごと戦闘に入っているので、畳んだ見出しには出さない
   const main = tags.filter((x) => !tags.some((y) => y !== x && y.list.length > x.list.length && x.list.every((s) => y.list.includes(s))));
-  const rows = (list, place = '', o = {}) => h('div', { class: 'list' }, list.map((s) => skillRow(s, d, place, high, o)));
+  const row = (s, place = '', o = {}) => skillRow(s, d, place, high, o);
+  const rows = (list, place = '', o = {}) => h('div', { class: 'list' }, list.map((s) => row(s, place, o)));
+  /** 前提の特徴がなくて取れないものを、その特徴ごとに分ける。 */
+  const byNeed = (list) => [...new Set(list.filter(shut).map((s) => s.requires))].map((need) => ({ def: rules.traits.get(need), locked: list.filter((s) => shut(s) && s.requires === need) }));
   /** 分類の中身。前提の特徴がなくて取れないものは、1行にまとめる。 */
-  const group = (tag, list, place = '') => {
-    const needs = [...new Set(list.filter(shut).map((s) => s.requires))];
-    return [rows(list.filter((s) => !shut(s)), place), needs.map((need, i) => {
-      const def = rules.traits.get(need);
-      const locked = list.filter((s) => shut(s) && s.requires === need);
-      return h('div', { class: 'locked-group' },
-        fold({ key: `need-${tag}-${need}`, title: `「${def.name}」を取ると使えます`, count: locked.length, eg: eg(locked), body: () => rows(locked, place, { needTold: true }) }),
-        addNeedButton(def, i ? `btn-unlock-${need}` : `btn-unlock${place ? `-${tag}` : ''}`));
-    })];
+  const group = (tag, list, place = '') => [rows(list.filter((s) => !shut(s)), place), byNeed(list).map(({ def, locked }, i) => h('div', { class: 'locked-group' },
+    fold({ key: `need-${tag}-${def.id}`, title: `「${def.name}」を取ると使えます`, count: locked.length, eg: eg(locked), body: () => rows(locked, place, { needTold: true }) }),
+    addNeedButton(def, i ? `btn-unlock-${def.id}` : `btn-unlock${place ? `-${tag}` : ''}`, { then: `${place ? `${place}-` : ''}sk-${locked[0].id}` })))];
+  /** 探した結果。同じ特徴が前提のものが並ぶときは、取るボタンを1つにまとめる。 */
+  const found = (list) => {
+    const needs = byNeed(list).filter((x) => x.locked.length > 1);
+    return [rows(list.filter((s) => !needs.some((x) => x.locked.includes(s))), '', { grouped: true }), needs.map(({ def, locked }) => h('div', { class: 'locked-group' },
+      h('p', {}, `「${def.name}」を取ると使えるもの　${locked.length}個`), addNeedButton(def, `btn-unlock-${def.id}`, { then: `sk-${locked[0].id}` }), rows(locked, '', { needTold: true })))];
   };
   const fill = () => {
     const q = state.skillQuery.trim();
     if (q) {
       const near = INDEX.skills();
-      return results({ query: q, found: search(near, q), rows: (list) => rows(list, '', { grouped: true }), near, elsewhere: elsewhere('skills', q), tip: canTakeSpecial(special()) && hasPastLife(special()) ? '前世の専門（薬学、機械工学など）は、転生技能の「前世の知識」を取ると、自分だけの技能として持てます。' : null });
+      return results({ query: q, found: search(near, q), rows: found, near, elsewhere: elsewhere('skills', q), tip: (any) => (!any || leadsTo(q, '前世の知識') ? pastTip(q) : null) });
     }
     const mine = all.filter(has);
-    if (state.ownedOnly) return block('own-skills', `取っている技能 ${mine.length}`, null, mine.length ? rows(mine) : h('p', { class: 'empty' }, 'まだ何も取っていません。'));
+    if (state.ownedOnly) return [block('own-skills', `取っている技能 ${mine.length}`, null, mine.length ? rows(mine) : nothing('skills', 'すべての技能を見る')), leftovers('skills')];
     if (state.skillTag !== 'all') { const x = tags.find((t) => t.tag === state.skillTag); return x ? group(x.tag, x.list) : null; }
     const best = advice('skills', () => adviseSkills(rules, ch, ch.origin?.fate?.kit));
     return [
       mine.length ? block('own-skills', `取っている技能 ${mine.length}`, null, rows(mine)) : null,
-      best.list.length ? block('best-skills', 'おすすめ', because(best.why, 'どんな冒険でも出番の多いもの'), rows(best.list, 'r')) : null,
+      leftovers('skills'),
+      bestBlock('skills', best, 'どんな冒険でも出番の多いもの', { has, row: (s, why) => row(s, 'r', { why }), own: (s) => [`sk-${s.id}`] }),
       block('all-skills', 'すべての技能', `${all.length}個。分類を押すと開きます`,
         h('div', { class: 'folds' }, main.map((x) => fold({ key: `skills-${x.tag}`, title: x.name, count: x.list.length, mine: x.list.filter(has).length, eg: eg(x.list), body: () => group(x.tag, x.list, x.tag) })))),
     ];
@@ -199,21 +308,31 @@ export function panelSkills() {
   ];
 }
 
-/** 前提になっている特徴を、その場で付けるボタン。 */
-function addNeedButton(def, id) {
+/** 前提になっている特徴 def を、その場で取るボタン。say(名前) はボタンの文、main は行の中心の操作の代わりに出すとき、then は取ったあとに選んでおく部品の名前。 */
+function addNeedButton(def, id, { say = (name) => `${name}を取る`, main = false, then = null } = {}) {
   const cost = traitCost(def, { level: def.minLevel ?? 1, option: '' });
-  const btn = h('button', { type: 'button', class: 'btn small', id, onclick: () => change(btn, () => addTrait(def, 'traits')) }, `「${def.name}」を付ける（${points(cost)}）`);
+  const btn = h('button', { type: 'button', class: 'btn small', id, 'data-main': main ? '' : null, 'data-then': then, onclick: () => change(btn, () => addTrait(def, 'traits')) }, `${say(`「${def.name}」`)}（${points(cost)}）`);
   return btn;
 }
 
-/** 技能の1行。place は出す場所（同じ技能が2か所に出ても、部品の名前がぶつからないようにする）。needTold は前提の特徴を見出しに書いてあるとき、grouped は分類の名前を添えるとき。 */
-function skillRow(s, d, place, high, { needTold = false, grouped = false }) {
+/** 前世の仕事や学問の言葉で探したとき：それを自分だけの技能にする道。移った先で取ると、探した言葉が専門の欄に入る。 */
+function pastTip(query) {
+  if (isPlayed() || !canTakeSpecial(special()) || !hasPastLife(special()) || hasTrait('past_knowledge') || !state.rules.reincarnation.has('past_knowledge')) return null;
+  const go = () => {
+    goIssue({ go: { tab: 'reinc', ...PLAIN.reinc, reincQuery: state.rules.reincarnation.get('past_knowledge').name, focus: ['tr-past_knowledge'] } });
+    wish = query.slice(0, 60);
+  };
+  return h('p', { class: 'hint' }, `「${query}」が前世の仕事や学問なら、`, h('button', { type: 'button', class: 'text-link', id: 'btn-past', onclick: go }, '転生技能の「前世の知識」'), 'を取ると、自分だけの技能にできます。');
+}
+
+/** 技能の1行。place は出す場所（同じ技能が2か所に出ても、部品の名前がぶつからないようにする）。needTold は前提の特徴を見出しに書いてあるとき、grouped は分類の名前を添えるとき、why はおすすめする訳。 */
+function skillRow(s, d, place, high, { needTold = false, grouped = false, why = null }) {
   const { ch, rules } = state;
   const id = `${place ? `${place}-` : ''}sk-${s.id}`;
   const pts = ch.skills[s.id] ?? 0;
   const locked = s.requires && !hasTrait(s.requires);
   const sum = valueParts(rules, ch, s.id, d);
-  const sel = h('select', { id, 'data-main': '', 'aria-label': `${s.name}に使うポイント`, disabled: locked });
+  const sel = h('select', { id, 'data-main': '', 'aria-label': `${s.name}に使うポイント` });
   const cap = isPlayed() ? Infinity : state.data.core.creation.skillValueCap;
   const steps = isPlayed() ? [...POINT_STEPS, 28, 32, 36, 40] : POINT_STEPS;
   for (const p of steps.includes(pts) ? steps : [...steps, pts].sort((a, b) => a - b)) {
@@ -221,23 +340,23 @@ function skillRow(s, d, place, high, { needTold = false, grouped = false }) {
     const tooHigh = p > 0 && p !== pts && v !== null && v > cap;
     sel.append(h('option', { value: p, selected: p === pts, disabled: tooHigh }, p ? `${p}pt${v !== null ? `（${v}）` : ''}${tooHigh ? ' 上限超え' : ''}` : pts ? '習得をやめる' : '習得する'));
   }
-  sel.addEventListener('change', () => change(sel, () => {
+  sel.addEventListener('change', () => {
     const v = Number(sel.value);
-    if (v) ch.skills[s.id] = v; else delete ch.skills[s.id];
-  }));
+    change(sel, () => { if (v) ch.skills[s.id] = v; else delete ch.skills[s.id]; }, { took: id });
+  });
   const tier = effectiveDifficulty(rules, ch, s);
   const tiers = `${DIFF_NAME[s.difficulty]}${tier !== s.difficulty ? `→${DIFF_NAME[tier]}（天賦の才）` : ''}`;
   const using = sum && sum.using !== sum.total ? sum.using : null;
   return itemRow({
     id,
-    cls: pts ? 'owned' : '',
+    cls: pts ? 'owned' : locked && !needTold ? 'needs' : '',
     name: s.name,
+    reason: why,
     meta: [h('span', { class: 'meta' }, `${ATTR_NAME[s.attr]}・${tiers}`), s.source === 'past_knowledge' ? h('span', { class: 'meta' }, '4ptまで無償') : null, grouped ? (s.tags ?? []).map(tagName).filter(Boolean).slice(0, 2).map(tagPill) : null],
     value: h('span', { class: `value${pts ? '' : ' untrained'}` }, sum ? sum.total : pts ? '—' : h('small', {}, '未習得'), using !== null && pts ? h('small', {}, `いまの道具で${using}`) : null),
-    controls: sel,
+    controls: locked && !needTold ? addNeedButton(rules.traits.get(s.requires), id, { say: (name) => `先に${name}を取る`, main: true }) : needTold ? null : sel,
     desc: s.description ?? '',
     why: [
-      locked && !needTold ? h('span', {}, `先に特徴「${rules.traits.get(s.requires)?.name}」が必要です`) : null,
       high.has(s.id) || told?.place === id ? capNote(id, high.has(s.id) ? over().filter((x) => x.id === s.id) : []) : null,
     ].filter(Boolean),
     detail: [
@@ -299,7 +418,7 @@ function costList(def) {
 }
 
 /** 特徴・転生技能の1行。listKey は 'traits' か 'reincarnation'。 */
-function traitRow(def, listKey, place, high, grouped = false) {
+function traitRow(def, listKey, place, high, { grouped = false, why = null } = {}) {
   const pre = place ? `${place}-` : '';
   const id = `${pre}tr-${def.id}`;
   const entry = state.ch[listKey].find((e) => e.id === def.id);
@@ -309,7 +428,7 @@ function traitRow(def, listKey, place, high, grouped = false) {
   const need = def.requiresTrait && !hasTrait(def.requiresTrait) ? state.rules.traits.get(def.requiresTrait) : null;
   const box = h('input', { type: 'checkbox', id, 'data-main': '', checked: owned, disabled: !!shut, 'aria-label': `${def.name}を取る` });
   box.addEventListener('change', async () => {
-    if (box.checked) { change(box, () => addTrait(def, listKey)); return; }
+    if (box.checked) { change(box, () => { addTrait(def, listKey, def.id === 'past_knowledge' ? wish : ''); wish = ''; }, { took: id }); return; }
     const lost = lostWith(def);
     if (lost.length && await askChoice({ title: `「${def.name}」を外すと、次のものも外れます`, body: [h('ul', { class: 'lost' }, lost.map((x) => h('li', {}, x)))], options: [{ id: 'yes', label: '外す', danger: true }] }) !== 'yes') { box.checked = true; return; }
     change(box, () => removeTrait(def, listKey));
@@ -323,13 +442,14 @@ function traitRow(def, listKey, place, high, grouped = false) {
     id,
     cls: `${owned ? 'owned' : ''}${listKey === 'reincarnation' ? ' reinc' : ''}${open ? ' todo' : ''}`,
     name: def.name,
+    reason: why,
     meta: grouped ? tagPill(listKey === 'traits' ? groupName(def) : reincGroupName(def)) : null,
     value: h('span', { class: `value cost${(cost ?? def.cost ?? def.costPerLevel ?? def.options?.[0]?.cost ?? 0) < 0 ? ' neg' : ''}` }, owned && !(def.options && !entry.option) ? points(cost) : costRange(def)),
     controls: h('label', { class: 'take' }, box, owned ? '取った' : '取る'),
-    sub: owned ? [asks ? h('span', { class: 'todo-mark', hidden: !open }, open) : null, ...choices(def, entry, pre), need ? addNeedButton(need, `${pre}need-${def.id}`) : null, ...skillLinks(def, entry, pre)].filter(Boolean) : [],
+    sub: owned ? [asks ? h('span', { class: 'todo-mark', hidden: !open }, open) : null, ...choices(def, entry, pre), ...skillLinks(def, entry, pre)].filter(Boolean) : [],
     desc: def.description,
     why: [
-      need ? h('span', {}, `特徴「${need.name}」も必要です`) : null,
+      need ? h('div', { class: 'needs-too' }, h('span', {}, `「${need.name}」がないと使えません`), addNeedButton(need, `${pre}need-${def.id}`, { say: (name) => `${name}も取る` })) : null,
       rival ? h('span', {}, `「${rival.name}」とは一緒に取れません`) : null,
       shut ? h('span', {}, shut) : null,
       owned ? capNote(id, high.filter((x) => raises(def, listKey, x))) : null,
@@ -468,16 +588,16 @@ function detailInput(def, entry, pre) {
   return input;
 }
 
-/** 特徴・転生技能を付ける。選ぶ物があるときは、まだ選んでいない形で付ける（勝手に決めない）。 */
-export function addTrait(def, listKey) {
+/** 特徴・転生技能を付ける。選ぶ物があるときは、まだ選んでいない形で付ける（勝手に決めない）。detail は、中身の欄に入れておく言葉。 */
+export function addTrait(def, listKey, detail = '') {
   const entry = { id: def.id };
   if (def.options) entry.option = '';
   if (def.costPerLevel) entry.level = def.minLevel ?? 1;
-  if (def.requiresDetail) entry.detail = '';
+  if (def.requiresDetail) entry.detail = detail;
   if (def.id === 'past_knowledge') {
     entry.customSkillId = PAST_KNOWLEDGE_SKILL_ID;
     state.ch.customSkills = state.ch.customSkills.filter((s) => s.id !== PAST_KNOWLEDGE_SKILL_ID);
-    state.ch.customSkills.push(makePastKnowledgeSkill('前世の専門'));
+    state.ch.customSkills.push(makePastKnowledgeSkill(detail || '前世の専門'));
     state.ch.skills[PAST_KNOWLEDGE_SKILL_ID] = 4;
   }
   state.ch[listKey].push(entry);
@@ -508,26 +628,28 @@ export function panelTraits() {
   const high = over();
   const lim = state.data.core.creation.disadvantageLimit;
   const back = ch.traits.reduce((n, e) => n + Math.min(0, rules.traits.has(e.id) ? traitCost(rules.traits.get(e.id), e) : 0), 0);
-  const rows = (list, place = '', grouped = false) => h('div', { class: 'list' }, list.map((t) => traitRow(t, 'traits', place, high, grouped)));
+  const rows = (list, place = '', grouped = false) => h('div', { class: 'list' }, list.map((t) => traitRow(t, 'traits', place, high, { grouped })));
   const keys = [...Object.keys(state.data.traits.groups ?? {}), 'local'];
   const of = (kind, g) => all.filter((t) => t.kind === kind && (g === 'local' ? !keys.includes(t.group) : t.group === g));
   const groups = Object.fromEntries(KINDS.map(([kind]) => [kind, keys.map((g) => ({ g, list: of(kind, g) })).filter((x) => x.list.length).map((x) => ({ ...x, name: groupName(x.list[0]) }))]));
   const relicHint = (kind, g) => (g === 'relic' ? h('p', { class: 'hint' }, RELIC_HINT[kind]) : null);
   const note = { advantage: 'ポイントを使って買います', disadvantage: isPlayed() ? '冒険に出たあとは、新しく取れません' : `取るとポイントが戻ります（いま${points(back)}、${points(lim)}まで）` };
   const byKind = (list, grouped = false) => KINDS.map(([kind, name]) => [name, list.filter((t) => t.kind === kind)]).filter(([, x]) => x.length).map(([name, x]) => h('section', { class: 'pick-block' }, h('h4', {}, name), rows(x, '', grouped)));
-  const own = () => { const mine = all.filter((t) => hasTrait(t.id)); return block('own-traits', `取っている特徴・欠点 ${mine.length}`, null, mine.length ? byKind(mine) : h('p', { class: 'empty' }, 'まだ何も取っていません。')); };
+  const mine = all.filter((t) => hasTrait(t.id));
+  const own = () => block('own-traits', `取っている特徴・欠点 ${mine.length}`, null, mine.length ? byKind(mine) : nothing('traits', 'すべての特徴・欠点を見る'));
   const fill = () => {
     const q = state.traitQuery.trim();
     if (q) { const near = INDEX.traits(); return results({ query: q, found: search(near, q), rows: (list) => byKind(list, true), near, elsewhere: elsewhere('traits', q) }); }
-    if (state.traitGroup === 'owned') return own();
+    if (state.traitGroup === 'owned') return [own(), leftovers('traits')];
     if (state.traitGroup !== 'all') {
       const list = state.traitGroup === 'kind' ? all.filter((t) => t.kind === state.traitKind) : of(state.traitKind, state.traitGroup);
       return [relicHint(state.traitKind, state.traitGroup), rows(list)];
     }
     const best = advice('traits', () => adviseTraits(rules, ch, 'traits', (t) => !whyShut(t, 'traits', false)));
     return [
-      ch.traits.length ? own() : null,
-      best.list.length ? block('best-traits', 'おすすめ', because(best.why, '初めてでも動かしやすいもの'), rows(best.list, 'r')) : null,
+      mine.length ? own() : null,
+      leftovers('traits'),
+      bestBlock('traits', best, '初めてでも動かしやすいもの', bestRow('traits', high)),
       KINDS.map(([kind, name]) => block(`all-${kind}`, name, note[kind],
         h('div', { class: 'folds' }, groups[kind].map((x) => fold({ key: `${kind}-${x.g}`, title: x.name, count: x.list.length, mine: x.list.filter((t) => hasTrait(t.id)).length, eg: eg(x.list), body: () => [relicHint(kind, x.g), rows(x.list, x.g)] }))))),
     ];
@@ -537,7 +659,7 @@ export function panelTraits() {
     picker({
       id: 'f-trait-q', label: '特徴の分類', query: state.traitQuery, placeholder: '特徴・欠点を探す',
       group: ['all', 'owned'].includes(state.traitGroup) ? state.traitGroup : `${state.traitKind}:${state.traitGroup}`,
-      groups: [['all', 'すべて'], ['owned', `取っているもの（${ch.traits.length}）`], ...KINDS.map(([kind, name]) => [name, [[`${kind}:kind`, `${name}すべて（${all.filter((t) => t.kind === kind).length}）`], ...groups[kind].map((x) => [`${kind}:${x.g}`, `${x.name}（${x.list.length}）`])]])],
+      groups: [['all', 'すべて'], ['owned', `取っているもの（${mine.length}）`], ...KINDS.map(([kind, name]) => [name, [[`${kind}:kind`, `${name}すべて（${all.filter((t) => t.kind === kind).length}）`], ...groups[kind].map((x) => [`${kind}:${x.g}`, `${x.name}（${x.list.length}）`])]])],
       set: (x) => {
         if (x.query !== undefined) state.traitQuery = x.query;
         if (!x.group) return;
@@ -550,29 +672,39 @@ export function panelTraits() {
   ];
 }
 
+/** おすすめの特徴・転生技能の行と、取ったあとに決める所。 */
+const bestRow = (listKey, high) => ({
+  has: (t) => hasTrait(t.id),
+  row: (t, why) => traitRow(t, listKey, 'r', high, { why }),
+  own: (t) => [`opt-${t.id}`, `target-${t.id}`, `detail-${t.id}`, `lv-${t.id}`, `tr-${t.id}`],
+  todo: (t) => unsettled(t, state.ch[listKey].find((e) => e.id === t.id)),
+});
+
 export function panelReinc() {
   enter('reinc');
   const { rules, ch } = state;
-  const used = ch.reincarnation.reduce((s, e) => s + traitCost(rules.reincarnation.get(e.id), e), 0);
+  const used = ch.reincarnation.reduce((s, e) => s + (rules.reincarnation.has(e.id) ? traitCost(rules.reincarnation.get(e.id), e) : 0), 0);
   const lim = state.data.core.creation.reincarnationLimit;
   const word = specialWord();
   if (!canTakeSpecial(special())) {
-    return [h('div', { class: 'reinc-banner' }, h('b', {}, '現地人は転生技能を取れません。'), ' 取りたいときは、「経緯」の欄で転生のしかたを変えてください。')];
+    return [h('div', { class: 'reinc-banner' }, h('b', {}, '現地人は転生技能を取れません。'), ' 取りたいときは、「経緯」の欄で転生のしかたを変えてください。'), leftovers('reinc')];
   }
   const all = allReinc();
   const high = over();
-  const rows = (list, place = '', grouped = false) => h('div', { class: 'list' }, list.map((t) => traitRow(t, 'reincarnation', place, high, grouped)));
+  const rows = (list, place = '', grouped = false) => h('div', { class: 'list' }, list.map((t) => traitRow(t, 'reincarnation', place, high, { grouped })));
   const groups = [...new Set([...Object.keys(state.data.reincarnation.groups), ...all.map((t) => t.group)])].map((g) => ({ g, list: all.filter((t) => t.group === g) })).filter((x) => x.list.length).map((x) => ({ ...x, name: reincGroupName(x.list[0]) }));
-  const own = () => { const mine = all.filter((t) => hasTrait(t.id)); return block('own-reinc', `取っている${word} ${mine.length}`, null, mine.length ? rows(mine) : h('p', { class: 'empty' }, 'まだ何も取っていません。')); };
+  const mine = all.filter((t) => hasTrait(t.id));
+  const own = () => block('own-reinc', `取っている${word} ${mine.length}`, null, mine.length ? rows(mine) : nothing('reinc', `すべての${word}を見る`));
   const fill = () => {
     const q = state.reincQuery.trim();
     if (q) { const near = INDEX.reinc(); return results({ query: q, found: search(near, q), rows: (list) => rows(list, '', true), near, elsewhere: elsewhere('reinc', q) }); }
-    if (state.reincGroup === 'owned') return own();
+    if (state.reincGroup === 'owned') return [own(), leftovers('reinc')];
     if (state.reincGroup !== 'all') return rows(all.filter((t) => t.group === state.reincGroup));
-    const best = isPlayed() ? { list: [] } : advice('reinc', () => adviseTraits(rules, ch, 'reincarnation'));
+    const best = isPlayed() ? { list: [], why: new Map() } : advice('reinc', () => adviseTraits(rules, ch, 'reincarnation'));
     return [
-      ch.reincarnation.length ? own() : null,
-      best.list.length ? block('best-reinc', 'おすすめ', because(best.why, '初めてでも使いやすいもの'), rows(best.list, 'r')) : null,
+      mine.length ? own() : null,
+      leftovers('reinc'),
+      bestBlock('reinc', best, '初めてでも使いやすいもの', bestRow('reincarnation', high)),
       block('all-reinc', `すべての${word}`, `${all.length}個。分類を押すと開きます`,
         h('div', { class: 'folds' }, groups.map((x) => fold({ key: `reinc-${x.g}`, title: x.name, count: x.list.length, mine: x.list.filter((t) => hasTrait(t.id)).length, eg: eg(x.list), body: () => rows(x.list, x.g) })))),
     ];
@@ -585,7 +717,7 @@ export function panelReinc() {
     picker({
       id: 'f-reinc-q', label: `${word}の分類`, query: state.reincQuery, placeholder: `${word}を探す`,
       group: state.reincGroup,
-      groups: [['all', 'すべて'], ['owned', `取っているもの（${ch.reincarnation.length}）`], ...groups.map((x) => [x.g, `${x.name}（${x.list.length}）`])],
+      groups: [['all', 'すべて'], ['owned', `取っているもの（${mine.length}）`], ...groups.map((x) => [x.g, `${x.name}（${x.list.length}）`])],
       set: (x) => { if (x.query !== undefined) state.reincQuery = x.query; if (x.group) state.reincGroup = x.group; },
       fill,
     }),

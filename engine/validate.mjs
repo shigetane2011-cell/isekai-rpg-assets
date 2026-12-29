@@ -488,7 +488,7 @@ export function checkScenario(ctx, scenario, world) {
       for (const s of Object.keys(sb.skills ?? {})) checkSkillRef(s, at, who, w);
     } else if (n.sheet) {
       const r = validateCharacter(rules, n.sheet, { phase: 'play' });
-      for (const e of r.errors) bad(at, `${who}の能力の組み立てに誤りがあります（${e}）`, `${w}: ${e}`);
+      r.errors.forEach((e, k) => bad(at, `${who}の能力の組み立てに誤りがあります（${e}）`, `${w}: ${e}${r.unknown.filter((x) => x.at === k).map((x) => `（${x.id}）`)}`));
     }
   });
   listOf(sc.events).forEach((ev, i) => {

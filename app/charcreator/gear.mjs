@@ -3,11 +3,13 @@
 import { h, bringTo } from '../dom.mjs';
 import { skillValue, skillDef, traitCost } from '../../engine/points.mjs';
 import { WEARABLE, gearFacts, ledger, kitsFor, takeKit, isAutoGear, isGoods, relicItem, outfit, setWorn, strainOf, unarmedSkills, gain, coins, lostRelics } from '../../engine/gear.mjs';
-import { elsewhere } from './lists.mjs';
+import { elsewhere, foreignName } from './lists.mjs';
 import { search } from './words.mjs';
-import { keep, counter, picker, results, fold, itemRow } from './picks.mjs';
+import { keep, counter, picker, results, fold, itemRow, leftBlock } from './picks.mjs';
 
-const itemName = (rules, x) => `${rules.equipment.get(x.id)?.name ?? x.id}${(x.qty ?? 1) > 1 ? `×${x.qty}` : ''}`;
+/** 品物の名前。この世界にない品でも、idは出さない。 */
+const nameFor = (rules, id) => rules.equipment.get(id)?.name ?? foreignName('equipment', id) ?? '名前の分からない品';
+const itemName = (rules, x) => `${nameFor(rules, x.id)}${(x.qty ?? 1) > 1 ? `×${x.qty}` : ''}`;
 
 /** お金の行。 */
 function moneyLine({ rules, ch, world }) {
@@ -112,8 +114,8 @@ function relicRows(ctx) {
   }))];
 }
 
-/** 品物の1行。shop は店の一覧に出すとき（身に着ける・技能への案内は、持っている品のほうにだけ出す）、group は添える分類の名前。 */
-function row(ctx, def, { shop = false, group = null } = {}) {
+/** 品物の1行。shop は店の一覧に出すとき（身に着ける・技能への案内は、持っている品のほうにだけ出す）、left は残りのお金、group は添える分類の名前。 */
+function row(ctx, def, { shop = false, left = 0, group = null } = {}) {
   const { rules, ch, world, commit, stepper } = ctx;
   const entry = ch.equipment.find((x) => x.id === def.id);
   const qty = entry ? entry.qty ?? 1 : 0;
@@ -125,10 +127,10 @@ function row(ctx, def, { shop = false, group = null } = {}) {
   };
   return itemRow({
     id: `${shop ? 'shop' : 'gear'}-${def.id}`,
-    cls: qty ? 'owned' : '',
+    cls: `goods${qty ? ' owned' : ''}`,
     name: def.name,
     meta: group ? h('span', { class: 'pill' }, group) : null,
-    value: h('span', { class: 'value cost' }, def.price ? coins(world, def.price) : null),
+    value: h('span', { class: 'value cost' }, def.price ? coins(world, def.price) : null, shop && def.price > left ? h('small', {}, `あと${coins(world, def.price - left)}足りない`) : null),
     controls: isGoods(def) || qty ? counter(stepper, `${shop ? 's' : 'q'}-${def.id}`, qty, 0, isGoods(def) ? 99 : qty, setQty, `${def.name}の数`) : null,
     sub: shop || !qty ? [] : [wearBox(ctx, def), def.skill ? skillLink(ctx, def.skill) : null].filter(Boolean),
     desc: facts(rules, def),
@@ -160,16 +162,17 @@ function unarmed(ctx, groupOf) {
 }
 
 export function gearPanel(ctx) {
-  const { rules, ch, data, ui, commit } = ctx;
+  const { rules, ch, world, data, ui, commit } = ctx;
   const goods = [...rules.equipment.values()].filter(isGoods);
   const owned = ch.equipment.map((e) => rules.equipment.get(e.id)).filter((d) => d && !d.signature);
   const strange = ch.equipment.filter((e) => !rules.equipment.has(e.id));
+  const { money } = ledger(rules, ch);
   // 工房で作った世界の品には分類がない。見落とさないよう「この世界の品」として先頭に出す
   const groupOf = (e) => (data.equipment.groups?.[e.group] ? e.group : 'local');
   const groups = [['local', 'この世界の品'], ...Object.entries(data.equipment.groups ?? {})].map(([g, name]) => ({ g, name, list: goods.filter((e) => groupOf(e) === g) })).filter((x) => x.list.length);
   const picked = () => groups.find((x) => x.g === ui.gearGroup);
   const has = (e) => ch.equipment.some((x) => x.id === e.id);
-  const rows = (list, grouped = false) => h('div', { class: 'list' }, list.map((e) => row(ctx, e, { shop: true, group: grouped ? nameOf(e) : null })));
+  const rows = (list, grouped = false) => h('div', { class: 'list' }, list.map((e) => row(ctx, e, { shop: true, left: money, group: grouped ? nameOf(e) : null })));
   const nameOf = (e) => groups.find((x) => x.g === groupOf(e)).name;
   const fill = () => {
     const q = ui.gearQuery.trim();
@@ -183,18 +186,15 @@ export function gearPanel(ctx) {
     unarmed(ctx, groupOf),
     relicRows(ctx),
     kitCards(ctx),
-    h('h3', {}, '持っている品'),
-    owned.length || strange.length ? [ready(ctx), h('div', { class: 'list', id: 'owned-gear' }, owned.map((e) => row(ctx, e)), strange.map((e, i) => itemRow({
-      id: `strange-${i}`,
-      cls: 'owned',
-      name: data.equipment.equipment.find((x) => x.id === e.id)?.name ?? 'この世界にはない品',
-      controls: h('button', { type: 'button', class: 'btn small', onclick: () => { ch.equipment = ch.equipment.filter((x) => x !== e); commit(); } }, '持ち物から外す'),
-      desc: '冒険には持っていけません。元の世界に戻すと、また使えます。',
-    })))]
-      : h('p', { class: 'empty' }, 'まだ何も持っていません'),
+    h('h3', { id: 'gear-own', tabindex: -1 }, '持っている品'),
+    owned.length ? [ready(ctx), h('div', { class: 'list', id: 'owned-gear' }, owned.map((e) => row(ctx, e)))] : h('p', { class: 'empty' }, 'まだ何も持っていません'),
+    leftBlock('left-gear', 'この世界では使えないもの', '冒険には持っていけません。世界を元に戻せば、また使えます。', strange.map((e) => ({
+      id: e.id, name: nameFor(rules, e.id), value: null,
+      drop: (btn) => keep(btn, () => { ch.equipment = ch.equipment.filter((x) => x !== e); commit(); }),
+    }))),
     ch.keepsakes?.length ? h('p', { class: 'hint' }, `思い出の品（数値の効き目はありません）：${ch.keepsakes.map((k) => k.name).join('、')}`) : null,
-    h('h3', {}, '店の品'),
     h('div', { id: 'shop' }, picker({
+      head: h('div', { class: 'pick-head' }, h('h3', {}, '店の品'), h('p', { class: `hint${money < 0 ? ' short' : ''}`, id: 'shop-money' }, '残り ', h('b', { class: 'num' }, coins(world, money)))),
       id: 'f-gear-q', label: '店の品の分類', query: ui.gearQuery, placeholder: '名前や効き目で探す', group: picked()?.g ?? 'all',
       groups: [['all', `すべて（${goods.length}）`], ...groups.map((x) => [x.g, `${x.name}（${x.list.length}）`])],
       set: (x) => { if (x.query !== undefined) ui.gearQuery = x.query; if (x.group) ui.gearGroup = x.group; },
