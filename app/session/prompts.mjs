@@ -659,9 +659,12 @@ function lost(log) {
 /** 前の番に書いた効果のうち、入らなかったもの（もうそうなっていただけの分は除く）。本文と状態がずれたままにならないように、GMに知らせる。 */
 function droppedLine(s, log) {
   const last = log.findLast((e) => e.type === 'action');
-  if (isParty(s) && last?.visibility === 'actor' && last.pid !== s.actor) return ''; // ほかの人のひそかな行動の分は、渡さない
-  const rows = (last?.effects?.dropped ?? []).filter((x) => x?.effect && !['plan', 'offerEnding'].some((k) => k in x.effect) && !/^(もう|いまがもう|時が巻き戻った)|もう入っている$/.test(x.why)).slice(0, 4).map((x) => `- ${noted(JSON.stringify(x.effect)).slice(0, 120)} … ${x.why}`);
-  return rows.length ? `\n## 前の番に書いた効果のうち、入らなかったもの（書いたとおりには変わっていない。いまも必要なら、書き方を直して今回の効果に入れる${isParty(s) && last.pid && last.pid !== s.actor ? `。前の番は${last.who}の行動。${last.who}が受け取る品と、${last.who}のお金なら "to":"${last.pid}" を付ける。${last.who}がなくした品（takeItem）は、その人の番まで書かない` : ''}）\n${rows.join('\n')}\n` : '';
+  const hidden = isParty(s) && last?.visibility === 'actor' && last.pid !== s.actor; // ほかの人のひそかな行動の分は、渡さない
+  const mine = isParty(s) ? log.findLast((e) => e.type === 'action' && e.pid === s.actor) : last; // 卓では、なくした品の分は、本人の次の番に渡す
+  const lost = (x) => !!x?.effect && 'takeItem' in x.effect;
+  const list = [...(hidden ? [] : last?.effects?.dropped ?? []).filter((x) => mine === last || !lost(x)), ...(mine !== last ? (mine?.effects?.dropped ?? []).filter(lost) : [])];
+  const rows = list.filter((x) => x?.effect && !['plan', 'offerEnding'].some((k) => k in x.effect) && !/^(もう|いまがもう|時が巻き戻った)|もう入っている$/.test(x.why)).slice(0, 4).map((x) => `- ${noted(JSON.stringify(x.effect)).slice(0, 120)} … ${x.why}`);
+  return rows.length ? `\n## 前の番に書いた効果のうち、入らなかったもの（書いたとおりには変わっていない。いまも必要なら、書き方を直して今回の効果に入れる${isParty(s) && !hidden && last.pid && last.pid !== s.actor ? `。前の番は${last.who}の行動。${last.who}が受け取る品と、${last.who}のお金なら "to":"${last.pid}" を付ける` : ''}）\n${rows.join('\n')}\n` : '';
 }
 
 /** old は、gmTexts のうち、前の描写のあとに起きて、まだ書いていない出来事の数（先頭に並んでいる）。 */
@@ -739,7 +742,7 @@ ${s.scenario.flags?.length ? `   {"setFlag":"事実の印のid","value":true}（
    {"giveItem":"アイテムid"}（その場のNPCの持ち物、または安価な一般の道具。失くしていた品・取り上げられていた品が戻ったときも）
    {"takeItem":"PCの持ち物id"}（盗まれた・取り上げられた・預けた。食べた・使いきった・壊れた・人にやったなら "used":true を足す。話の中で手に入れた品を一部だけ使ったなら "rest":"入浴券四枚" のように、残りの名前を足す）
    {"npcAttitude":"NPCのid","value":"hostile|unfriendly|neutral|favorable|friendly"}（ここにいない人でもよい）
-   {"npcLeaves":"NPCのid","to":"移った先の場所のidか名前"}（立ち去った・逃げた・別の場所へ移った。死んだなら、to の代わりに "dead":true。ただし、手ごわい相手が死ぬのは、判定に成功した番でだけ。行き先の決まっていない相手（追い払った獣など）なら、to は省く。ここにいない人の居場所を変えるときは、to に、ある場所のidを書く。用意のない遠くへ行ったなら、その名前を書いて "away":true も足す）
+   {"npcLeaves":"NPCのid","to":"移った先の場所のidか名前"}（立ち去った・逃げた・別の場所へ移った。死んだなら、to の代わりに "dead":true。ただし、手ごわい相手が死ぬのは、判定に成功した番でだけ。${dawn ? '今回、PCが判定に成功して倒し、そのあとで離れて夜を明かしたなら、"seen":true も足す。' : ''}行き先の決まっていない相手（追い払った獣など）なら、to は省く。ここにいない人の居場所を変えるときは、to に、ある場所のidを書く。用意のない遠くへ行ったなら、その名前を書いて "away":true も足す）
    {"money":銀貨の枚数,"for":"家賃"}（何の代金かを for に短く書く。宿代・謝礼・見物料・値段表にない物の代金など。今回は、払うのは合わせて−${moneyRoom(s.pc, won).out}まで、受け取るのは${moneyRoom(s.pc, won).in}まで${won ? '' : '（判定に成功していない番なので、少ない）'}。預けた・貸した自分のお金が返ったなら、"back":true も足す（この上限とは別に、${BACK_MAX}まで受け取れる）。それを超える礼や売り値は、相手の手持ちが足りないことにして、残りは品か借りにする。システムがもう計算した、売り買いや賭けのお金は書かない。それとは別の礼金や入場料は、for を書けば受け取れる${silver(s.world)}）${party ? `
    giveItem と money と held には "to":"PCのid" を足せる（省けば${name}のこと）
    {"handItem":"${name}の持ち物id","to":"PCのid"}（${name}がほかのPCに物を渡した）${partyOf(s).some((x) => x.id !== s.actor && !standing(x.pc)) ? `\n   {"handItem":"倒れているPCの荷物のid","from":"倒れているPCのid","to":"PCのid"}（倒れているPC・死んだPCの荷物から取り出した）` : ''}

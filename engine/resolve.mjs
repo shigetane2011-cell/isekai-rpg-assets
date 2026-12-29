@@ -2286,9 +2286,9 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
       const rt = s.npcs[id];
       const at = e.to && !e.dead ? placeTo(s, { to: e.to }) : null; // 行き先が書いてあれば、そこへ移っただけ
       const went = !e.dead && typeof e.to === 'string' ? e.to.trim().slice(0, 30) : ''; // 作っていない場所の名前なら、控えに残すだけ
-      const far = !sight.has(id) && !(e.dead && beaten.includes(id)); // 判定で負かした相手（beaten）なら、そのあと夜を明かしていても、目の前で倒している
+      const far = !sight.has(id) && !(e.dead && (beaten.includes(id) || (e.seen === true && earned && present.has(id)))); // 判定で負かした相手（beaten）と、離れる前に目の前で死んだと書かれた人は、そのあと夜を明かしていても、見ている
       if (!present.has(id) && !(went && ['active', 'gone'].includes(rt?.status))) { drop('この場にいないNPC'); continue; } // 離れた所にいる人も、居場所だけは動かせる
-      if (far && e.dead) { drop('PCの見ていない所では、死なせられない'); continue; }
+      if (far && e.dead) { drop('PCの見ていない所では、死なせられない（離れる前に、判定に成功して目の前で倒したなら "seen":true を足す）'); continue; }
       if (at && rt.status === 'active' && rt.location === at) {
         if (at !== s.location || !follows(s, npcDef(s, id))) { drop('もう、そこにいる'); continue; }
         stay(s, id); // 一緒に来た連れと、着いた所で別れる（家まで送り届けた、など）
