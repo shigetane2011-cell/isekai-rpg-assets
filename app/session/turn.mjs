@@ -133,10 +133,11 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   s.pendingGmTexts = [];
   // 敵の手番や移動など、一行の全員に関わることが起きたら、ひそかな行動のままにはできない
   if (isParty(s) && (res.npcActions.length || res.moved || res.hazards.length || res.rewound || gmTexts.length || s.ending)) adj.visibility = 'all';
-  onProgress({ phase: 'GMが結果を描写しています…', adj, ...spoken()({ rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res, null, here) }), narration: '', state: s });
+  onProgress({ phase: 'GMが結果を描写しています…', adj, ...spoken()({ rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res, here) }), narration: '', state: s });
 
   // ③ 描写
   const told = await tell({ rules, data, gm, s, log, text, adj, res, gmTexts, old, signal, onProgress });
+  const before = structuredClone(s); // 描写の前。描写で変わった分は、本文を読んだあとに出すので、分けて調べる
   let eff = { applied: [], dropped: [] };
   if (told.error) {
     // 出来事の文はGMへの説明なので、そのまま見せない。頼み直すか、次の行動の描写へ回す
@@ -146,7 +147,8 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
 
   s.adrift = same(was, s) ? (was.adrift ?? 0) + 1 : 0;
 
-  const { rolls, outcome, resultText } = spoken(told.narration)({ rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res, eff, here), resultText: resultLines(rules, s, adj, res).join(' ／ ') });
+  const after = changesAfter(rules, before, s, eff);
+  const { rolls, outcome, resultText } = spoken(told.narration)({ rolls: res.rolls, outcome: { ...outcomeOf(rules, was, before, adj, res, here), ...(after.length ? { after } : {}) }, resultText: resultLines(rules, s, adj, res).join(' ／ ') });
   const via = done.map((x) => x.res.moved).filter(Boolean).slice(0, -1); // 通り抜けた場所
   const entries = [{
     type: 'action', action: text, adj, rolls, resultText, outcome, narration: told.narration, effects: eff, location: s.location, ...(via.length ? { via } : {}), ...who, ...(told.error ? { untold: told.error } : {}),
@@ -224,7 +226,7 @@ export async function tellAgain({ rules, data, gm, s, log, signal, onProgress = 
   const found = entry.visibility === 'actor' ? eff.applied.map((x) => x.revealClue).filter(Boolean) : [];
   if (found.length) s.clueOwner = { ...(s.clueOwner ?? {}), ...Object.fromEntries(found.map((id) => [id, pid])) };
   const more = veil(s, [...log.slice(0, i + 1), { narration: told.narration }], pid)(changesAfter(rules, was, s, eff));
-  const entries = [{ ...entry, narration: told.narration, effects: eff, outcome: { ...entry.outcome, chips: [...entry.outcome.chips, ...more] } }, ...log.slice(i + 1)];
+  const entries = [{ ...entry, narration: told.narration, effects: eff, outcome: { ...entry.outcome, ...(more.length ? { after: more } : {}) } }, ...log.slice(i + 1)];
   addMeets(entries[0], log.slice(0, i), [was, s]);
   if (s.ending && !log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });
   return { s, log: log.slice(0, i), from: i, entries };

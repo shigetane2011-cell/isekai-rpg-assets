@@ -149,6 +149,13 @@ export function cluesOf(s, me) {
   return s.revealedClues.filter((id) => !s.clueOwner?.[id] || s.clueOwner[id] === me).map((id) => all.find((c) => c.id === id)?.text).filter(Boolean);
 }
 
+/** 手がかりの一覧。長くなったら、前に見つけた分を畳む。 */
+function clueList(clues, most = 8) {
+  const list = (items) => h('ul', { class: 'plain clues' }, items.map((t) => h('li', {}, t)));
+  if (clues.length <= most + 2) return list(clues);
+  return [h('details', { class: 'older', 'data-key': 'older-clues' }, h('summary', {}, `前に見つけた分（${clues.length - most}）`), list(clues.slice(0, -most))), list(clues.slice(-most))];
+}
+
 /** いまの場面：体の具合、居合わせた者とその様子、行ける場所（押すと、行動の欄に入る）、見つけた手がかり。終わった冒険では、手がかりだけ。mine は自分のPCがいるか。 */
 export function scenePane(rules, s, { log, me, mine, write }) {
   const over = s.status === 'ended';
@@ -173,7 +180,7 @@ export function scenePane(rules, s, { log, me, mine, write }) {
       ways.length ? h('ul', { class: 'plain exits' }, ways.map((x) => h('li', { class: x.open ? '' : 'closed' },
         x.open && write ? h('button', { type: 'button', class: 'filter go', onclick: () => write(goText(s, x.label)) }, goText(s, x.label)) : `${x.label}${x.open ? '' : '（まだ通れない）'}`)))
         : h('p', { class: 'hint' }, 'まだ見つかっていない')],
-    clues.length ? [h('h3', {}, '見つけた手がかり'), h('ul', { class: 'plain clues' }, clues.map((t) => h('li', {}, t)))] : null);
+    clues.length ? [h('h3', {}, '見つけた手がかり'), clueList(clues)] : null);
 }
 
 /** この世界のこと：誰でも知っていること、言葉の意味、場所。場所の様子は、行ったことのある所だけ。 */

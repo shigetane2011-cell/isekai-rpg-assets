@@ -245,7 +245,7 @@ function changes(rules, was, s, eff, told, here = was) {
   for (const id of s.revealedClues) {
     if (was.revealedClues.includes(id)) continue;
     const clue = s.scenario.locations.flatMap((l) => l.clues ?? []).find((c) => c.id === id);
-    if (clue) out.push({ t: `${clue.made ? '分かったこと' : '手がかり'}：${clue.text}`, tone: 'clue' });
+    if (clue) out.push(clue.made ? { t: clue.text, tone: 'clue', noted: true } : { t: `手がかり：${clue.text}`, tone: 'clue' });
   }
   const stayed = here.location === s.location;
   const before = new Map(presentNpcs(here).map((n) => [n.id, n]));
@@ -271,10 +271,10 @@ function changes(rules, was, s, eff, told, here = was) {
 const fresh = (old, pc) => (pc.state.marks ?? []).filter((m) => !(old.state.marks ?? []).some((x) => x.name === m.name && JSON.stringify(x.mods) === JSON.stringify(m.mods)));
 
 /**
- * 行動の結論 lines [{ t, tone }] と、変わったこと chips [{ t, tone }]。tone は、遊ぶ人にとって good | bad | ''（どちらでもない）| clue。
- * was は解決の前の状態、eff は描写の効果（まだなら省く）。場所を移ったら place に、着いた場所と時を入れる。
+ * 行動の結論 lines [{ t, tone }] と、変わったこと chips [{ t, tone }]。noted は、話の中で分かって書きとめたこと。tone は、遊ぶ人にとって good | bad | ''（どちらでもない）| clue。
+ * was は解決の前、s は後の状態。描写の効果で変わった分は入れない（本文より先に中身が見えてしまうので、changesAfter で別に出す）。場所を移ったら place に、着いた場所と時を入れる。
  */
-export function outcomeOf(rules, was, s, adj, res, eff = null, here = was) {
+export function outcomeOf(rules, was, s, adj, res, here = was) {
   if (res.rewound) {
     const pc = res.rewinder ? s.pcs[res.rewinder] : s.pc;
     const old = res.rewinder ? was.pcs[res.rewinder] : was.pc;
@@ -285,14 +285,14 @@ export function outcomeOf(rules, was, s, adj, res, eff = null, here = was) {
   const each = (res.steps ?? [{ adj, res }]).map((x) => ({ notes: sortNotes(x.adj, x.res, marked), own: verdict(rules, s, x.adj, x.res), rest: around(s, x.adj, x.res) }));
   const lines = [...each.flatMap(({ own, notes, rest }) => [own, ...notes.lines, ...rest]), res.stopped ? unfinished(res.stopped) : null].filter((x, i, all) => x && all.findIndex((y) => y?.t === x.t) === i); // 同じ技能を続けて使うと、同じ文になる
   const said = lines.map((x) => x.t).join('\n');
-  const chips = [...changes(rules, was, s, eff, res.notes.join('\n'), here), ...each.flatMap((x) => x.notes.chips)].filter((x) => !said.includes(x.t));
+  const chips = [...changes(rules, was, s, null, res.notes.join('\n'), here), ...each.flatMap((x) => x.notes.chips)].filter((x) => !said.includes(x.t));
   const loc = currentLocation(s);
   return { lines, chips, ...(was.location !== s.location ? { place: { id: loc.id, name: loc.name, when: [s.day > 1 ? `${s.day}日目の` : '', s.time].join('') } } : {}) };
 }
 
 const unfinished = ({ why, left }) => ({ t: `「${left[0]}」は、まだしていない（${WHY_STOP[why]}）`, tone: '' });
 
-/** 描写だけを頼み直したときの、描写の効果で変わった分。was は効果を適用する前の状態。 */
+/** 描写の効果で変わった分。本文のあとに出す。was は効果を適用する前の状態。 */
 export const changesAfter = (rules, was, s, eff) => changes(rules, was, s, eff, '');
 
 // ---------- 気を失ったあと ----------

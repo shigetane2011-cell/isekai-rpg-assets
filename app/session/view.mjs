@@ -38,6 +38,14 @@ function resultBox(outcome) {
     outcome.chips.length ? h('ul', { class: 'changes', 'aria-label': '変わったこと' }, outcome.chips.map((x) => h('li', { class: x.tone }, x.t))) : null);
 }
 
+/** 本文のあとに出す、話の中で変わったこと。書きとめた手がかりは、いま読んだばかりなので畳んでおく。 */
+function afterBox(after = []) {
+  const [told, noted] = [after.filter((x) => !x.noted), after.filter((x) => x.noted)];
+  return [
+    told.length ? h('ul', { class: 'changes after-told', 'aria-label': '話の中で変わったこと' }, told.map((x) => h('li', { class: x.tone }, x.t))) : null,
+    noted.length ? h('details', { class: 'noted' }, h('summary', {}, `手がかりを${noted.length > 1 ? `${noted.length}つ` : ''}書きとめた`), h('ul', { class: 'plain' }, noted.map((x) => h('li', {}, x.t)))) : null];
+}
+
 /** 場所が変わったことを知らせる札。その場所の絵の帯に、名前と時を重ねる。 */
 function placeCard(place) {
   if (!place) return null;
@@ -160,6 +168,7 @@ export function actBody(e) {
     resultBox(e.outcome),
     placeCard(e.outcome?.place),
     e.narration ? h('div', { class: 'narration' }, meets(e), paragraphs(e.narration)) : null,
+    afterBox(e.outcome?.after),
     e.untold ? h('div', { class: 'untold' },
       h('p', {}, `${e.narration ? 'GMの文章が途中で止まりました' : 'GMの文章が届きませんでした'}。行動の結果は、もう決まっています。`),
       h('p', { class: 'hint' }, e.untold),
