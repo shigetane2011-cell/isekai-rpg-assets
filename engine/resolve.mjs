@@ -457,6 +457,8 @@ function inspect(rules, s, raw, rolled) {
     if (mates.has(aim) && aim !== s.actor && standing(mates.get(aim)) && !(kind === 'power' && offersPact(rules, pc, raw.power?.id))) return { adj: { ...adj, kind: 'clash', target: aim }, problems: [] };
   }
   if (s.clash) adj.visibility = 'all';
+  const other = kind === 'no_roll' && isParty(s) && !s.clash && raw.onPc ? partyOf(s).find((x) => x.pc !== pc && [x.id, x.pc.name].includes(raw.onPc)) : null;
+  if (other) Object.assign(adj, { onPc: other.id, visibility: 'all' }); // ほかのPCの物を取ろうとするなど。どうなるかは、相手の番で決まるので、相手にも見える
   if (raw.breaksPact && pcPacts(s).length) adj.breaksPact = true;
   if (!s.clash && ROLLED.includes(kind)) {
     const cost = typeof raw.anyway === 'string' ? raw.anyway.replace(/【GMのみ】/g, '').trim().slice(0, 60) : ''; // 失敗しても先へは進み、代わりにこれを失う
@@ -1634,7 +1636,7 @@ function resolveKind(rules, s, adj, ctx) {
     const from = currentLocation(s).name;
     const left = (adj.move.without ?? []).filter((id) => s.npcs[id].tamed || follows(s, npcDef(s, id)));
     moveTo(s, adj.move.to, adj.move.with, adj.move.without);
-    if (left.length) res.notes.push(`${left.map((id) => npcDef(s, id).name).join('と')}は、${from}に残った`);
+    if (left.length) res.notes.push(`${left.map((id) => npcDef(s, id).name).join('と')}とは、${from}で別れた`);
     res.moved = adj.move.to;
     res.outcome = 'success';
     enterLocation(rules, s, res, rng);
@@ -2106,9 +2108,9 @@ export function runEvents(rules, s, res, rng = defaultRng) {
  */
 function settledFor(v, why, cash, names) {
   if (!why) return true;
-  const what = why.replace(/の?(お?代金?|値段|価格|購入費?|支払い?)$/, ''); // 「剣の代金」の「剣」
+  const what = why.replace(/((の|した)?(お?代金?|値段|価格|購入費?|仕入れ(?!先)|支払い?))+$/, ''); // 「剣の代金」の「剣」
   const goods = names.map((n) => n.replace(/[（(].*$/, '').trim()).some((n) => n && (why.includes(n) || (what && n.includes(what))));
-  const bill = goods || /^(商品|品物|品|買った物|買い物.*)?$/.test(what); // 「代金」「商品代」「買い物」
+  const bill = goods || /^((購入した|買った|仕入れた)?(商品|品物|品|物)|買い物.*)?$/.test(what); // 「代金」「商品代」「買い物」
   return cash.some((by) => ({
     bet: /賭(?!場の(入|席|場所))|勝|負け|敗|配当|賞金|もうけ|儲|元手|掛け金|張った|売り?上|稼ぎ|利益|損|仕入れ(?!先)/.test(why) || bill,
     sell: v > 0 && (bill || /売|買い?取|下取|代金/.test(why)),
@@ -2141,7 +2143,7 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
   const to = (e, pc = taker(e)) => (isParty(s) && pc !== s.pc ? { to: pcId(s, pc) } : {});
   /** 品のid。名前で書かれていても受ける。 */
   const goods = (q) => findGear(rules, q)?.id ?? (s.scenario.items ?? []).find((i) => i.id === q || i.name === q)?.id ?? q;
-  const moved = (pc) => ({ items: [], cash: [], ...s.touched?.[pcId(s, pc) ?? 'pc'] });
+  const moved = (pc) => { const t = s.touched?.[pcId(s, pc) ?? 'pc']; return { items: [], cash: t?.money ? ['bet', 'sell', 'buy'] : [], ...t }; }; // money は、前の版の控え
   const turn = {};
   const late = (e) => Number(!!e && typeof e === 'object' && 'npcFollows' in e && e.value !== false); // 態度が変わってから、ついてくる
   for (const x of Array.isArray(effects) ? [...effects].sort((a, b) => late(a) - late(b)) : []) {

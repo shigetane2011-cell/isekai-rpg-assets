@@ -44,13 +44,13 @@ export function stepName(s, adj) {
   return exitsOf(s).find((x) => x.to === adj.move.to && (x.open || x.hidden === false))?.label ?? '続きの行動'; // まだ見つけていない道の名前は出さない
 }
 
-/** 離れた場所への移動を、出口を1つずつ通る段に分ける。途中の段には hop の印を付ける。道がなければそのまま返し、点検に任せる。判定に成功した続きで、わざと別の道を行くなら（via）、分けずに直に着く。 */
+/** 離れた場所への移動を、出口を1つずつ通る段に分ける。途中の段には hop の印を付ける。道がなければそのまま返し、点検に任せる。判定に成功した続きで、よける場所（avoid）が書いてあれば、分けずに、別の道で直に着く。 */
 function hops(s, raw, rolled = false) {
   if (raw?.kind !== 'move' || s.clash) return [raw];
   const to = placeTo(s, raw.move) ?? String(raw.move?.to);
   if (exitsOf(s).some((x) => x.to === to && x.open)) return [{ ...raw, move: { ...raw.move, to } }];
   const way = reachable(s).find((x) => x.id === to)?.path;
-  if (!way || (rolled && raw.move.via && !lastPlace(s, to))) return [raw];
+  if (!way || (rolled && raw.move.via && [raw.move.avoid ?? []].flat().some((q) => way.slice(0, -1).includes(placeTo(s, { to: q }))) && !lastPlace(s, to))) return [raw];
   const { power, urges, breaksPact, used, satisfies, cast, ...rest } = raw; // 添えた力や、欠点の衝動は、最初の一歩にだけはたらく。着いた先に出てくる人は、最後の一歩で
   return way.map((id, i) => ({ ...rest, ...(i ? {} : { power, urges, breaksPact, used, satisfies }), ...(i < way.length - 1 ? { summary: '', sets: undefined, hop: true } : { cast }), move: { to: id, ...(raw.move.with ? { with: raw.move.with } : {}), ...(raw.move.without && !i ? { without: raw.move.without } : {}) } }));
 }
@@ -97,7 +97,7 @@ export function sanitizeSteps(rules, s, raw, { lenient = false } = {}) {
   const add = (r) => {
     if (r.kind === 'move' && v.pc.state.held && ![first.adj, ...steps].some((x) => x.frees)) { // 抜け出す判定のつもりで、印（frees）を書き忘れたもの
       const last = [first.adj, ...steps].at(-1);
-      if (['check', 'contest'].includes(last.kind)) { last.frees = partyOf(v).filter((x) => x.pc === v.pc).map((x) => x.id); release(v, last.frees); }
+      if (['check', 'contest'].includes(last.kind)) { last.frees = partyOf(v).filter((x) => x.pc === v.pc).map((x) => x.id); release(v, last.frees); v.loosed = last.frees; }
     }
     const { adj, problems } = inspect(v, tried ? { ...r, urges: [] } : r, rolled);
     if (problems.length || !adj) {
@@ -124,6 +124,7 @@ export function sanitizeSteps(rules, s, raw, { lenient = false } = {}) {
     ok = hops(v, own(r), rolled).every(add);
     n += 1;
   }
+  if (steps.some((x) => x.onPc)) first.adj.visibility = 'all'; // ほかのPCを相手にした行動は、相手にも見える
   return { adj: steps.length ? { ...first.adj, then: steps } : first.adj, problems: [], later };
 }
 

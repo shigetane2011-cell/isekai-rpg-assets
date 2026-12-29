@@ -122,6 +122,7 @@ function verdict(rules, s, adj, res) {
     return good(`${wounds.map(([id, n]) => `${name(id)}に${n}`).join('、')}の傷を負わせ${!felled.length ? 'た' : felled.length === wounds.length ? '、倒した' : `、${list(felled)}を倒した`}`);
   };
 
+  if (adj.onPc) return plain(`${adj.summary || `${name(adj.onPc)}に手を出した`}。どうなるかは、${name(adj.onPc)}の番で決まる`);
   if (res.urgeFailed) return bad(res.urgeFailed === 'pact' ? '破れない契約に縛られて、背けなかった' : `「${res.urgeName}」に負けて、しようとしたことはできなかった`);
   if (adj.kind === 'attack') {
     const foe = name(adj.attack.target);
@@ -168,7 +169,7 @@ function around(s, adj, res) {
   const told = res.notes.join('\n');
   const mine = own ? res.hpChanges.filter((x) => x.who !== 'pc' && x.raw !== undefined && !(res.allyActions ?? []).some((a) => a.target === x.who)).map((x) => x.who) : [];
   for (const id of res.defeated) if (!mine.includes(id) && !told.includes(`${npc(id)}は気を失った`) && !told.includes(`${npc(id)}の命が尽きた`)) out.push({ t: `${npc(id)}は倒れた`, tone: s.npcs[id]?.attitude === 'hostile' ? 'good' : '' });
-  for (const x of res.hazards) { const [yes, no] = DANGER[x.by] ?? ['危ない所は、うまく切り抜けた', '危ない所を避けられなかった']; out.push(x.success ? { t: yes, tone: 'good' } : { t: no, tone: 'bad' }); }
+  for (const x of res.hazards) { const [yes, no] = DANGER[x.by] ?? [`危ない所は、うまく切り抜けた${x.text ? `（${x.text}）` : ''}`, `危ない所を避けられなかった${x.text ? `（${x.text}）` : ''}`]; out.push(x.success ? { t: yes, tone: 'good' } : { t: no, tone: 'bad' }); }
   for (const a of res.npcActions.filter((x) => x.hit)) {
     const where = `${npc(a.npc)}の${a.attack}が${a.head ? '頭に' : ''}あた`;
     out.push(a.damage ? { t: `${where}り、${who(a.target)}${a.damage}の傷を負った`, tone: 'bad' } : { t: `${where}ったが、防具のおかげで傷はなかった`, tone: 'good' });
@@ -259,7 +260,7 @@ function changes(rules, was, s, eff, told, here = was) {
   for (const [id, { def, rt }] of after) {
     const old = before.get(id)?.rt;
     if (!old) {
-      if (stayed) add(follows(s, def) ? `${def.name}が一緒に来ることになった` : `${def.name}が現れた`, rt.attitude === 'hostile' ? 'bad' : follows(s, def) ? 'good' : '');
+      if (stayed) add(follows(s, def) ? `${def.name}が一緒に来ることになった` : `${def.name}が${(here.met ?? []).includes(id) ? '来た' : '現れた'}`, rt.attitude === 'hostile' ? 'bad' : follows(s, def) ? 'good' : '');
       if (stayed && turned.has(id) && here.npcs[id] && here.npcs[id].attitude !== rt.attitude) add(`${def.name}の態度：${attitudeName(def, rt.attitude)}`, ATTITUDE[rt.attitude]?.[1] === 'good' ? 'good' : ['bad', 'warn'].includes(ATTITUDE[rt.attitude]?.[1]) ? 'bad' : '');
       continue;
     }
