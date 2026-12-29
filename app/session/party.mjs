@@ -5,7 +5,7 @@ import { partyOf, exitsOf } from '../../engine/resolve.mjs';
 import { reachable } from '../../engine/steps.mjs';
 import { bubble, actBody, clashBody } from './view.mjs';
 import { minus } from './outcome.mjs';
-import { draftOf, selfChip } from './actbox.mjs';
+import { draftOf, selfChip, closingCard } from './actbox.mjs';
 import { joinPanel } from './room.mjs';
 import { awayText } from './here.mjs';
 import { duelButton, duelHint, offerBox, clashPanel, clashNow, votersIn, waitText } from './clash-view.mjs';
@@ -119,10 +119,10 @@ export function tableInput(t, ctx, actForm) {
       dead && !t.inFight() ? h('div', { class: 'row-actions' }, btn('運命をやり直す（HP1で蘇る）', () => t.wake(id), 'btn primary', !!t.busy)) : null);
   }
   const own = t.pending(id);
-  if (own && !t.busy?.live) return [offerBox(t), withTalk(t, ctx, waitingBox(t, ctx, own, now))];
+  if (own && !t.busy?.live) return [offerBox(t), ending(t), withTalk(t, ctx, waitingBox(t, ctx, own, now))];
   const mine = t.canAct(id);
   const form = actForm({
-    send: ctx.submit, label: mine ? '行動する' : '行動を書いておく', note: [boxHead(t, ctx, now), offerBox(t), duelHint(t)],
+    send: ctx.submit, label: mine ? '行動する' : '行動を書いておく', note: [boxHead(t, ctx, now), offerBox(t), ending(t), duelHint(t)],
     extra: mine ? [btn('様子を見る', () => ctx.pass(id), 'btn', !!t.busy), duelButton(t, ctx.declare)] : null,
   });
   // 番でない間は1行だけにして、話を読む場所を広く取る。書きかけがあれば閉じない
@@ -133,6 +133,7 @@ export function tableInput(t, ctx, actForm) {
   return withTalk(t, ctx, form);
 }
 
+const ending = (t) => closingCard(t.s, { take: () => t.finish(true), pass: () => t.finish(false), busy: !!t.busy });
 const chipOf = (t, ctx) => selfChip(t.rules, t.s.pc, ctx.openSelf);
 
 /** 欄の頭：いまの状況の1行、行動・相談の切り替え、止まっている人の番を進めるボタン。 */

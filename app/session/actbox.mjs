@@ -2,7 +2,7 @@
 //   書きかけは、冒険ごとに端末へ取っておく。読み込み直しても、GMに聞き返されても、書いた文は消えない。
 //   最後の描写が画面に入りきらない間は1行に畳み、欄の上のふちに「続きを読む ↓」の帯を付ける。終わりまで見えたら、帯の代わりに候補を1段出す。
 //   欄に触れるか、下まで読むと広がる。
-import { h, $, bringTo } from '../dom.mjs';
+import { h, $, bringTo, twoStepButton } from '../dom.mjs';
 import { derivedValues } from '../../engine/points.mjs';
 import { presentNpcs, exitsOf, partyOf, playValue } from '../../engine/resolve.mjs';
 import { powersOf } from '../../engine/powers.mjs';
@@ -141,6 +141,15 @@ export function writeArea(sid, hint, send, rows = 2) {
 
 /** 畳んでいる間に出す「続きを読む ↓」。foldBox が文を決めて出し入れする。 */
 export const moreButton = () => h('button', { type: 'button', class: 'act-more', hidden: true, onclick: readOn });
+
+/** GMが申し出た結末の札。受けるか、続けるかを選べる。続けて行動を書いてもよい（そのときは、続けることになる）。 */
+export function closingCard(s, { take, pass, busy = false }) {
+  if (!s.closing || s.status !== 'active') return null;
+  return h('div', { class: 'offer closing' },
+    h('p', {}, '話が一区切りつきました。ここで終えるなら、結末は', h('b', {}, `「${s.closing.title}」`), 'です。'),
+    h('div', { class: 'row-actions' }, twoStepButton('この結末で終える', s.members?.length > 1 ? '本当に、みんなの冒険を終える' : '本当に終える', take, 'btn small primary', busy),
+      h('button', { type: 'button', class: 'btn small', disabled: busy, onclick: pass }, 'まだ続ける')));
+}
 
 /** 狭い画面で、押すと自分の欄が開くHPの札。 */
 export function selfChip(rules, pc, openSelf) {

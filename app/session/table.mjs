@@ -14,6 +14,7 @@ import { makerSeen } from '../adapters/store.mjs';
 import { clashNeeds, stepClash, judgeClash, dropMoves, sealOf, pvpLabel, wasLabel, STEP_LABEL } from './clash.mjs';
 import { createHere } from './here.mjs';
 import { stepsOf } from '../../engine/steps.mjs';
+import { takeOffer, passOffer } from '../../engine/improv.mjs';
 import { playTurn, tellAgain, summarize } from './turn.mjs';
 import { outcomeOf, wakeLine, firstMet, veil } from './outcome.mjs';
 import { resultLines } from './prompts.mjs';
@@ -154,7 +155,8 @@ export function openTable({ store, data, gm, sid, onChange, onLive, onClose = ()
     t.torn = parted.map((id) => t.raw.seatOf[id]).filter((seat) => !t.seats[seat].left);
     if (!t.raw || t.raw.status === 'lobby') Object.assign(t, { leftSeat: null, leftPid: null });
     if (!t.raw) return;
-    if (!t.rules || t.rulesOf !== t.raw.scenario?.id) { t.rules = rulesFor(data, t.raw.world, t.raw.scenario); t.rulesOf = t.raw.scenario?.id; }
+    const from = `${t.raw.scenario?.id}/${t.raw.scenario?.ruleExtensions?.equipment?.length ?? 0}`; // 話の中で作り足した品も、ルールの索引に入れる
+    if (!t.rules || t.rulesOf !== from) { t.rules = rulesFor(data, t.raw.world, t.raw.scenario); t.rulesOf = from; }
     if (t.busy?.live) return; // 自分の端末で解決している間は、その途中の状態を見せる
     if (t.raw.status === 'lobby') { t.s = null; t.myPid = null; return; }
     watchStage();
@@ -629,6 +631,13 @@ export function openTable({ store, data, gm, sid, onChange, onLive, onClose = ()
       const line = wakeLine(s, names, false, cur.log);
       wakeParty(s, all ? null : [id]);
       return { s, entries: [{ type: 'system', narration: all ? line : `${names}は息を吹き返し、目を開けた。体はすっかり冷えている。` }] };
+    }),
+
+    /** GMが申し出た結末を受ける（yes）・断る。受けると、みんなの冒険が終わる。 */
+    finish: (yes) => withTurn(yes ? '結末へ進んでいます' : '続きに進んでいます', (cur) => {
+      const s = cur.state;
+      if (s.clash || !(yes ? takeOffer(s) : passOffer(s))) return null;
+      return { s, entries: yes ? [{ type: 'ending', title: s.ending.title, narration: s.ending.text }] : [] };
     }),
 
     /** 自分だけが知る行動を、みんなに明かす。 */

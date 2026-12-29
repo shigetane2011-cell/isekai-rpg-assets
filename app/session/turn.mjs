@@ -3,6 +3,7 @@
 import { sanitizeAdjudication, resolveAction, runEvents, endTurn, applyNarrationEffects, rerollFrom, isParty, hasHostile, setActor } from '../../engine/resolve.mjs';
 import { sanitizeSteps, whyStop, resolveNext, joinResults, addResult, stepsOf, stepName } from '../../engine/steps.mjs';
 import { rerollChoices } from '../../engine/powers.mjs';
+import { passOffer } from '../../engine/improv.mjs';
 import { buildAdjudicationPrompt, buildNarrationPrompt, splitNarration, parseEffects, resultLines, buildSummaryPrompt, OUTCOME } from './prompts.mjs';
 import { outcomeOf, changesAfter, firstMet, veil } from './outcome.mjs';
 
@@ -112,7 +113,10 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     adj.then = done.slice(1).map((x) => x.adj);
     if (!adj.then.length) delete adj.then;
   }
+  for (const x of done) delete x.adj.made; // 作り足した物は、もう状態に入っている
   const res = joinResults(done);
+  s.turns = (was.turns ?? log.filter((e) => e.type === 'action').length) + 1;
+  passOffer(s); // 申し出のあった結末を選ばずに続けた
   if (stopped && stopped.why !== 'over') res.stopped = stopped;
   if (res.moved) res.from = was.location; // 出発した場所で見つけた手がかりも、描写の効果で受け付けるため
   delete s.untold; // 届かなかった前の描写は、もう頼み直せない（場面が先へ進むため）
@@ -129,6 +133,9 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     s.pendingGmTexts = gmTexts;
     s.untold = { i: log.length, text, adj, gmTexts, ...(old ? { old } : {}), res: brief(res), ...who };
   } else eff = settle(rules, s, res, told.effects);
+
+  // 話の節目が動かないまま、何回たったか（GMに、節目のほうから近づけてもらう目安）
+  s.adrift = JSON.stringify(was.flags) === JSON.stringify(s.flags) ? (was.adrift ?? 0) + 1 : 0;
 
   const { rolls, outcome, resultText } = spoken(told.narration)({ rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res, eff, here), resultText: resultLines(rules, s, adj, res).join(' ／ ') });
   const via = done.map((x) => x.res.moved).filter(Boolean).slice(0, -1); // 通り抜けた場所

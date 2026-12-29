@@ -158,6 +158,7 @@ export function scenePane(rules, s, { log, me, mine, write }) {
   const states = mine && !over ? conditionRows(rules, s) : null;
   if (over && !clues.length) return null;
   return h('div', { class: 'sec' }, states,
+    over || !s.plan?.aim ? null : [h('h3', {}, 'いまの目当て'), h('p', { class: 'aim' }, s.plan.aim)],
     over ? null : [h('h3', {}, 'この場にいる者'),
       npcs.length ? h('ul', { class: 'plain folk' }, npcs.map(({ def, rt }) => h('li', {}, faceMark(as(def), npcs.map((n) => as(n.def))), h('span', {}, name(def), ' ',
         rt.tamed ? h('span', { class: 'pill good' }, '配下') : h('span', { class: `pill ${ATTITUDE[rt.attitude]?.[1] ?? ''}` }, attitudeName(def, rt.attitude)),

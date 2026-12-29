@@ -4,6 +4,7 @@ import { packPast, lineOf } from './chronicle.mjs';
 import { check, rollDice, defaultRng } from './dice.mjs';
 import { buildRules, derivedValues, skillValue, skillDef, grantedTraits, chosenParry, traitCost } from './points.mjs';
 import { worldExtension } from './validate.mjs';
+import { improvise, install, named, applyImprov, ROLLED, IMPROV_KEYS } from './improv.mjs';
 import {
   ownedEffect, checkBonus, checkParts, resistParts, usesLeft, markUsed, powersOf, whyNot, pay, addMark, rollMod, markLine, tickMarks, passNight, betterRoll, resistBonus,
   softens, gmUses, renewGmUses, crave, satisfy,
@@ -387,7 +388,18 @@ function usableSkill(rules, pc, id) {
  * AIの裁定を検証・正規化する。problems があれば差し戻す（1回まで）。
  * 範囲外の修正値は切り詰め、持っていない特徴は捨てる（problems には入れない）。
  */
-export function sanitizeAdjudication(rules, s, raw) {
+export function sanitizeAdjudication(rules, s, raw, { rolled = false } = {}) {
+  if (s.clash || !raw || typeof raw !== 'object') return inspect(rules, s, raw, rolled);
+  // 用意のない場所や人が出てくるなら、足したあとの状態で点検する
+  const { made, raw: fixed, problems } = improvise(s, raw, { rolled, canGo: (id) => exitsOf(s).some((x) => x.to === id && x.open) });
+  if (problems.length) return { adj: null, problems };
+  const view = made ? install(structuredClone(s), made) : s;
+  const out = inspect(rules, view, named(view, fixed), rolled);
+  if (made && out.adj) out.adj.made = made;
+  return out;
+}
+
+function inspect(rules, s, raw, rolled) {
   const problems = [];
   const pc = s.pc;
   const j = rules.core.judging;
@@ -561,9 +573,17 @@ export function sanitizeAdjudication(rules, s, raw) {
   } else if (kind === 'refuse') {
     adj.reason = String(raw.reason ?? '').slice(0, 300);
   }
-  // うまくいけば成り立つフラグ。出来事でしか変わらないものと、もう立っているものは入れない
-  const sets = s.clash || ['ooc', 'refuse', 'rest'].includes(kind) ? [] : [...new Set([raw.sets].flat().map((x) => x?.setFlag ?? x?.flag ?? x))]
-    .filter((id) => (s.scenario.flags ?? []).some((f) => f.id === id && !f.eventOnly && (f.type ?? 'boolean') === 'boolean') && !s.flags[id]);
+  // うまくいけば成り立つフラグ。もう立っているものは入れない。出来事で変わるはずのものは、用意と違うやり方（how）が書いてあり、判定に成功したときだけ、1つまで
+  const sets = [];
+  for (const x of s.clash || ['ooc', 'refuse', 'rest'].includes(kind) ? [] : [raw.sets].flat()) {
+    const id = x?.setFlag ?? x?.flag ?? x;
+    const f = (s.scenario.flags ?? []).find((y) => y.id === id && (y.type ?? 'boolean') === 'boolean');
+    if (!f || s.flags[id] || sets.includes(id)) continue;
+    const how = String(x?.how ?? raw.ways?.[id] ?? '').slice(0, 120);
+    if (f.eventOnly && (adj.ways || !how || !(rolled || ROLLED.includes(kind)))) continue;
+    if (f.eventOnly) adj.ways = { [id]: how };
+    sets.push(id);
+  }
   if (sets.length) adj.sets = sets;
   if (kind === 'no_roll' && ['defend', 'aim'].includes(said('stance'))) adj.stance = said('stance');
   if (kind === 'no_roll' && said('equip')) adj.equip = sanitizeEquip(rules, pc, said('equip'), danger, problems);
@@ -1162,6 +1182,7 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null, si
   if (!isParty(s)) s.round += 1; // 複数人の卓では、ひと巡を1回と数える（endRound）
   delete pc.state.stance;
   const marksBefore = [...(pc.state.marks ?? [])];
+  if (adj.made) install(s, adj.made); // この行動に合わせて作り足した場所や人
   const inFight = hasHostile(s) || !!s.clash;
   meet(s);
 
@@ -1221,6 +1242,7 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null, si
     if (adj.lift) tryLift(rules, s, adj.lift, res);
     if (adj.sets && ['success', 'hit'].includes(res.outcome)) { // うまくいけば成り立つ、と裁定で決めてあったこと
       res.sets = adj.sets;
+      if (adj.ways) res.ways = Object.keys(adj.ways);
       for (const id of adj.sets) s.flags[id] = true;
     }
     if (s.clash && res.boost?.eff.pc?.escape) {
@@ -1959,15 +1981,20 @@ export function runEvents(rules, s, res, rng = defaultRng) {
       if (ev.once !== false && s.firedEvents.includes(ev.id)) continue;
       const t = ev.trigger ?? {};
       let hit = false;
+      let other = false;
       if (t.type === 'enterLocation') hit = res.moved === t.location;
       else if (t.type === 'npcDefeated') hit = res.defeated.includes(t.npc) || !!res.tamed?.includes(t.npc);
-      else if (t.type === 'flag') hit = evalCond(t.condition, s.flags);
+      else if (t.type === 'flag') {
+        hit = evalCond(t.condition, s.flags);
+        const way = !hit && res.ways?.find((id) => (ev.effects ?? []).some((e) => e.setFlag === id)); // 別のやり方で成り立った節目は、その出来事も起きたことにする
+        if (way) { hit = true; res.ways = res.ways.filter((id) => id !== way); other = true; }
+      }
       else if (t.type === 'round') hit = s.round >= (t.round ?? Infinity);
       if (!hit) continue;
       s.firedEvents.push(ev.id);
       delete res.already;
       applyScenarioEffects(rules, s, ev.effects ?? [], res, rng);
-      if (ev.gmText) texts.push(`${ev.gmText}${res.already ? `（「${res.already.join('」「')}」は、もう受け取っている。渡す場面はくり返さない）` : ''}`);
+      if (ev.gmText) texts.push(`${ev.gmText}${res.already ? `（「${res.already.join('」「')}」は、もう受け取っている。渡す場面はくり返さない）` : ''}${other ? '（PCが別のやり方で成り立たせた。場面の中身は、PCのしたことに合わせて変える）' : ''}`);
       delete res.already;
       res.events.push(ev.id);
       fired = true;
@@ -2008,9 +2035,18 @@ export function applyNarrationEffects(rules, s, effects, passed = []) {
   /** 品のid。名前で書かれていても受ける。 */
   const goods = (q) => findGear(rules, q)?.id ?? (s.scenario.items ?? []).find((i) => i.id === q || i.name === q)?.id ?? q;
   const moved = (pc) => s.touched?.[pcId(s, pc) ?? 'pc'] ?? { items: [], money: false };
-  for (const e of Array.isArray(effects) ? effects : []) {
+  const turn = {};
+  const late = (e) => Number(!!e && typeof e === 'object' && 'npcFollows' in e); // 態度が変わってから、ついてくる
+  for (const e of Array.isArray(effects) ? [...effects].sort((a, b) => late(a) - late(b)) : []) {
     const drop = (why) => dropped.push({ effect: e, why });
     if (e == null || typeof e !== 'object') { drop('形式が不正'); continue; }
+    if (IMPROV_KEYS.some((k) => k in e)) {
+      if (s.clash) { drop('対決の最中は使えない'); continue; }
+      const r = applyImprov(rules, s, e, turn, { to: taker(e), calm: !hasHostile(s), busy: hasHostile(s) });
+      if (r.why) drop(r.why); else applied.push({ ...r.applied, ...(r.applied.giveItem ? to(e) : {}) });
+      if (r.applied?.npcComes) for (const n of presentNpcs(s)) present.set(n.id, n);
+      continue;
+    }
     if ('setFlag' in e) {
       const f = flagDefs.get(e.setFlag);
       if (!f) { drop('未定義のフラグ'); continue; }
@@ -2100,7 +2136,8 @@ export function applyNarrationEffects(rules, s, effects, passed = []) {
       applied.push(e);
     } else if ('npcLeaves' in e) {
       if (!present.has(e.npcLeaves)) { drop('この場にいないNPC'); continue; }
-      s.npcs[e.npcLeaves].status = 'gone';
+      const where = s.scenario.locations.some((l) => l.id === e.to) ? e.to : null; // 行き先が書いてあれば、そこへ移っただけ
+      if (where) s.npcs[e.npcLeaves].location = where; else s.npcs[e.npcLeaves].status = 'gone';
       applied.push(e);
     } else if ('money' in e) {
       const v = Math.max(-moneyLeft, Math.min(moneyLeft, Math.round(Number(e.money) || 0)));

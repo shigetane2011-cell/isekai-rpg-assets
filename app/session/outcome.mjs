@@ -1,7 +1,7 @@
 // 行動の結論と、それで変わったことを、読む人の言葉にする。1人用と複数人の卓で共通。画面には触れない（turn.mjs が記録に残し、view.mjs が見せる）。
 // 解決の前と後の状態を比べて作るので、エンジンと描写のどちらが動かしたものも漏れない。
 // ここに書くのは、PCが知り得ることだけ。フラグや、その場にいない者の変化、相手の正確なHPは書かない。
-import { partyOf, isParty, presentNpcs, exitsOf, npcDef, currentLocation, neededFoe, pcCombat } from '../../engine/resolve.mjs';
+import { partyOf, isParty, presentNpcs, follows, exitsOf, npcDef, currentLocation, neededFoe, pcCombat } from '../../engine/resolve.mjs';
 import { derivedValues, skillDef } from '../../engine/points.mjs';
 import { parseDice } from '../../engine/dice.mjs';
 import { coins } from '../../engine/gear.mjs';
@@ -248,6 +248,7 @@ function changes(rules, was, s, eff, told, here = was) {
     const old = before.get(id)?.rt;
     if (!old) { if (stayed) add(`${def.name}が現れた`, rt.attitude === 'hostile' ? 'bad' : ''); continue; }
     if (rt.hp !== old.hp) add(`${def.name}：${hurt(rt, def)}`, (rt.hp < old.hp) === (rt.attitude === 'hostile') ? 'good' : 'bad');
+    if (!rt.tamed && follows(s, def) && !follows(here, npcDef(here, id))) add(`${def.name}が一緒に来ることになった`, 'good');
     if (rt.attitude !== old.attitude && !rt.tamed) add(`${def.name}の態度：${attitudeName(def, old.attitude)} → ${attitudeName(def, rt.attitude)}`, WARMTH.indexOf(rt.attitude) > WARMTH.indexOf(old.attitude) ? 'good' : 'bad');
   }
   if (stayed) {

@@ -6,6 +6,7 @@ import {
 } from './resolve.mjs';
 import { derivedValues } from './points.mjs';
 import { gain } from './gear.mjs';
+import { install, knownPlace, ROLLED } from './improv.mjs';
 
 /** 1回の手番で進める段の数（通り抜けるだけの場所は数えない）。複数人の卓では、ほかの人の出番を飛ばさないように短くする。 */
 const MOST = { solo: 5, party: 2 };
@@ -38,24 +39,26 @@ export const stepsOf = (adj) => (adj ? [adj, ...(adj.then ?? [])] : []);
 /** 段の呼び名。続きを止めたときに「〜」は、まだしていない、と書くのに使う。移動は、行き先の名前をまだ知らないことがあるので、出口の書き方を使う。 */
 export function stepName(s, adj) {
   if (/[うくぐすつぬぶむる]$/.test(adj.summary ?? '') || adj.kind !== 'move') return adj.summary || '続きの行動';
+  if (adj.made?.label ?? adj.made?.link?.label) return adj.made.label ?? adj.made.link.label;
   return exitsOf(s).find((x) => x.to === adj.move.to && (x.open || x.hidden === false))?.label ?? '続きの行動'; // まだ見つけていない道の名前は出さない
 }
 
 /** 離れた場所への移動を、出口を1つずつ通る段に分ける。道がなければそのまま返し、点検に任せる。 */
 function hops(s, raw) {
   if (raw?.kind !== 'move' || s.clash) return [raw];
-  const to = String(raw.move?.to);
-  if (exitsOf(s).some((x) => x.to === to && x.open)) return [raw];
+  const to = knownPlace(s, raw.move) ?? String(raw.move?.to);
+  if (exitsOf(s).some((x) => x.to === to && x.open)) return [{ ...raw, move: { ...raw.move, to } }];
   const way = reachable(s).find((x) => x.id === to)?.path;
   if (!way) return [raw];
-  const { power, urges, breaksPact, used, satisfies, ...rest } = raw; // 添えた力や、欠点の衝動は、最初の一歩にだけはたらく
-  return way.map((id, i) => ({ ...rest, ...(i ? {} : { power, urges, breaksPact, used, satisfies }), ...(i < way.length - 1 ? { summary: '', sets: undefined } : {}), move: { to: id } }));
+  const { power, urges, breaksPact, used, satisfies, cast, ...rest } = raw; // 添えた力や、欠点の衝動は、最初の一歩にだけはたらく。着いた先に出てくる人は、最後の一歩で
+  return way.map((id, i) => ({ ...rest, ...(i ? {} : { power, urges, breaksPact, used, satisfies }), ...(i < way.length - 1 ? { summary: '', sets: undefined } : { cast }), move: { to: id } }));
 }
 
 /** うまくいったものとして、段のあとの状態を下書きする（次の段の点検にだけ使う）。 */
 function supposing(rules, s, adj) {
   const v = structuredClone(s);
   const res = blankResult(adj.kind);
+  if (adj.made) install(v, adj.made);
   if (adj.kind === 'move') { moveTo(v, adj.move.to); res.moved = adj.move.to; }
   for (const f of adj.sets ?? []) v.flags[f] = true;
   for (const x of adj.trade?.buy ?? []) gain(rules, v.pc, x.id, x.qty, false);
@@ -73,8 +76,9 @@ function supposing(rules, s, adj) {
  *   later     続きの段の問題（最初の段は成り立つので、直らなければ手前までを採る）
  */
 export function sanitizeSteps(rules, s, raw) {
+  const own = (r) => ({ ...r, then: undefined, made: undefined }); // made は、点検の済んだ印なので、GMの返事にあっても使わない
   const then = Array.isArray(raw?.then) ? raw.then : raw?.then ? [raw.then] : [];
-  const [head, ...way] = hops(s, raw && typeof raw === 'object' ? { ...raw, then: undefined } : raw);
+  const [head, ...way] = hops(s, raw && typeof raw === 'object' ? own(raw) : raw);
   const first = sanitizeAdjudication(rules, s, head);
   if (first.problems.length || s.clash || ['ooc', 'refuse', 'clash'].includes(first.adj.kind)) return { ...first, later: [] };
   const steps = [];
@@ -83,14 +87,16 @@ export function sanitizeSteps(rules, s, raw) {
   const later = [];
   const most = isParty(s) ? MOST.party : MOST.solo;
   let v = supposing(rules, s, first.adj);
+  let rolled = ROLLED.includes(first.adj.kind); // ここまでに、判定に成功していることが前提になっているか
   const add = (r) => {
-    const { adj, problems } = sanitizeAdjudication(rules, v, r);
+    const { adj, problems } = sanitizeAdjudication(rules, v, r, { rolled });
     if (problems.length || !adj) {
       later.push(...problems);
       cut(r, problems[0] ?? '');
       return false;
     }
     steps.push(adj);
+    rolled ||= ROLLED.includes(adj.kind);
     if (adj.kind === 'clash') return false; // 対決は、全員が伏せて出す
     if (adj.kind === 'rest') rested = true;
     v = supposing(rules, v, adj);
@@ -103,7 +109,7 @@ export function sanitizeSteps(rules, s, raw) {
     if (!ok) break;
     if (!r || typeof r !== 'object' || ['ooc', 'refuse'].includes(r.kind)) break;
     if (rested || n >= most) { cut(r, '', rested ? 'rest' : 'long'); break; } // 休んだら、そこで一区切り
-    ok = hops(v, { ...r, then: undefined }).every(add);
+    ok = hops(v, own(r)).every(add);
     n += 1;
   }
   return { adj: steps.length ? { ...first.adj, then: steps } : first.adj, problems: [], later };
