@@ -3,7 +3,7 @@
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
 :is(#library-sec, #fate-sec, #start) { margin-bottom: 28px; }
 #status:not(:empty) { margin-bottom: 18px; }
-body[data-view="create"] .hero-in { min-height: clamp(150px, 19vh, 190px); }
+body[data-view="create"] .hero-in { min-height: clamp(170px, 21vh, 210px); flex-flow: column; align-items: flex-start; justify-content: flex-end; gap: 14px; } /* ボタンは題字の下。右は受付の人の顔が見えるように空ける */
 body[data-view="create"] .hero h1 { font-size: clamp(30px, 4vw, 42px); }
 #start { background: var(--paper); }
 

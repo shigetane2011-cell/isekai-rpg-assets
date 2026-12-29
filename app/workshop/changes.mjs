@@ -56,7 +56,7 @@ export function worldChanges(a, b, names) {
   return out;
 }
 
-/** シナリオの前後。names は { skill(id), attitude(id) }。参加者に見せてよいのは、題名・紹介・導入・人数だけ。 */
+/** シナリオの前後。names は { skill(id), attitude(id), face(id) }。参加者に見せてよいのは、題名・紹介・導入・人数だけ。 */
 export function scenarioChanges(a, b, names) {
   const out = [];
   const open = (s) => ({ title: s.title, summary: s.summary, introduction: s.start?.introduction, time: s.start?.time, players: s.players ? `${s.players.min}〜${s.players.max}人` : '' });
@@ -64,7 +64,7 @@ export function scenarioChanges(a, b, names) {
   texts(out, 'gm', [['gmGuide', 'GMへの指示']], a, b, true);
   const found = (x) => (x.discover ? `（${names.skill(x.discover.skill)}）` : '');
   rows(out, 'locations', '場所', a.locations, b.locations, { hidden: true, text: (l) => line(l.public, l.secret && `秘密：${l.secret}`, ...listOf(l.clues).map((c) => `手がかり：${c.text}${found(c)}`), ...listOf(l.hazards).map((z) => `危険：${z.text}`)) });
-  rows(out, 'npcs', '人物', a.npcs, b.npcs, { hidden: true, text: (n) => line(n.public, n.secret && `秘密：${n.secret}`, n.motivation && `動機：${n.motivation}`, `はじめの態度：${names.attitude(n.attitude)}`) });
+  rows(out, 'npcs', '人物', a.npcs, b.npcs, { hidden: true, text: (n) => line(n.public, n.secret && `秘密：${n.secret}`, n.motivation && `動機：${n.motivation}`, n.face && `顔の絵：${names.face(n.face)}`, `はじめの態度：${names.attitude(n.attitude)}`) });
   rows(out, 'events', '出来事', a.events, b.events, { hidden: true, name: (e) => line(e.gmText).slice(0, 16), text: (e) => line(e.gmText) });
   rows(out, 'endings', '結末', a.endings, b.endings, { hidden: true, name: (e) => e.title, text: (e) => line(e.text) });
   const rest = (s) => {

@@ -6,6 +6,7 @@ import { createGm } from '../adapters/gm.mjs';
 import { checkRuleData, checkScenario } from '../../engine/validate.mjs';
 import { rulesFor } from '../../engine/resolve.mjs';
 import { pastOf } from '../../engine/chronicle.mjs';
+import { faceImg } from '../art.mjs';
 import { MAX_INCIDENTS, incidentsOf, incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { listWorlds, getWorld, listScenarios, getScenario, stripMeta, backgrounds as loadBackgrounds } from '../catalog.mjs';
 import { aiBox, coverHead, incidentPicker, jsonEditor, makeFields, readCards, readPills, readText, repaint, roleBox, sourceTag } from './shared.mjs';
@@ -46,7 +47,7 @@ const desk = makeDesk({
   check: (item) => checkScenario(st.ctx, { ...item.data, id: item.data.id || 'draft' }, st.world), // idは保存するときに決める
   adopt: (raw, item) => ({ ...adopt(raw, item.data.worldId), id: item.data.id, ...(item.data.incidents ? { incidents: item.data.incidents } : {}) }),
   revise: (item, text, errors) => prompt({ pitch: text, current: item.data, errors }, incidentIdsOf(st.world, item.data), item.data),
-  changes: (a, b) => scenarioChanges(a, b, { skill: skillName, attitude }),
+  changes: (a, b) => scenarioChanges(a, b, { skill: skillName, attitude, face: (id) => (st.bgs.faces ?? []).find((f) => f.id === id)?.label ?? '知らない絵' }),
   blockOf: (at) => at.split('/').slice(0, ['locations', 'npcs', 'events', 'endings'].includes(at.split('/')[0]) ? 2 : 1).join('/'),
   readable: (at) => at.startsWith('basic'),
   lacking: () => '題名を書くと保存できます。',
@@ -153,6 +154,7 @@ const prompt = (ask, incidents, draft = null) => {
 function adopt(raw, worldId) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.locations)) throw new Error('AIの返答をシナリオとして読めませんでした。もう一度試してください。');
   const rows = (v) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === 'object');
+  for (const n of rows(raw.npcs)) if (n.face !== undefined && (n.kind === 'monster' || !(st.bgs.faces ?? []).some((f) => f.id === n.face))) delete n.face; // 手持ちにない顔は、使えないので落とす
   return {
     formatVersion: 1, version: '0.1.0', rulesVersion: st.data.core.rulesVersion, ...raw, worldId,
     ...Object.fromEntries(['locations', 'npcs', 'flags', 'events', 'endings'].map((k) => [k, rows(raw[k])])),
@@ -399,13 +401,16 @@ const npcText = (n) => {
   const sb = n.statblock;
   return [
     h('p', { class: 'meta' }, [n.kind === 'monster' ? '魔物' : '人物', `はじめの態度：${attitude(n.attitude)}`, sb ? `HP${sb.hp}・回避${sb.dodge}${sb.dr ? `・防護点${sb.dr}` : ''}` : null, sb?.attacks?.length ? sb.attacks.map((a) => `${a.name}（命中${a.skill}・ダメージ${a.damage}）`).join('、') : null].filter(Boolean).join(' ／ ')),
-    n.public ? h('p', {}, n.public) : null, readText('秘密', n.secret), readText('動機', n.motivation),
+    faceImg(n), n.public ? h('p', {}, n.public) : null, readText('秘密', n.secret), readText('動機', n.motivation),
   ];
 };
 const npcFields = (n, i) => {
   const at = `npcs/${i}`;
+  const shown = h('span', {}, faceImg(n)); // 選んだ顔の見本
+  const face = h('div', { class: 'face-field', hidden: n.kind === 'monster' }, F.choose(n, 'face', '顔の絵', at, [['', 'なし'], ...(st.bgs.faces ?? []).map((f) => [f.id, f.label])], (x) => { shown.replaceChildren(faceImg({ face: x.value }) ?? ''); return x.value; }), shown);
   return [
-    F.text(n, 'name', '名前', at), h('div', { class: 'two-col' }, F.choose(n, 'kind', '人か魔物か', at, [['npc', '人物'], ['monster', '魔物']]), F.choose(n, 'attitude', 'はじめの態度', at, ATTITUDES)),
+    F.text(n, 'name', '名前', at), h('div', { class: 'two-col' }, F.choose(n, 'kind', '人か魔物か', at, [['npc', '人物'], ['monster', '魔物']], (x) => { face.hidden = x.value === 'monster'; return x.value; }), F.choose(n, 'attitude', 'はじめの態度', at, ATTITUDES)),
+    face,
     F.area(n, 'public', '見た目や評判（参加者に見せる）', at), F.area(n, 'secret', '秘密', at), F.area(n, 'motivation', '動機', at),
   ];
 };

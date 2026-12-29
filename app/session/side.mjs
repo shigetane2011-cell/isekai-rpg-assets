@@ -1,7 +1,7 @@
 // 冒険の画面の横の欄：自分の値と持ち物、いまの場面、この世界のこと。狭い画面では、行動の欄のHPを押すと下から出てくる。
 // 出すのは、PCが知り得ることだけ（フラグ・まだ見つけていない道・行ったことのない場所の様子・相手の正確なHPは出さない）。
 import { h } from '../dom.mjs';
-import { faceImg } from '../art.mjs';
+import { faceMark } from '../art.mjs';
 import { derivedValues, skillDef, detailText } from '../../engine/points.mjs';
 import { presentNpcs, exitsOf, follows, playValue } from '../../engine/resolve.mjs';
 import { gearFacts, lostRelics, coins } from '../../engine/gear.mjs';
@@ -103,10 +103,10 @@ export function scenePane(s, me) {
   const clues = cluesOf(s, me);
   return h('div', { class: 'sec' },
     h('h3', {}, 'この場にいる者'),
-    npcs.length ? h('ul', { class: 'plain' }, npcs.map(({ def, rt }) => h('li', {}, faceImg(def), def.name, ' ',
+    npcs.length ? h('ul', { class: 'plain folk' }, npcs.map(({ def, rt }) => h('li', {}, faceMark(def, npcs.map((n) => n.def)), h('span', {}, def.name, ' ',
       rt.tamed ? h('span', { class: 'pill good' }, '配下') : h('span', { class: `pill ${ATTITUDE[rt.attitude]?.[1] ?? ''}` }, attitudeName(def, rt.attitude)),
       follows(s, def) ? [' ', h('span', { class: 'pill good' }, '同行中')] : null,
-      rt.attitude === 'hostile' || rt.hp < (def.statblock?.hp ?? 10) ? h('span', { class: 'meta' }, ` ${hurt(rt, def)}${rt.stunned > 0 ? '・動けない' : rt.crippled ? '・動きが鈍い' : ''}`) : null)))
+      rt.attitude === 'hostile' || rt.hp < (def.statblock?.hp ?? 10) ? h('span', { class: 'meta' }, ` ${hurt(rt, def)}${rt.stunned > 0 ? '・動けない' : rt.crippled ? '・動きが鈍い' : ''}`) : null))))
       : h('p', { class: 'hint' }, '誰もいない'),
     h('h3', {}, '行ける場所'),
     exitsOf(s).some((x) => x.open || x.hidden === false)

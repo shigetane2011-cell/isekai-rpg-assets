@@ -4,6 +4,7 @@
 import { partyOf, isParty, presentNpcs, exitsOf, npcDef, currentLocation } from '../../engine/resolve.mjs';
 import { derivedValues, skillDef } from '../../engine/points.mjs';
 import { coins } from '../../engine/gear.mjs';
+import { callings } from '../../engine/chronicle.mjs';
 import { conditionName } from './prompts.mjs';
 
 export const ATTITUDE = { hostile: ['敵対', 'bad'], unfriendly: ['冷たい', 'warn'], neutral: ['中立', ''], favorable: ['好意的', 'good'], friendly: ['友好的', 'good'] };
@@ -251,6 +252,16 @@ export const changesAfter = (rules, was, s, eff) => changes(rules, was, s, eff, 
 // ---------- 気を失ったあと ----------
 
 /** その場で敵対している者の名前。いなければ空。 */
+/**
+ * この文で初めて名前の出た、顔の絵のある人物のid。記録の meets に控えておき、文のそばに顔を出す（view.mjs）。
+ * states はその前後の状態で、その場にいる人だけを数える（うわさ話に出ただけの人の顔は出さない）。pid はひそかな行動のときだけ渡す。
+ */
+export function firstMet(log, text, states, pid = null) {
+  const met = new Set(log.filter((e) => e.visibility !== 'actor' || (pid && e.pid === pid)).flatMap((e) => e.meets ?? []));
+  const here = new Map(states.flatMap(presentNpcs).map((n) => [n.id, n.def]));
+  return [...here].filter(([id, def]) => def.face && !met.has(id) && callings(def.name).some((x) => text.includes(x))).map(([id]) => id);
+}
+
 export const foesAround = (s) => list(presentNpcs(s).filter((n) => n.rt.attitude === 'hostile' && !n.rt.tamed).map((n) => n.def.name));
 
 /** 倒れていた人が目を覚ました場面。敵がどうなったかまで書く。敵を去らせる wakeParty より前に呼ぶ。 */

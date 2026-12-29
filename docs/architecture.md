@@ -78,12 +78,12 @@ data/
     reincarnation.json 転生技能 56種（うち記事のチート 50）
     equipment.json     品物 156種（店で買える品 112）と、初期セット 19組
   templates/         抽選表（world-gacha.json：世界ガチャ、character-gacha.json：転生ガチャ）
-  backgrounds.json   背景画像の一覧
+  backgrounds.json   絵の一覧（場所の絵、主人公の後ろ姿、脇役の顔）
 scenarios/<id>/    個別シナリオ（後から追加する）
   scenario.json
 docs/              設計書と見本データ
 tools/validate.mjs データの整合性点検
-img/               背景用（wide）と札用（thumb）に軽くした絵。tools/make-images.py が元の画像から作る
+img/               背景用（wide）・札用（thumb）・主人公の後ろ姿（hero）・脇役の顔（face）に軽くした絵。tools/make-images.py が元の画像から作る
 *.jpg *.png        背景・立ち絵の元の画像
 ```
 
@@ -94,6 +94,12 @@ img/               背景用（wide）と札用（thumb）に軽くした絵。t
 ### 背景の絵
 
 絵は画面全体に固定して敷き、記入欄や物語は紙としてその上に載せる。スクロールしても絵は動かない。冒険中は、いまいる場所の絵がそのまま背景になり、移動すると切り替わる。登録票と冒険の一覧は、世界が現代かどうかで背景を変える。画面ごとの割り当ては `app/art.mjs` の `PAGE_ART`、見せたい所を見出しの後ろに合わせる計算は `app/hero.mjs` にある。転生方法とチートの分類の絵も同じファイルで割り当てる。絵を足すときは、`data/backgrounds.json` に書き、`FOCUS` に見せたい位置を足して、`tools/make-images.py` を実行する。
+
+### 人の絵
+
+主人公と一行は後ろ姿か影で、顔は見せない。どんな人かは遊ぶ人が思い描くものだからである。まわりの人は普通に顔を描く。後ろ姿は、キャラクターの札・転生のしかたの札・控室の席・入口の「はじめての方へ」に出る（`app/art.mjs` の `characterArt` と `originArt`）。いまの街で育った人と「その他」はまだ絵がなく、景色を出している。
+
+脇役の顔は、シナリオの人物の `face` から引く。物語の中では、その人の名前が初めて出た記録にだけ顔を置く。どの記録が初めてかは `app/session/outcome.mjs` の `firstMet` が決めて記録の `meets` に残すので、開き直しても同じ所に出る。その場にいない人は、うわさで名前が出ても顔を出さない。ほかの参加者に伏せた行動で会った人も、伏せたままになる。
 
 ### 4つの画面
 

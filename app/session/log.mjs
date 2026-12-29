@@ -1,6 +1,6 @@
 // 記録の並べ方：前にいた場所の分を畳み、上に「冒険の一覧に戻る」と「これまで」を置く。記録の1件ずつは view.mjs。
 import { h, $, bringTo } from '../dom.mjs';
-import { faceImg } from '../art.mjs';
+import { faceMark } from '../art.mjs';
 import { metPeople, toldTo } from '../../engine/chronicle.mjs';
 import { renderEntry } from './view.mjs';
 import { cluesOf } from './side.mjs';
@@ -75,8 +75,8 @@ export function soFar(s, log, me) {
     h('div', { class: 'so-far-top' }, h('h2', {}, 'これまで'), h('button', { type: 'button', class: 'btn small', onclick: () => box.close() }, '閉じる')),
     h('h3', {}, 'あらすじ'), h('p', {}, toldTo(s, me).summary || `まだまとめていません。行動が${SUMMARY_EVERY}回たまると、GMがまとめます。`),
     h('h3', {}, '見つけた手がかり'), clues.length ? h('ul', { class: 'plain clues' }, clues.map((t) => h('li', {}, t))) : h('p', { class: 'hint' }, 'まだありません'),
-    h('h3', {}, '会った人'), people.length ? h('ul', { class: 'plain met' }, people.map((p) => h('li', {}, faceImg(def(p.name)), h('b', {}, p.name), h('span', { class: 'meta' }, [p.kind === 'monster' && p.relation === '冷たい' ? attitudeName(p, p.to) : p.relation, p.state].filter(Boolean).join('・')), def(p.name)?.public ? h('p', { class: 'hint' }, def(p.name).public) : null))) : h('p', { class: 'hint' }, 'まだいません'),
-    h('h3', {}, '通った場所'), h('ul', { class: 'plain way' }, stays(log).map((x) => h('li', {}, h('button', { type: 'button', class: 'btn small', onclick: () => jump(x.from) }, h('b', {}, s.scenario.locations.find((l) => l.id === x.place)?.name ?? 'はじまり'), h('span', { class: 'meta' }, acts(log.slice(x.from, x.to))))))));
+    h('h3', {}, '会った人'), people.length ? h('ul', { class: 'plain folk met' }, people.map((p) => h('li', {}, faceMark(def(p.name), people.map((x) => def(x.name))), h('span', {}, h('b', {}, p.name), h('span', { class: 'meta' }, [p.kind === 'monster' && p.relation === '冷たい' ? attitudeName(p, p.to) : p.relation, p.state].filter(Boolean).join('・')), def(p.name)?.public ? h('span', { class: 'hint' }, def(p.name).public) : null)))) : h('p', { class: 'hint' }, 'まだいません'),
+    h('h3', {}, '通った場所'), h('ul', { class: 'plain been' }, stays(log).map((x) => h('li', {}, h('button', { type: 'button', class: 'btn small', onclick: () => jump(x.from) }, h('b', {}, s.scenario.locations.find((l) => l.id === x.place)?.name ?? 'はじまり'), h('span', { class: 'meta' }, acts(log.slice(x.from, x.to))))))));
   box.addEventListener('close', () => box.remove());
   box.addEventListener('click', (ev) => { if (ev.target === box) box.close(); });
   document.body.append(box);

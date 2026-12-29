@@ -249,7 +249,7 @@ export function checkRuleData(data, backgrounds) {
   const tagSet = new Set(Object.keys(data.skills.tags));
   const bandIds = new Set(data.core.combat.rangeBands.map((b) => b.id));
   const ctx = { data, tagSet, bandIds, traitIds: new Set(), skillIds: null, allEquip: new Set(data.equipment.equipment.map((e) => e.id)), items: new Map(data.equipment.equipment.map((e) => [e.id, e])), equipIds: new Set(),
-    bgIds: new Set((backgrounds?.backgrounds ?? []).filter((b) => b.scene !== false).map((b) => b.id)), originIds: new Set(), arrivalIds: new Set() };
+    bgIds: new Set((backgrounds?.backgrounds ?? []).filter((b) => b.scene !== false).map((b) => b.id)), faceIds: new Set((backgrounds?.faces ?? []).map((f) => f.id)), originIds: new Set(), arrivalIds: new Set() };
   const preTraitIds = new Set([...data.traits.traits, ...data.reincarnation.reincarnation].map((t) => t.id));
   ctx.skillIds = checkSkills(data.skills.skills, tagSet, preTraitIds, errors);
   checkTraitList(data.traits.traits, ['advantage', 'disadvantage'], ctx, errors);
@@ -471,6 +471,7 @@ export function checkScenario(ctx, scenario, world) {
     for (const it of listOf(n.inventory)) if (!itemIds.has(it)) bad(at, `${who}の持ち物に、この世界にない品が混じっています`, `${w}: 所持品 "${it}" が未定義`);
     for (const it of listOf(n.inventory)) if (ctx.items?.get(it)?.signature) bad(at, `${who}の「${ctx.items.get(it).name}」は特徴で持つ品なので、ほかの人には持たせられません`, `${w}: 所持品 "${it}" は特徴で持つ品なので、NPCには持たせられない`);
     if (n.attitude && !ATTITUDES.includes(n.attitude)) bad(`${at}/attitude`, `${who}の、はじめの態度の書き方が読めません`, `${w}: 態度 "${n.attitude}" が不正`);
+    if (n.face && !ctx.faceIds?.has(n.face)) bad(`${at}/face`, `${who}の顔の絵が見つかりません`, `${w}: 顔 "${n.face}" が data/backgrounds.json の faces にない`);
     if (n.follow && !condFlags(n.follow).length) bad(at, `${who}が一行について歩く条件が書かれていません`, `${w}: follow（一行について歩く条件）にフラグがない`);
     checkCond(n.follow, at, `${who}が一行について歩くとき`, w);
     if (n.statblock) {

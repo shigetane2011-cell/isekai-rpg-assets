@@ -118,6 +118,7 @@
     {
       "id": "old_woman",
       "name": "マーサ婆さん",
+      "face": "elder",
       "kind": "npc",
       "public": "腰の曲がった気さくな老婆。",
       "secret": "鍵を持っている。鼠が怖くて小屋に近づけない。",

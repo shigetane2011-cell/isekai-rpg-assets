@@ -5,7 +5,7 @@ import {
 } from '../../engine/resolve.mjs';
 import { rerollChoices } from '../../engine/powers.mjs';
 import { buildAdjudicationPrompt, buildNarrationPrompt, splitNarration, parseEffects, resultLines, buildSummaryPrompt } from './prompts.mjs';
-import { outcomeOf, changesAfter } from './outcome.mjs';
+import { outcomeOf, changesAfter, firstMet } from './outcome.mjs';
 
 export const SUMMARY_EVERY = 12;
 
@@ -93,8 +93,15 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     const found = [...res.revealed, ...eff.applied.map((x) => x.revealClue).filter(Boolean)];
     if (found.length) s.clueOwner = { ...(s.clueOwner ?? {}), ...Object.fromEntries(found.map((id) => [id, who.pid])) };
   }
+  addMeets(entries[0], log, [was, s]);
   if (s.ending && !log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });
   return { s, acted: true, entries };
+}
+
+/** 描写で初めて名前の出た人を、記録に控える。 */
+function addMeets(entry, log, states) {
+  const meets = firstMet(log, entry.narration ?? '', states, entry.visibility === 'actor' ? entry.pid : null);
+  if (meets.length) entry.meets = meets;
 }
 
 /** 描写を頼み、本文と、描写が提案した効果に分ける。届かなければ error に訳を入れ、本文はそこまでに届いた分にする。 */
@@ -137,12 +144,13 @@ export async function tellAgain({ rules, data, gm, s, log, signal, onProgress = 
   delete s.untold;
   s.pendingGmTexts = [];
   const eff = settle(rules, s, res, told.effects);
-  const { untold: _u, ...entry } = log[i];
+  const { untold: _u, meets: _m, ...entry } = log[i];
   // ひそかな行動の描写で見つけた手がかりは、その人だけのもの
   const found = entry.visibility === 'actor' ? eff.applied.map((x) => x.revealClue).filter(Boolean) : [];
   if (found.length) s.clueOwner = { ...(s.clueOwner ?? {}), ...Object.fromEntries(found.map((id) => [id, pid])) };
   const more = changesAfter(rules, was, s, eff);
   const entries = [{ ...entry, narration: told.narration, effects: eff, outcome: { ...entry.outcome, chips: [...entry.outcome.chips, ...more] } }, ...log.slice(i + 1)];
+  addMeets(entries[0], log.slice(0, i), [was, s]);
   if (s.ending && !log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });
   return { s, log: log.slice(0, i), from: i, entries };
 }

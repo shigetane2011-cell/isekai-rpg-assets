@@ -73,13 +73,14 @@ function welcome(st, act, primary) {
   const draft = unsavedSheet();
   const way = (label, note, onclick, main = false) => h('div', { class: 'way' }, btn(label, onclick, { class: `btn${main && primary ? ' primary' : ''}` }), h('p', { class: 'hint' }, note));
   return h('section', { class: 'sheet welcome', 'aria-label': 'はじめての方へ' },
+    thumbImg('hero_reborn'),
     h('h2', {}, 'はじめての方へ'),
     h('p', {}, '別の世界に生まれ変わった主人公になって、冒険をするページです。', h('br'), 'したいことを文章で書くと、AIがその結果と物語の続きを語ります。ルールを知らなくても遊べます。'),
     draft ? h('div', { class: 'draft-note' },
       h('p', {}, h('b', {}, `「${draft.name}」が作りかけです。`), '登録票で保存すると、この人で冒険に出られます。'),
       btn('登録票で続ける', act.openSheet, { class: `btn${primary ? ' primary' : ''}`, id: 'btn-draft' })) : null,
     h('div', { class: 'ways' },
-      way('転生ガチャで主人公を作る（おすすめ）', 'どんな人に生まれ変わるかを、くじで引きます。能力や持ち物は、AIに決めてもらえます。', act.gacha, !draft),
+      way(['転生ガチャで主人公を作る', seg('（おすすめ）')], 'どんな人に生まれ変わるかを、くじで引きます。能力や持ち物は、AIに決めてもらえます。', act.gacha, !draft),
       way('見本のユウトですぐ遊ぶ', '薬草にくわしいユウトで、「星落ちの祭壇」を始めます。お試しなので、記録は残りません。', act.trySample),
       way('自分で考えて作る', '白紙の登録票に、名前や能力をひとつずつ書きこみます。', act.blank)));
 }

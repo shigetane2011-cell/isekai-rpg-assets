@@ -5,6 +5,8 @@
 :is([data-view="world"], [data-view="scenario"]) .hero p, .workshop :is(h2, h3, h4, .lib-text b, .change summary, .next-bar > p) { word-break: auto-phrase; }
 .workshop { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; align-items: start; }
 .ws-editor { }
+.face-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: end; }
+:is(.face-field, .ws-block) .face { width: 72px; height: 72px; border-radius: 10px; }
 .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 20px; }
 .three-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px 20px; align-items: end; }
 

@@ -12,14 +12,14 @@ import { setHero } from '../hero.mjs';
 import { go, setMark, currentView } from '../nav.mjs';
 import { looksModern } from '../../engine/fate.mjs';
 import { incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
-import { PAGE_ART } from '../art.mjs';
+import { PAGE_ART, endingArt } from '../art.mjs';
 import { validateCharacter, checkAs } from '../../engine/points.mjs';
 import { rulesFor, initSession, currentLocation, wakeParty } from '../../engine/resolve.mjs';
 import { coins, ledger } from '../../engine/gear.mjs';
 import { createHome } from './homecoming.mjs';
 import { pastOf, worldNews, lineOf, lastLine } from '../../engine/chronicle.mjs';
 import { playTurn, tellAgain, summarize } from './turn.mjs';
-import { wakeLine, foesAround } from './outcome.mjs';
+import { wakeLine, foesAround, firstMet } from './outcome.mjs';
 import { openTable, createTable, writeError } from './table.mjs';
 import { renderLobby, lobbyHead, goingOn, scenarioOrder } from './lobby.mjs';
 import { renderRoom, backToTable } from './room.mjs';
@@ -459,8 +459,9 @@ async function startSession() {
     const news = worldNews(st.characters, lineOf(s), [ch.id]);
     if (news.length) s.news = news;
     const loc = currentLocation(s);
+    const opening = `${scenario.start.introduction}\n\n${loc.public}`;
     const last = pastOf(pc, lineOf(s)).recent[0];
-    const log = [...(last ? [{ i: 0, type: 'recap', at: new Date().toISOString(), title: last.title, narration: [last.summary, last.place ? `終わりにいた場所：${last.place}` : ''].filter(Boolean).join('\n') }] : []), { i: last ? 1 : 0, type: 'intro', at: new Date().toISOString(), narration: `${scenario.start.introduction}\n\n${loc.public}`, location: loc.id }];
+    const log = [...(last ? [{ i: 0, type: 'recap', at: new Date().toISOString(), title: last.title, narration: [last.summary, last.place ? `終わりにいた場所：${last.place}` : ''].filter(Boolean).join('\n') }] : []), { i: last ? 1 : 0, type: 'intro', at: new Date().toISOString(), narration: opening, location: loc.id, meets: firstMet([], opening, [s]) }];
     s.logCount = log.length;
     s.lastLine = lastLine(log);
     const sid = await st.store.sessions.create(s);
@@ -547,7 +548,7 @@ function paint(el) {
     return;
   }
   const loc = currentLocation(st.s);
-  const art = (st.s.status === 'down' && PAGE_ART.down) || (st.s.status === 'ended' && PAGE_ART.ending) || loc.background || PAGE_ART.road;
+  const art = (st.s.status === 'down' && PAGE_ART.down) || (st.s.status === 'ended' && endingArt(st.s.world)) || loc.background || PAGE_ART.road;
   setHero('play', { art, title: loc.name, lead: [st.s.scenario.title, [st.s.day > 1 ? `${st.s.day}日目の` : '', st.s.time].join('')].filter(Boolean).join('　'), scene: true });
   useView({ s: st.s, rules: st.rules, me: st.table?.myPid ?? null, onReveal: (i) => st.table?.reveal(i), onDuel: (text) => st.table?.declare(text), onAudit: (e) => st.table.audit(e),
     onTell: st.busy ? null : st.table ? () => st.table.tell() : tellMore, firstRoll: st.log.find((e) => e.rolls?.length)?.i });

@@ -98,7 +98,7 @@ export function lastLine(log) {
 }
 
 /** 文に出てきそうな、その人の呼び方（「グレタ婆さん（薬師）」なら「グレタ婆さん」「グレタ」）。 */
-function callings(name) {
+export function callings(name) {
   const full = name.replace(/[（(].*$/, '').trim();
   const bare = full.replace(/(さん|様|殿|ちゃん|くん|君|婆さん|爺さん|婆|爺|先生|隊長|村長)$/, '');
   return [...new Set([full, bare, ...full.split(/[・\s]/)])].filter((x) => x.length > 1);

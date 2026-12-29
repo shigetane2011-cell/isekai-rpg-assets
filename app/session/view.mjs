@@ -3,7 +3,7 @@
 // （シナリオを作った人が開いても同じ。中身を確かめるのは工房の「制作者として」の表示）。
 // 描く前に useView で「いまの状態・ルール・自分のPC」を渡しておく。
 import { h } from '../dom.mjs';
-import { wide, focus } from '../art.mjs';
+import { wide, focus, faceImg, endingArt } from '../art.mjs';
 import { ownedEffect, usesLeft, costLine, gmUses } from '../../engine/powers.mjs';
 import { coins, silverNote } from '../../engine/gear.mjs';
 import { wornText } from '../../engine/resolve.mjs';
@@ -96,12 +96,19 @@ export function renderEntry(e) {
 export const bubble = (e) => h('p', { class: `you${e.who && e.pid !== view.me ? ' other' : ''}` },
   h('span', { class: `who-tag${e.who ? ' name' : ''}` }, e.who ? `${e.who}${e.pid === view.me ? '（あなた）' : ''}` : 'あなた'), e.action);
 
+/** この文で初めて会った人の顔と名前。顔の絵のある人だけ。 */
+function meets(e) {
+  const list = (e.meets ?? []).map((id) => view.s.scenario.npcs.find((n) => n.id === id)).filter((n) => n?.face);
+  return list.length ? h('div', { class: 'meets' }, list.map((n) => h('figure', {}, faceImg(n), h('figcaption', {}, n.name)))) : null;
+}
+
 function buildEntry(e) {
-  if (e.type === 'intro') return h('article', { class: 'entry intro' }, paragraphs(e.narration));
+  if (e.type === 'intro') return h('article', { class: 'entry intro' }, meets(e), paragraphs(e.narration));
   if (e.type === 'recap') return h('article', { class: 'entry recap' }, h('h3', {}, `これまでの話（「${e.title}」のあと）`), paragraphs(e.narration));
   if (e.type === 'system') return h('article', { class: 'entry system' }, paragraphs(e.narration));
   if (e.type === 'ending') {
-    return h('article', { class: 'entry ending' }, h('h3', {}, `結末：${e.title}`), paragraphs(e.narration));
+    const art = endingArt(view.s.world);
+    return h('article', { class: 'entry ending' }, h('div', { class: 'ending-art', style: `background-image:url("${wide(art)}");background-position:${focus(art)}` }), h('h3', {}, `結末：${e.title}`), paragraphs(e.narration));
   }
   if (e.type === 'pass') {
     return h('article', { class: 'entry system' }, h('p', {}, e.narration),
@@ -132,7 +139,7 @@ export function actBody(e) {
     e.rolls?.length ? rollChips(e.rolls, view.firstRoll === undefined || e.i === view.firstRoll) : null,
     resultBox(e.outcome),
     placeCard(e.outcome?.place),
-    e.narration ? h('div', { class: 'narration' }, paragraphs(e.narration)) : null,
+    e.narration ? h('div', { class: 'narration' }, meets(e), paragraphs(e.narration)) : null,
     e.untold ? h('div', { class: 'untold' },
       h('p', {}, `${e.narration ? 'GMの文章が途中で止まりました' : 'GMの文章が届きませんでした'}。行動の結果は、もう決まっています。`),
       h('p', { class: 'hint' }, e.untold),

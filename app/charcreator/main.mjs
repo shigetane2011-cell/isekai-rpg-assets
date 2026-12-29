@@ -13,7 +13,7 @@ import { listWorlds, getWorld, listScenarios, characterGacha } from '../catalog.
 import { blankFate, fatePanel, fateResult, fateTitle, refitFate } from './fate.mjs';
 import { looksModern } from '../../engine/fate.mjs';
 import { setBackdrop } from '../hero.mjs';
-import { thumbImg, ORIGIN_ART, MODERN_ORIGIN_ART, PAGE_ART } from '../art.mjs';
+import { thumbImg, originArt, PAGE_ART } from '../art.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
@@ -440,7 +440,7 @@ function panelOrigin() {
     const radio = h('input', { type: 'radio', name: 'origin-type', id: `ot-${o.id}`, value: o.id, checked: og.type === o.id });
     radio.addEventListener('change', () => { og.type = o.id; commit(); });
     return h('label', { class: `origin-card${og.type === o.id ? ' selected' : ''}`, for: `ot-${o.id}` },
-      thumbImg((modern && MODERN_ORIGIN_ART[o.id]) || ORIGIN_ART[o.id]),
+      thumbImg(originArt(o.id, modern)),
       h('span', { class: 'origin-name' }, radio, o.name, likely.includes(o.id) ? h('span', { class: 'pill good' }, 'この異変でよくある') : null),
       h('span', { class: 'origin-desc' }, o.description),
       h('span', { class: 'origin-ex' }, (modern && o.modernExamples) || o.examples));

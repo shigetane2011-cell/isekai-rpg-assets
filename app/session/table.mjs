@@ -14,7 +14,7 @@ import { makerSeen } from '../adapters/store.mjs';
 import { clashNeeds, stepClash, judgeClash, dropMoves, sealOf, STEP_LABEL } from './clash.mjs';
 import { createHere } from './here.mjs';
 import { playTurn, tellAgain, summarize } from './turn.mjs';
-import { outcomeOf, wakeLine } from './outcome.mjs';
+import { outcomeOf, wakeLine, firstMet } from './outcome.mjs';
 import { resultLines } from './prompts.mjs';
 
 const LEASE_MS = 60000;
@@ -537,7 +537,8 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
       const s = initParty(t.rules, world, scenario, seats.map(([seat, x]) => ({ seat, character: x.pc })), { pvp: cur.state.pvp });
       for (const [, x] of seats) addNews(s, x.news);
       s.rev = rev;
-      return { s, entries: [{ type: 'intro', narration: `${scenario.start.introduction}\n\n${currentLocation(s).public}`, location: s.location }] };
+      const narration = `${scenario.start.introduction}\n\n${currentLocation(s).public}`;
+      return { s, entries: [{ type: 'intro', narration, location: s.location, meets: firstMet([], narration, [s]) }] };
     }),
 
     /** この卓に席を取る。進行中なら、このあと自動で合流する。 */

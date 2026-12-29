@@ -1,5 +1,5 @@
 {
-  "note": "シナリオは場所の背景を id で指定する。file は元の画像、wide は画面全体に敷く背景用（幅は最大2048）、thumb は札用（480×300）。 scene が false のものは札や画面の飾りで、場所の背景には選べない。",
+  "note": "シナリオは場所の背景を id で指定する。file は元の画像、wide は画面全体に敷く背景用（幅は最大2048）、thumb は札用（480×300）。 scene が false のものは札や画面の飾りで、場所の背景には選べない。 heroes は主人公の後ろ姿の絵（縦長。キャラクターの札に使う）。faces は脇役の顔で、シナリオの人物の face にidを書くと、名前のそばに出る。",
   "backgrounds": [
     {
       "id": "village",
@@ -380,6 +380,38 @@
       "scene": false,
       "wide": "img/wide/bg_road.jpg",
       "thumb": "img/thumb/bg_road.jpg"
+    },
+    {
+      "id": "bg_lobby_people",
+      "file": "bg_lobby_people.jpg",
+      "label": "画面：夜の酒場と一行の後ろ姿",
+      "scene": false,
+      "wide": "img/wide/bg_lobby_people.jpg",
+      "thumb": "img/thumb/bg_lobby_people.jpg"
+    },
+    {
+      "id": "bg_lobby_modern_people",
+      "file": "bg_lobby_modern_people.jpg",
+      "label": "画面：雨の夜の喫茶店と客の後ろ姿",
+      "scene": false,
+      "wide": "img/wide/bg_lobby_modern_people.jpg",
+      "thumb": "img/thumb/bg_lobby_modern_people.jpg"
+    },
+    {
+      "id": "bg_create_people",
+      "file": "bg_create_people.jpg",
+      "label": "画面：世界の間の受付と主人公の後ろ姿",
+      "scene": false,
+      "wide": "img/wide/bg_create_people.jpg",
+      "thumb": "img/thumb/bg_create_people.jpg"
+    },
+    {
+      "id": "bg_ending_party",
+      "file": "bg_ending_party.jpg",
+      "label": "画面：夕日の丘を下りる一行",
+      "scene": false,
+      "wide": "img/wide/bg_ending_party.jpg",
+      "thumb": "img/thumb/bg_ending_party.jpg"
     }
   ],
   "portraits": [
@@ -387,6 +419,90 @@
       "id": "hero",
       "file": "hero.png",
       "label": "主人公（汎用）"
+    }
+  ],
+  "heroes": [
+    {
+      "id": "hero_reborn",
+      "file": "hero_reborn.jpg",
+      "label": "生まれ変わった人の後ろ姿"
+    },
+    {
+      "id": "hero_transferred",
+      "file": "hero_transferred.jpg",
+      "label": "転移してきた人の後ろ姿"
+    },
+    {
+      "id": "hero_summoned",
+      "file": "hero_summoned.jpg",
+      "label": "召喚された人の影"
+    },
+    {
+      "id": "hero_possessed",
+      "file": "hero_possessed.jpg",
+      "label": "憑依した人の影"
+    },
+    {
+      "id": "hero_native",
+      "file": "hero_native.jpg",
+      "label": "現地人の後ろ姿"
+    },
+    {
+      "id": "hero_awakened",
+      "file": "hero_awakened.jpg",
+      "label": "力に目覚めた人の後ろ姿"
+    }
+  ],
+  "faces": [
+    {
+      "id": "elder",
+      "file": "face_elder.jpg",
+      "label": "目つきの鋭いおばあさん"
+    },
+    {
+      "id": "swordsman",
+      "file": "face_swordsman.jpg",
+      "label": "剣を背負った若い男"
+    },
+    {
+      "id": "innkeeper",
+      "file": "face_innkeeper.jpg",
+      "label": "恰幅のいい酒場の主人、中年の男"
+    },
+    {
+      "id": "merchant",
+      "file": "face_merchant.jpg",
+      "label": "旅の商人、三十代の女"
+    },
+    {
+      "id": "guard",
+      "file": "face_guard.jpg",
+      "label": "眠そうな門番、中年の男"
+    },
+    {
+      "id": "shopwoman",
+      "file": "face_shopwoman.jpg",
+      "label": "現代の商店の人、六十代の女"
+    },
+    {
+      "id": "captain",
+      "file": "face_captain.jpg",
+      "label": "現代の消防の隊長、四十代の男"
+    },
+    {
+      "id": "constable",
+      "file": "face_constable.jpg",
+      "label": "現代の若い警察官、男"
+    },
+    {
+      "id": "suit",
+      "file": "face_suit.jpg",
+      "label": "現代の若い会社員、涙ぐんだ男"
+    },
+    {
+      "id": "child",
+      "file": "face_child.jpg",
+      "label": "現代の子ども、黄色い帽子の男の子"
     }
   ]
 }
