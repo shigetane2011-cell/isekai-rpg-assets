@@ -124,14 +124,15 @@ export function sanitizeSteps(rules, s, raw, { lenient = false } = {}) {
     ok = hops(v, own(r), rolled).every(add);
     n += 1;
   }
-  if (steps.some((x) => x.onPc)) first.adj.visibility = 'all'; // ほかのPCを相手にした行動は、相手にも見える
+  const all = [first.adj, ...steps];
+  if (all.some((x) => x.onPc)) for (const x of all) x.visibility = 'all'; // ほかのPCに手を出したら、続きをこっそりしても、相手には分かる
   return { adj: steps.length ? { ...first.adj, then: steps } : first.adj, problems: [], later };
 }
 
 /** 続きの段を残して止まった訳。画面と、GMへの説明で共通。 */
 export const WHY_STOP = {
   failed: 'うまくいかなかった', danger: '敵がいる', hurt: '深い傷を負った', swept: '思わぬ所へ出た', event: '途中で事が起きた', watched: '見張っている者がいる', new: '初めての場所に着いた',
-  closed: '今はまだできない', duel: 'PC同士の争いは、対決として始める', urge: '衝動に負けた', rest: '休んで、一区切りついた', long: 'ひとまず、ここまで', secret: 'みんなで移ると、していたことが知られる',
+  closed: '今はまだできない', answer: '相手がどうするかで決まる', duel: 'PC同士の争いは、対決として始める', urge: '衝動に負けた', rest: '休んで、一区切りついた', long: 'ひとまず、ここまで', secret: 'みんなで移ると、していたことが知られる',
 };
 
 /** こちらを見張っている、敵とまでは言えない相手がいるか。 */
@@ -162,6 +163,7 @@ export function whyStop(rules, was, s, adj, res, next, { told = 0, seen = new Se
   if (hasHostile(s) && !(next.kind === 'move' && adj.kind !== 'move' && idle(s, res))) return 'danger';
   if (s.location !== (adj.kind === 'move' ? adj.move.to : was.location)) return 'swept';
   if (s.pc.state.hp < was.pc.state.hp && s.pc.state.hp < derivedValues(rules, s.pc).hp / 2) return 'hurt';
+  if (adj.onPc) return 'answer';
   if (next.kind === 'clash') return 'duel';
   if (next.kind === 'cut') return next.stop ?? 'closed';
   if (isParty(s) && secret && next.kind === 'move') return 'secret';

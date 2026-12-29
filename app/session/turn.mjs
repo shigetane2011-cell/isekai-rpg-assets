@@ -111,6 +111,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
       res = run(trial, rerollFrom(res, choice));
     }
     s = trial;
+    if (res.urgeFailed) delete step.onPc; // 手を出せずに終わったので、相手が決めることは残らない
     const texts = runEvents(rules, s, res);
     gmTexts.push(...texts);
     done.push({ adj: step, res });

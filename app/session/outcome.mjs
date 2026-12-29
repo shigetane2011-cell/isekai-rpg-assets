@@ -122,7 +122,7 @@ function verdict(rules, s, adj, res) {
     return good(`${wounds.map(([id, n]) => `${name(id)}に${n}`).join('、')}の傷を負わせ${!felled.length ? 'た' : felled.length === wounds.length ? '、倒した' : `、${list(felled)}を倒した`}`);
   };
 
-  if (adj.onPc) return plain(`${adj.summary || `${name(adj.onPc)}に手を出した`}。どうなるかは、${name(adj.onPc)}の番で決まる`);
+  if (adj.onPc && !res.urgeFailed) return plain(`${adj.summary || `${name(adj.onPc)}に手を出した`}。どうなるかは、${name(adj.onPc)}の番で決まる`);
   if (res.urgeFailed) return bad(res.urgeFailed === 'pact' ? '破れない契約に縛られて、背けなかった' : `「${res.urgeName}」に負けて、しようとしたことはできなかった`);
   if (adj.kind === 'attack') {
     const foe = name(adj.attack.target);

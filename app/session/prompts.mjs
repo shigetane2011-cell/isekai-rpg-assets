@@ -50,7 +50,7 @@ const partyRules = (s) => `
 - 今回の行動をしたPC以外の、行動・発言・気持ちを勝手に決めない（その場にいて、見聞きしている程度は書いてよい）。
 - ${s.clash ? 'いまは「対決」の最中で、PC同士が争っている。どのPCの肩も持たず、同じ物差しで裁く。'
     : pvpHere(s) ? 'この場所では、PC同士が争ってよい。ほかのPCに手を出す行動は、refuse にせず、相手のPCのidを入れてふつうに裁定する（システムが、全員が行動を伏せて出す「対決」に切り替える）。'
-      : `この場所では、PC同士の攻撃や、PCを相手にした対抗判定は扱えない。${arenas(s)}傷つける行動は refuse にする。ほかのPCから物を取る、無理に従わせるという行動は、断らずに no_roll にして "onPc":"相手のPCのid" を足し、つかんだ・抜きかけた・迫った所までを進める（渡す・よける・やり返すは、そのPCの次の番で決まる。こっそりしたことでも、相手は気づく）。`}PC同士の会話や、物の受け渡しは no_roll でよい。
+      : `この場所では、PC同士の攻撃や、PCを相手にした対抗判定は扱えない。${arenas(s)}傷つける行動は refuse にする。ほかのPCから物を取る、無理に従わせるという行動は、断らずに no_roll にして "onPc":"相手のPCのid" を足し、つかんだ・抜きかけた・迫った所までを進める（渡す・よける・やり返すは、そのPCの次の番で決まる。こっそりしたことでも、相手は気づく）。この段が最後で、取れたつもりの then は続けない。倒れている仲間や死んだ仲間の荷物から取り出すなら、onPc は付けず、ふつうの no_roll で取るところまで進める。`}PC同士の会話や、物の受け渡しは no_roll でよい。
 - 一行はいつも一緒に移動する。
 - 【〜だけが知る】と書かれた出来事は、ほかのPCに漏らさない。`;
 
@@ -179,7 +179,8 @@ function bondLine(rules, pc) {
   const taken = Object.entries(pc.state.taken ?? {}).filter(([, n]) => n > 0).map(([id]) => `${id}(${rules.equipment.get(id)?.name ?? id})`);
   const curses = cursesOf(rules, pc).map((c) => `${c.item.name}（lift に書くid: ${c.entry.id}。手がかり: ${c.item.curse?.lift ?? 'もっともなやり方なら認める'}）`);
   const lost = lostRelics(rules, pc).map((x) => `${x.item.id}(${x.item.name})`);
-  return `${curses.length ? `　呪われた品: ${curses.join('、')}` : ''}${lost.length ? `　失くしているゆかりの品: ${lost.join('、')}` : ''}${taken.length ? `　取り上げられた・手放した品: ${taken.join('、')}` : ''}`;
+  const bag = standing(pc) ? [] : (pc.equipment ?? []).filter((x) => !x.away && (x.qty ?? 1) > 0 && !rules.equipment.get(x.id)?.signature).map((x) => `${x.id}(${rules.equipment.get(x.id)?.name ?? x.id})`);
+  return `${bag.length ? `　倒れているので、荷物に手が届く: ${bag.join('、')}` : ''}${curses.length ? `　呪われた品: ${curses.join('、')}` : ''}${lost.length ? `　失くしているゆかりの品: ${lost.join('、')}` : ''}${taken.length ? `　取り上げられた・手放した品: ${taken.join('、')}` : ''}`;
 }
 
 /** 対決の相手として見たPC：身を守る値と、抵抗に使えそうな技能、奪える持ち物。 */
@@ -481,7 +482,7 @@ const thenText = (party) => `ひと続きの行動は、1回で通す。行動�
 - それ自体が目当てではない段の判定（関門や見張りを越える、町を出る、人目を避ける、下ごしらえをするなど）には "anyway":"失敗したときに失うもの"（20字くらい。例：荷物を一つ落とす、顔を見られて追われる）を付ける。失敗しても止まらず、それを失って先へ進む（致命的失敗なら止まる）。閉じた道の手前の判定なら、道は開かないまま、よけて通ったことになる。参加者の画面に出るので、隠れた事情は書かない。
 - 用意した難所を通り抜けるだけで、行き先が別にあるなら、難所は anyway を付けた判定1つにまとめる。
 - 「断ったら火をつける」のような条件つきの行動は、先に書いてあることを判定する。後ろのことは、そうなったときに描写で起こす。
-- PCを通すまい・捕まえようとしている相手がいる場所を通るなら、${party ? '人が見張っていれば、やり過ごす判定（anyway を付ける）を外側に、行き先への move を then に書く' : 'その場所への move、やり過ごす check か contest、その先への move の順に分ける'}（怒っている、冷たい、というだけの相手は、よけて通らなくてよい）。
+- PCを通すまい・捕まえようとしている相手がいる場所を通るなら、${party ? '人が見張っていれば、やり過ごす判定（anyway を付ける）を外側に、よけて行く move を then に書く（"via":"通り方" と "avoid":["見張りのいる場所のid"] を付ける。付けないと、見張りの目の前で止まる）' : 'その場所への move、やり過ごす check か contest、その先への move の順に分ける'}（怒っている、冷たい、というだけの相手は、よけて通らなくてよい）。
 - 遠くて一度に届かないときは、相手のほうを来させてよい（cast に書く）。目的が「会う・伝える・手に入れる」なら、場所へ着くことより、そちらを先に果たさせる。
 - 一晩待つのが目的の一部なら rest を入れてよい${party ? 'が、そこで一区切りになる' : '。休む段は、最後か、最後から2番目に置く'}。その日の夕方や夜を待つだけなら、休まずに no_roll で「日が暮れるまで待つ」と書く（時刻は、描写のときに進める）。
 - 戦いの最中は1回に1つの行動なので、then は書かない。
@@ -604,7 +605,7 @@ export function resultLines(rules, s, adj, res) {
   for (const d of res.downs) lines.push(`${nameOf(s, d.pid)}は${d.how === 'dead' ? '死亡した' : '気を失った'}`);
   if (res.rewound) lines.push(`「${res.rewound}」が起き、この行動の前まで時が巻き戻った。上の出来事はすべて起きなかったことになり、覚えているのは${nameOf(s, res.rewinder)}だけ`);
   if (res.kind === 'pass' || res.kind === 'leave') return lines; // 行動していないので、成否はない
-  return [adj.onPc ? `結果: 手を出したところまで（どうなるかは、${nameOf(s, adj.onPc)}の次の番で決まる）` : `結果: ${OUTCOME[res.outcome] ?? res.outcome ?? '—'}`, ...lines, ...(res.stopped ? [undone(res.stopped)] : [])];
+  return [adj.onPc && !res.urgeFailed ? `結果: 手を出したところまで（どうなるかは、${nameOf(s, adj.onPc)}の次の番で決まる）` : `結果: ${OUTCOME[res.outcome] ?? res.outcome ?? '—'}`, ...lines, ...(res.stopped ? [undone(res.stopped)] : [])];
 }
 const undone = ({ why, left }) => `続きの${left.map((x) => `「${x}」`).join('')}は、まだしていない（${WHY_STOP[why]}）`;
 
@@ -709,7 +710,7 @@ ${s.ending ? `   - この行動で冒険は終わる。本文のすぐあとに�
    {"npcLeaves":"NPCのid","to":"移った先の場所のidか名前"}（立ち去った・逃げた・別の場所へ移った。死んだなら、to の代わりに "dead":true。ただし、倒すことが話の節目になる相手は、判定に成功した番でだけ。行き先の決まっていない相手（追い払った獣など）なら、to は省く。ここにいない人の居場所を変えるときは、to を付けて書く）
    {"money":銀貨の枚数,"for":"家賃"}（何の代金かを for に短く書く。宿代・謝礼・見物料・値段表にない物の代金など。払うのは合わせて−100まで、受け取るのは20まで、判定に成功した番は50まで。今回は${won ? 50 : 20}まで。システムがもう計算した、売り買いや賭けのお金は書かない。それとは別の礼金や入場料は、for を書けば受け取れる${silver(s.world)}）${party ? `
    giveItem と money と held には "to":"PCのid" を足せる（省けば${name}のこと）
-   {"handItem":"${name}の持ち物id","to":"PCのid"}（${name}がほかのPCに物を渡した）
+   {"handItem":"${name}の持ち物id","to":"PCのid"}（${name}がほかのPCに物を渡した）${partyOf(s).some((x) => x.id !== s.actor && !standing(x.pc)) ? `\n   {"handItem":"倒れているPCの荷物のid","from":"倒れているPCのid","to":"PCのid"}（倒れているPC・死んだPCの荷物から取り出した）` : ''}
    {"handMoney":銀貨の枚数,"to":"PCのid"}（${name}がほかのPCにお金を渡した）` : ''}
    即興で起きたことは、次の形で書く（用意のある物で足りるなら使わない。1回に書けるのは、learn・newItem・placeNow がそれぞれ2つまで、newNpc が${LIMIT.npc.once}人まで、npcNow が${LIMIT.now.once}つまで）。
    {"learn":"PCがはっきり知った事実（用意の手がかりにないもの。あとで役に立ち、これからも変わらないことだけを、1文で）"}

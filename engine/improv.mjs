@@ -75,13 +75,14 @@ const beside = (s, a, b) => a === b || !!placeOf(s, a)?.exits?.some((x) => x.to 
  * 見た目まで書いて新しく作ろうとしているなら、同じ名前でも、そこにいる者か、一緒に来る者か、名前で見分けられる人のときだけ本人とみなす（見張りを抜けて入った先の「見張り」は、別の人）。
  * 名前で見分けられる人が死んでいれば、それも本人とみなして、出てこられないと断る（同じ名前の別人として、生き返らせない）。
  */
-const comesAlong = (n, rt, s, move) => !(move?.without ?? []).includes(n.id) && (!!rt.tamed || (move?.with ?? []).some((q) => q === n.id || same(q, n.name)) || (rt.follows ?? (!!n.follow && evalCond(n.follow, s.flags))));
+const picks = (list, n) => (list ?? []).some((q) => q === n.id || same(q, n.name) || (n.stranger && same(q, n.stranger)));
+const comesAlong = (n, rt, s, move) => !picks(move?.without, n) && (!!rt.tamed || picks(move?.with, n) || (rt.follows ?? (!!n.follow && evalCond(n.follow, s.flags))));
 function castOf(s, x, at, move = null) {
   if (typeof x === 'string' || x?.npc || x?.id) return personOf(s, x?.npc ?? x?.id ?? x);
   const list = called(s, text(x?.name, 60));
   if (!text(x?.public, 200)) return nearest(s, list, [at, s.location]);
   const here = list.filter((n) => { const rt = s.npcs[n.id]; return rt?.status === 'active' && (rt.location === at || (rt.location === s.location && comesAlong(n, rt, s, move))); });
-  return nearest(s, here.length ? here : x.role === true ? [] : list.filter(isNamed), [at, s.location]); // 呼び名だけの人だと書いてあれば、よその同じ呼び名の人とは別人
+  return nearest(s, here.length ? here : list.filter(x.role === true ? (n) => !n.made && n.name.includes('の') : isNamed), [at, s.location]); // 呼び名だけの人だと書いてあれば、よその「門番」とは別人。用意のある「スーツの若い人」のように、その人だけを指す呼び名なら本人
 }
 
 /** その場所の絵に使えるid（この世界の場面と、このシナリオに出てくる場面）。 */

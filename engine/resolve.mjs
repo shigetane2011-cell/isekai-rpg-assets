@@ -457,7 +457,7 @@ function inspect(rules, s, raw, rolled) {
     if (mates.has(aim) && aim !== s.actor && standing(mates.get(aim)) && !(kind === 'power' && offersPact(rules, pc, raw.power?.id))) return { adj: { ...adj, kind: 'clash', target: aim }, problems: [] };
   }
   if (s.clash) adj.visibility = 'all';
-  const other = kind === 'no_roll' && isParty(s) && !s.clash && raw.onPc ? partyOf(s).find((x) => x.pc !== pc && [x.id, x.pc.name].includes(raw.onPc)) : null;
+  const other = kind === 'no_roll' && isParty(s) && !s.clash && raw.onPc ? partyOf(s).find((x) => x.pc !== pc && standing(x.pc) && [x.id, x.pc.name].includes(raw.onPc)) : null; // 倒れている相手に、返事をする番は来ない
   if (other) Object.assign(adj, { onPc: other.id, visibility: 'all' }); // ほかのPCの物を取ろうとするなど。どうなるかは、相手の番で決まるので、相手にも見える
   if (raw.breaksPact && pcPacts(s).length) adj.breaksPact = true;
   if (!s.clash && ROLLED.includes(kind)) {
@@ -2209,11 +2209,13 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
       const worn = gain(rules, who, id, 1, !hasHostile(s));
       applied.push({ giveItem: id, ...(back ? { back } : {}), ...(worn ? { worn } : {}), ...to(e, who) });
     } else if ('handItem' in e) {
-      if (!isParty(s) || taker(e) === s.pc) { drop('渡す相手のPCがいない'); continue; }
+      const from = (e.from && isParty(s) && partyOf(s).find((x) => [x.id, x.pc.name].includes(e.from))?.pc) || s.pc; // 倒れている仲間の荷物から取り出すとき
+      if (!isParty(s) || taker(e) === from) { drop('渡す相手のPCがいない'); continue; }
+      if (from !== s.pc && standing(from)) { drop('動ける仲間の物は、その人の番で決まる'); continue; }
       const id = goods(e.handItem);
       if (rules.equipment.get(id)?.signature) { drop('ゆかりの品は、人に渡せない'); continue; }
-      if (!handOver(rules, s.pc, taker(e), id, !hasHostile(s))) { drop('手元にない'); continue; }
-      applied.push({ handItem: id, to: e.to });
+      if (!handOver(rules, from, taker(e), id, !hasHostile(s))) { drop('手元にない'); continue; }
+      applied.push({ handItem: id, to: pcId(s, taker(e)), ...(from !== s.pc ? { from: pcId(s, from) } : {}) });
     } else if ('handMoney' in e) {
       const v = Math.min(s.pc.money ?? 0, Math.max(0, Math.round(Number(e.handMoney) || 0)));
       if (!isParty(s) || taker(e) === s.pc) { drop('渡す相手のPCがいない'); continue; }

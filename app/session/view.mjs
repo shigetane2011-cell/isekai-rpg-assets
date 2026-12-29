@@ -239,6 +239,7 @@ function effectText(e) {
   if ('revealClue' in e) return '手がかりを得た';
   const to = e.to ? `${view.s.pcs?.[e.to]?.name ?? e.to}が` : '';
   if ('giveItem' in e) return `${to}${view.rules.equipment.get(e.giveItem)?.name ?? e.giveItem}を${e.back ? '取り戻した' : `手に入れた${e.worn ? `（${wornText(view.rules.equipment.get(e.giveItem))}）` : ''}`}`;
+  if ('handItem' in e && e.from) return `${view.s.pcs?.[e.from]?.name ?? e.from}の${view.rules.equipment.get(e.handItem)?.name ?? e.handItem}を、${view.s.pcs?.[e.to]?.name ?? e.to}が受け取った`;
   if ('handItem' in e) return `${view.rules.equipment.get(e.handItem)?.name ?? e.handItem}を${view.s.pcs?.[e.to]?.name ?? e.to}に渡した`;
   if ('handMoney' in e) return `${coins(view.s.world, e.handMoney)}を${view.s.pcs?.[e.to]?.name ?? e.to}に渡した`;
   if (e.memento) return `${e.takeItem}を手放した`;
