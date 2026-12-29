@@ -382,7 +382,7 @@ function priceList(rules, s, text) {
 const justAsked = (s, log) => log.filter((e) => !isParty(s) || e.pid === s.actor).at(-1)?.type === 'ooc';
 
 /** ひと続きの行動の書き方。 */
-const thenText = (party) => `ひと続きの行動は、1回で通す。行動文が何段かに分かれるとき（行って頼む、隠れて抜けてから開ける、直して動かす、倒して先へ進むなど）は、最初の段を外側に書き、続きを同じ形で "then" に順に並べる（${party ? 'ほかの人の番もあるので、続きは1つまで' : '続きは3つまで'}）。
+const thenText = (party) => `ひと続きの行動は、1回で通す。行動文が何段かに分かれるとき（行って頼む、隠れて抜けてから開ける、直して動かす、倒して先へ進むなど）は、最初の段を外側に書き、続きを同じ形で "then" に順に並べる（${party ? 'ほかの人の番もあるので、続きは1つまで' : '続きは4つまで'}）。
 - 行動の目的（誰に会いたいか、何を手に入れたいか）が果たせる段まで入れる。目的のために当然要る移動や、着いて話しかけることは、書かれていなくても足す。書かれていない新しい目的は足さない。冒険が終わる一歩（結末の条件がそろう段）は、行動文にはっきり書いてあるときだけ入れる。
 - 移動だけの行動文でも、行き先に人がいて、会うのが目的なら、話しかける段まで入れる。
 - 途中で失敗する、敵が出る、思わぬことが起きるなどすれば、システムがそこで止める。うまくいく前提で並べてよい。
@@ -508,9 +508,11 @@ export function buildNarrationPrompt(rules, data, s, log, actionText, adj, res, 
       : adj.spell ? `${adj.spell.school} の魔法（${adj.spell.scale}・${adj.spell.form}）`
         : adj.kind === 'power' ? `転生技能 ${rules.reincarnation.get(adj.power?.id)?.name ?? ''}` : adj.kind);
   const steps = res.steps ?? [{ adj, res }];
-  // 通り抜けた場所は、場面の情報に出てこないので、見えるものだけを添える
+  // 出発した場所と通り抜けた場所は、場面の情報に出てこないので、見えるものと、調べれば分かる手がかりだけを添える
   const passed = steps.slice(0, -1).filter((x) => x.res.moved && x.res.moved !== s.location).map((x) => s.scenario.locations.find((l) => l.id === x.res.moved));
-  const still = hasHostile(s) ? 0 : stalled(log);
+  const left = res.moved ? s.scenario.locations.find((l) => l.id === res.from) : null;
+  const missed = [...new Set([left, ...passed])].filter((l) => l && l.id !== s.location).flatMap((l) => (l.clues ?? []).filter((c) => !c.discover && !s.revealedClues.includes(c.id)).map((c) => `- ${c.id}（${l.name}）: ${c.text}`));
+  const still = hasHostile(s) || s.ending ? 0 : stalled(log);
   const [before, after] = [gmTexts.slice(0, old), gmTexts.slice(old)];
   const list = (a) => a.map((t) => `- ${t}`).join('\n');
   const party = isParty(s);
@@ -527,11 +529,11 @@ ${buildContext(rules, data, s, log)}
 <player_action>
 ${bare(actionText)}
 </player_action>
-裁定: ${steps.map((x) => `${x.adj.summary || ''}（${adjText(x.adj)}）`).join(' → ')}
+裁定: ${steps.map((x) => `${x.adj.summary || KIND[x.adj.kind] || ''}（${adjText(x.adj)}）`).join(' → ')}
 
 ## システムが確定した結果（この通りに描写する。数値や成否を変えない）
 ${resultLines(rules, s, adj, res).join('\n')}
-${passed.length ? `\n## 途中で通った場所（通り過ぎるところは一文で済ませる）\n${passed.map((l) => `- ${l.name}: ${l.public}`).join('\n')}\n` : ''}${before.length ? `\n## この行動の前に起きていて、まだ書いていない出来事（品物や人の動きは、もう反映してある。直近の描写にすでに書かれている分は繰り返さない）\n${list(before)}\n` : ''}${after.length ? `\n## この行動で起きた出来事（材料として渡す。言い回しは写さず、場面の続きとして自分の言葉で書く。品物や人の動きは、もう反映してある）\n${list(after)}\n` : ''}
+${passed.length ? `\n## 途中で通った場所（通り過ぎるところは一文で済ませる）\n${passed.map((l) => `- ${l.name}: ${l.public}`).join('\n')}\n` : ''}${missed.length ? `\n## 出発した場所と途中の場所で、調べれば分かること（行動文で読む・調べると書いていたときだけ。書いたら revealClue に入れる）\n${missed.join('\n')}\n` : ''}${before.length ? `\n## この行動の前に起きていて、まだ書いていない出来事（品物や人の動きは、もう反映してある。直近の描写にすでに書かれている分は繰り返さない）\n${list(before)}\n` : ''}${after.length ? `\n## この行動で起きた出来事（材料として渡す。言い回しは写さず、場面の続きとして自分の言葉で書く。品物や人の動きは、もう反映してある）\n${list(after)}\n` : ''}
 ${PROSE}
 
 ## やること
@@ -540,10 +542,11 @@ ${PROSE}
    - 最初の一文から、行動の結果を書く。行動文の言い直し、構える・手を伸ばす・息を整えるといった途中のしぐさ、分かりきった移動や準備は、書かないか、一言で済ませる。
    - 行動の目的が果たせた所まで書ききる。「あと数歩」「手を掛けた」のような手前で止めない。失敗や邪魔で果たせなかったなら、そのために何が起きたかまで書く。
    - そのうえで、状況を一つ動かす。相手の返事や頼みごと、新しく分かったこと、開いた道、近づいてくる危険など、行動の前にはなかったものが、本文に必ず一つは出てくる。人に会ったなら、相手のほうから用件や知っていることを話させる。質問には、その場で中身のある答えを返す。
-   - 考える・相談する行動には、${party ? '一行' : 'PC'}が知り得ることから、分かったことと、使えそうな手を具体的に返す（このときだけは、手をいくつか挙げてよい）。
+${s.ending ? `   - この行動で冒険は終わる。本文のすぐあとに、決まっている結末の文「${s.ending.text}」が続けて出る。そこへ自然につながるように書き、結末の文と同じことや食い違うことは書かない。新しい問いかけ・頼みごと・危険は出さず、返事を待つ形で終わらない（上の「状況を一つ動かす」は、結末に着いたことで足りている）。
+` : ''}   - 考える・相談する行動には、${party ? '一行' : 'PC'}が知り得ることから、分かったことと、使えそうな手を具体的に返す（このときだけは、手をいくつか挙げてよい）。
    - PCの台詞や決断は、行動文に書かれたものだけにする。書き足さない。
-   - ${party ? 'プレイヤーたち' : 'プレイヤー'}が次に何かを決める場面になったら、そこで止める（ふだんは、選択肢を並べたり、どうするかを尋ねたりしない）。${still ? `
-   - この前の${still > 1 ? `${still}回` : '回'}は、何も変わらなかった。今回は必ず、相手の動き、物音、知らせ、時間切れの気配などで、場面のほうを動かす。` : ''}${res.stopped ? `
+   - ${party ? 'プレイヤーたち' : 'プレイヤー'}が次に何かを決める場面になったら、そこで止める（ふだんは、選択肢を並べたり、どうするかを尋ねたりしない）。${still > 1 ? `
+   - この${still}回は、話をしただけで、場所も持ち物も相手の様子も変わっていない。今回は必ず、相手の動き、物音、知らせ、時間切れの気配などで、場面のほうを動かす。` : ''}${res.stopped ? `
    - 続きの「${res.stopped.left[0]}」は、まだしていない。止まった訳（${WHY_STOP[res.stopped.why]}）が分かるところまで書き、続きが済んだようには書かない。` : ''}${rewound}
 2. 本文の後に「${EFFECTS_MARK}」とだけ書いた行を置き、その次の行に、この結果によって起きた状態の変化をJSON配列で書く。なければ []。使えるのは次の形だけ。
    {"setFlag":"フラグid","value":true}（出来事でしか変わらないフラグは不可）

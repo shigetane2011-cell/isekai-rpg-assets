@@ -7,7 +7,7 @@ import {
 import { derivedValues } from './points.mjs';
 
 /** 1回の手番で進める段の数（通り抜けるだけの場所は数えない）。複数人の卓では、ほかの人の出番を飛ばさないように短くする。 */
-const MOST = { solo: 4, party: 2 };
+const MOST = { solo: 5, party: 2 };
 /** 途中を通って1回で行ける、場所の数。 */
 const FAR = 4;
 

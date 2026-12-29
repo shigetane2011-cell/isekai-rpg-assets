@@ -1978,11 +1978,11 @@ export function runEvents(rules, s, res, rng = defaultRng) {
 
 // ---------- AIの描写が提案する効果 ----------
 
-/** ai-gm.md 5章の表に従って、AIの提案した効果を検証して適用する。 */
-export function applyNarrationEffects(rules, s, effects) {
+/** ai-gm.md 5章の表に従って、AIの提案した効果を検証して適用する。passed は、この行動で通った場所のid（そこで見つけた手がかりも受け付ける）。 */
+export function applyNarrationEffects(rules, s, effects, passed = []) {
   const applied = [];
   const dropped = [];
-  const loc = currentLocation(s);
+  const found = s.scenario.locations.filter((l) => l.id === s.location || passed.includes(l.id)).flatMap((l) => l.clues ?? []);
   const flagDefs = new Map((s.scenario.flags ?? []).map((f) => [f.id, f]));
   const present = new Map(presentNpcs(s).map((n) => [n.id, n]));
   let moneyLeft = 20;
@@ -2008,10 +2008,10 @@ export function applyNarrationEffects(rules, s, effects) {
       s.flags[e.setFlag] = e.value ?? true;
       applied.push(e);
     } else if ('revealClue' in e) {
-      if (!(loc.clues ?? []).some((c) => c.id === e.revealClue)) { drop('この場所の手がかりではない'); continue; }
+      if (!found.some((c) => c.id === e.revealClue)) { drop('この場所の手がかりではない'); continue; }
       if (!s.revealedClues.includes(e.revealClue)) {
         s.revealedClues.push(e.revealClue);
-        const clue = loc.clues.find((c) => c.id === e.revealClue);
+        const clue = found.find((c) => c.id === e.revealClue);
         if (clue.setsFlag) s.flags[clue.setsFlag] = true;
       }
       applied.push(e);

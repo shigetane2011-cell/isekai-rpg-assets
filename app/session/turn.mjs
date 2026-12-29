@@ -93,6 +93,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   }
   const res = joinResults(done);
   if (stopped && stopped.why !== 'over') res.stopped = stopped;
+  if (res.moved) res.from = was.location; // 出発した場所で見つけた手がかりも、描写の効果で受け付けるため
   delete s.untold; // 届かなかった前の描写は、もう頼み直せない（場面が先へ進むため）
   s.pendingGmTexts = [];
   // 敵の手番や移動など、一行の全員に関わることが起きたら、ひそかな行動のままにはできない
@@ -151,7 +152,7 @@ async function tell({ rules, data, gm, s, log, text, adj, res, gmTexts, old = 0,
 
 /** 描写の効果を検証して適用し、それで起きた出来事を次の描写へ回す。 */
 function settle(rules, s, res, effects) {
-  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects)
+  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects, res.moved ? [res.from, ...(res.steps ?? []).map((x) => x.res.moved)] : [])
     : { applied: [], dropped: effects.map((x) => ({ effect: x, why: res.rewound ? '時が巻き戻った' : 'PCが倒れている' })) };
   const after = { ...res, moved: null, defeated: [], tamed: [], ending: null };
   const later = runEvents(rules, s, after);
