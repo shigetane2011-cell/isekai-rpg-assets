@@ -196,7 +196,6 @@ let ended = false;   // 物語の終わりが、欄の上に見えていたか
 let unfolded = null; // 「ほかの候補」で開いた候補の並び。並びが変わったら、また畳む
 const boxNow = () => $('.act-box.writing:not(.shut, .talking)'); // 卓で、番でないので閉じているときと、相談を書いているときは、畳まない
 const endSeen = () => { const box = boxNow(); return !!box && lastOne()?.end <= innerHeight - box.offsetHeight + 8; };
-const still = { behavior: 'instant' };
 
 /** 欄の高さが変わっても、見えていた物語の終わりが欄の裏に隠れないようにする。 */
 function keepingEnd(change, seen = endSeen()) {
@@ -207,7 +206,7 @@ function keepingEnd(change, seen = endSeen()) {
 export function showEnd() {
   const box = boxNow();
   const last = lastOne();
-  if (box && last) scrollBy({ top: last.end - innerHeight + (box.classList.contains('slim') ? full : box.offsetHeight) + 12, ...still });
+  if (box && last) scrollBy({ top: last.end - innerHeight + (box.classList.contains('slim') ? full : box.offsetHeight) + 12, behavior: 'instant' });
 }
 
 function open(on) {

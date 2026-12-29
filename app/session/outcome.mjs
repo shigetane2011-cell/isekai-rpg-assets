@@ -215,7 +215,7 @@ function changes(rules, was, s, eff, told) {
     const d = derivedValues(rules, pc);
     const hp = pc.state.hp - old.state.hp;
     const mp = pc.state.mp - old.state.mp;
-    if (hp) add(`${of}HP ${signed(hp)}（残り ${pc.state.hp}/${d.hp}）`, hp < 0 ? 'bad' : 'good');
+    if (hp) add(`${of}HP ${signed(hp)}（残り ${minus(pc.state.hp)}/${d.hp}）`, hp < 0 ? 'bad' : 'good');
     if (mp) add(`${of}MP ${signed(mp)}（残り ${pc.state.mp}/${d.mp}）`, mp < 0 ? '' : 'good');
     const had = old.state.conditions ?? [];
     const has = pc.state.conditions ?? [];

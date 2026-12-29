@@ -95,6 +95,7 @@
 .fight-line b { color: var(--ink); }
 .peril span { display: inline-block; }
 .peril { padding: 6px 14px; border-radius: 8px; background: var(--bad-soft); color: var(--bad); font-weight: 700; font-size: 15px; line-height: 1.6; word-break: auto-phrase; }
+.act-box :is(.status, .hint) { word-break: auto-phrase; }
 .act-box textarea { min-height: 68px; resize: none; line-height: 1.6; }
 .filter.go::before { content: "→"; margin-right: 5px; color: var(--gold); font-weight: 700; }
 .filter.rest { border-style: dashed; color: var(--muted); }
@@ -108,7 +109,7 @@
 .act-box.slim .turn-more { display: none; }
 .act-box.slim textarea { flex: 1; width: auto; min-height: 44px; height: 44px !important; overflow: hidden; white-space: nowrap; }
 .act-box.slim .send > :not(#btn-act, .stop), .act-box.slim .send:has(.stop) > #btn-act { display: none; }
-.act-box:is(.down, .end) { position: static; margin-bottom: 40px; background: var(--gold-soft); border-radius: 14px; padding: 24px; box-shadow: none; }
+.act-box:is(.down, .end) { position: static; margin: 0 0 40px; background: var(--gold-soft); border-radius: 14px; padding: 24px; box-shadow: none; }
 
 /* ---------- 横の欄 ---------- */
 /* 名前とHP・MPは動かさず、その下だけを送る */
