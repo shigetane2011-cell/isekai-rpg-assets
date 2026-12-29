@@ -110,7 +110,7 @@ function verdict(rules, s, adj, res) {
   const name = (id) => npcDef(s, id)?.name ?? (s.pcs?.[id] ? s.pcs[id].name || '名前なし' : '相手');
   const ok = ['success', 'hit'].includes(res.outcome);
   const by = res.opposedRoll?.show; // 相手が振った判定
-  const beaten = !by?.won ? '' : res.opposedRoll.success ? `（${by.by}の${by.what.replace(/^抵抗（(.+)）$/, '$1')}が上回った）` : '（相手も失敗。どちらも失敗なら、仕掛けた側の負け）';
+  const beaten = !by?.won ? '' : res.opposedRoll.success ? `（${by.by}の${by.what.replace(/^抵抗（(.+)）$/, '$1')}が上回った）` : '（相手も失敗したが、こちらのしくじりのほうが大きかった）';
   // 自分が与えた傷を、相手ごとにまとめる（配下が与えた分は、配下の手番として書く）
   const sum = new Map();
   for (const x of res.hpChanges) if (x.who !== 'pc' && x.raw !== undefined) sum.set(x.who, (sum.get(x.who) ?? 0) - x.delta);
@@ -183,6 +183,7 @@ function around(s, adj, res) {
 const NOTES = [
   [/手足を傷めた（|^使った相手は|^敵がいるので休めない|^魔法が暴走して/, 'skip'], // 印の札や結論で分かる
   [/の反動：|を払った$/, 'skip'],
+  [/もうけた$/, 'line', 'good'], [/^元手の.+を失った$/, 'line', 'bad'], [/^どちらもうまくいかなかったが/, 'line', ''],
   [/を(売った|買った)（|を手に取った$|を身に着けた$|を外した$|守りに徹した|狙いをつけた|虫の知らせ|の心の中:|が見えた|契約/, 'line', ''],
   [/呪いが解けた|踏みとどまった|敵の攻撃を受けなかった|動きを封じられた|動きを止めた|ひるませた|の注意は|気を失った$|命が尽きた|気圧されて|配下になった|作り出した|形になった|使える$/, 'line', 'good'],
   [/身動きがとれず|朦朧としている|動きが鈍った|温かい食事|落ち着きを取り戻した|目を覚ました|意識を取り戻した|傷を半分に|を拾った|手の中に戻って/, 'chip', 'good'],
@@ -226,6 +227,7 @@ function changes(rules, was, s, eff, told, here = was) {
     const has = pc.state.conditions ?? [];
     for (const c of has) if (!had.includes(c) && !['unconscious', 'dead'].includes(c)) add(`${to}${conditionName(c)}を受けた`, 'bad');
     for (const c of had) if (!has.includes(c) && !['unconscious', 'dead'].includes(c)) add(`${to}${conditionName(c)}が治った`, 'good');
+    if (pc.state.held !== old.state.held) add(pc.state.held ? `${to}${pc.state.held}` : `${to}自由に動けるようになった`, pc.state.held ? 'bad' : 'good');
     for (const m of fresh(old, pc)) add(`${to}${markText(m)}`, markTone(m));
     const [a, b] = [bag(old), bag(pc)];
     for (const [item, n] of b) {
@@ -243,7 +245,7 @@ function changes(rules, was, s, eff, told, here = was) {
   for (const id of s.revealedClues) {
     if (was.revealedClues.includes(id)) continue;
     const clue = s.scenario.locations.flatMap((l) => l.clues ?? []).find((c) => c.id === id);
-    if (clue) out.push({ t: `手がかり：${clue.text}`, tone: 'clue' });
+    if (clue) out.push({ t: `${clue.made ? '分かったこと' : '手がかり'}：${clue.text}`, tone: 'clue' });
   }
   const stayed = here.location === s.location;
   const before = new Map(presentNpcs(here).map((n) => [n.id, n]));
@@ -256,7 +258,8 @@ function changes(rules, was, s, eff, told, here = was) {
     if (rt.attitude !== old.attitude && !rt.tamed) add(`${def.name}の態度：${attitudeName(def, old.attitude)} → ${attitudeName(def, rt.attitude)}`, WARMTH.indexOf(rt.attitude) > WARMTH.indexOf(old.attitude) ? 'good' : 'bad');
   }
   if (stayed) {
-    for (const [id, { def }] of before) if (!after.has(id) && s.npcs[id]?.status !== 'defeated') add(`${def.name}が去った`);
+    for (const [id, { def }] of before) if (!after.has(id) && s.npcs[id]?.status !== 'defeated') add(`${def.name}${s.npcs[id]?.status === 'active' ? 'がこの場を離れた' : 'が去った'}`);
+    for (const [id, { def }] of before) if (s.npcs[id]?.dead && !here.npcs[id].dead) add(`${def.name}が死んだ`, 'bad');
     const open = new Set(exitsOf(here).filter((x) => x.open).map((x) => x.to));
     for (const x of exitsOf(s)) if (x.open && !open.has(x.to)) add(`行ける所が増えた：${x.label}`, 'good');
   }

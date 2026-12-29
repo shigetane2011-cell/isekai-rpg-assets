@@ -4,7 +4,8 @@ import { packPast, lineOf } from './chronicle.mjs';
 import { check, rollDice, defaultRng } from './dice.mjs';
 import { buildRules, derivedValues, skillValue, skillDef, grantedTraits, chosenParry, traitCost } from './points.mjs';
 import { worldExtension } from './validate.mjs';
-import { improvise, install, named, applyImprov, ROLLED, IMPROV_KEYS } from './improv.mjs';
+import { improvise, install, named, applyImprov, part, personOf, placeTo, lastPlace, ROLLED, IMPROV_KEYS } from './improv.mjs';
+import { evalCond } from './cond.mjs';
 import {
   ownedEffect, checkBonus, checkParts, resistParts, usesLeft, markUsed, powersOf, whyNot, pay, addMark, rollMod, markLine, tickMarks, passNight, betterRoll, resistBonus,
   softens, gmUses, renewGmUses, crave, satisfy,
@@ -20,10 +21,14 @@ const ATTITUDES = ['hostile', 'unfriendly', 'neutral', 'favorable', 'friendly'];
 const KINDS = ['no_roll', 'check', 'contest', 'attack', 'spell', 'move', 'rest', 'use_item', 'trade', 'power', 'ooc', 'refuse'];
 /** 転生技能を添えて有利にできる行動。 */
 const BOOSTABLE = ['no_roll', 'check', 'contest', 'attack', 'spell', 'move'];
+/** 賭けや商売で、1回に張れる銀貨の枚数。 */
+const STAKE_MAX = 100;
 /** 呪いを解こうとする判定の修正。 */
 const LIFT_PENALTY = -4;
 /** 戦いの最中に武器を持ち替えて攻撃するときの修正（「早抜き」を習得していれば付かない）。 */
 const DRAW_PENALTY = -2;
+
+export { evalCond };
 
 // ---------- 準備 ----------
 
@@ -287,19 +292,21 @@ export const npcsAt = (s, where) => Object.entries(s.npcs)
   .map(([id, rt]) => ({ id, def: npcDef(s, id), rt }));
 export const presentNpcs = (s) => npcsAt(s, s.location);
 
-export function evalCond(c, flags) {
-  if (!c) return true;
-  if (c.all) return c.all.every((x) => evalCond(x, flags));
-  if (c.any) return c.any.some((x) => evalCond(x, flags));
-  if (c.not) return !evalCond(c.not, flags);
-  if (c.flag) return (flags[c.flag] ?? false) === (c.eq ?? true);
-  return true;
+/**
+ * いま一行について歩いているNPCか。助けた子どもや道案内はシナリオの follow（条件）がそろっている間、話の中で仲間になった相手は follows の印がある間、ついてくる。
+ * 敵や冷淡になった相手は、ついてこない。
+ */
+export function follows(s, def) {
+  const rt = s.npcs[def.id];
+  if (['hostile', 'unfriendly'].includes(rt?.attitude)) return false;
+  return rt?.follows ?? (!!def.follow && evalCond(def.follow, s.flags));
 }
 
-/** 助けた子どもや道案内のように、いま一行について歩いているNPCか。シナリオの follow（条件）が満たされている間だけついてくる。 */
-/** 話の中で、PCについてくるようになった相手か（シナリオの条件つきの同行とは別）。 */
-const tagsAlong = (def) => !!def?.follow && !Object.keys(def.follow).length;
-export const follows = (s, def) => !!def.follow && evalCond(def.follow, s.flags);
+/** いま見つけられる手がかり。この場所のもののほか、いまここにいる人が知っている話（手がかりの npc）も入る。人がよそへ移っても、本人から聞けるように。 */
+export const cluesHere = (s) => {
+  const here = new Set(presentNpcs(s).map((n) => n.id));
+  return [...(currentLocation(s).clues ?? []), ...s.scenario.locations.filter((l) => l.id !== s.location).flatMap((l) => (l.clues ?? []).filter((c) => here.has(c.npc)))];
+};
 
 /** 出口と、今通れるかどうか。 */
 export function exitsOf(s) {
@@ -390,10 +397,10 @@ function usableSkill(rules, pc, id) {
  * AIの裁定を検証・正規化する。problems があれば差し戻す（1回まで）。
  * 範囲外の修正値は切り詰め、持っていない特徴は捨てる（problems には入れない）。
  */
-export function sanitizeAdjudication(rules, s, raw, { rolled = false } = {}) {
+export function sanitizeAdjudication(rules, s, raw, { rolled = false, tally: made0, lenient } = {}) {
   if (s.clash || !raw || typeof raw !== 'object') return inspect(rules, s, raw, rolled);
   // 用意のない場所や人が出てくるなら、足したあとの状態で点検する
-  const { made, raw: fixed, problems } = improvise(s, raw, { rolled, canGo: (id) => exitsOf(s).some((x) => x.to === id && x.open) });
+  const { made, raw: fixed, problems } = improvise(s, raw, { rolled, canGo: (id) => exitsOf(s).some((x) => x.to === id && x.open), tally: made0, lenient });
   if (problems.length) return { adj: null, problems };
   const view = made ? install(structuredClone(s), made) : s;
   const out = inspect(rules, view, named(view, fixed), rolled);
@@ -414,7 +421,9 @@ function inspect(rules, s, raw, rolled) {
   // id のほか、名前で返ってきたものも受ける
   const known = (map, x) => { const q = String(x?.trait ?? x?.id ?? x).replace(/[「」]/g, ''); return map.has(q) ? q : [...map.values()].find((t) => t.name === q)?.id; };
   const pick = (map, list) => [...new Set((Array.isArray(list) ? list : list ? [list] : []).map((x) => known(map, x)).filter(Boolean))];
-  adj.urges = pick(urges, raw.urges);
+  // 衝動を試すのは1回に1つ。前の行動で同じ欠点を試したばかりなら、続けては試さない（同じ場面で、何度も手が止まらないように）
+  const lately = (id) => pc.state.urged?.[id] && (s.turns ?? 0) - pc.state.urged[id] < (isParty(s) ? s.members.length : 1);
+  adj.urges = pick(urges, raw.urges).filter((id) => !lately(id)).slice(0, 1);
   adj.visibility = raw.visibility === 'actor' ? 'actor' : 'all';
   // 当てはまる特徴と持ち物。持ち物は、いちばん良い1つだけが効く（不利になるものは全部）
   const applied = (list, from = sit) => {
@@ -478,8 +487,9 @@ function inspect(rules, s, raw, rolled) {
       else if (cared?.[adj.check.skill]) problems.push(`${care.once === 'night' ? '医術での治療は、一晩休むまで、もう効かない' : 'いまの傷の手当ては、もう済んでいる'}`);
       else adj.check.patient = who ?? npc;
     }
-    const loc = currentLocation(s);
-    if (c.clue && (loc.clues ?? []).some((x) => x.id === c.clue) && !s.revealedClues.includes(c.clue)) adj.check.clue = String(c.clue);
+    if (c.clue && cluesHere(s).some((x) => x.id === c.clue) && !s.revealedClues.includes(c.clue)) adj.check.clue = String(c.clue);
+    const stake = Math.min(pc.money ?? 0, STAKE_MAX, Math.round(Number(c.stake)) || 0);
+    if (stake > 0 && !s.clash) adj.check.stake = stake;
     if (kind === 'contest') {
       const opp = c.opponent ?? {};
       if (!here(opp.npc)) problems.push(`対抗する相手 "${opp.npc}" ${notHere(opp.npc)}`);
@@ -549,9 +559,11 @@ function inspect(rules, s, raw, rolled) {
   } else if (kind === 'move') {
     if (s.clash) problems.push('対決の最中は、一行で場所を移れない。この争いから離れるなら、contest に "aim":"escape" を付ける');
     const ex = exitsOf(s).find((x) => x.to === raw.move?.to);
-    if (!ex) problems.push(`出口 "${raw.move?.to}" はここにない`);
+    if (!ex) problems.push(`出口 "${raw.move?.to}" はここにない（to には「1回の移動で行ける所」のidを書く。道のつながっていない所なら、判定のある段のあとに via を添える。用意のない所なら "new" と place）`);
     else if (!ex.open) problems.push(`出口「${ex.label}」はまだ通れない`);
-    adj.move = { to: String(raw.move?.to) };
+    if (pc.state.held && !rolled) problems.push(`${pc.state.held}ので、動けない。先に、抜け出す判定のある段を置く`);
+    const along = [...new Set([raw.move?.with ?? []].flat().map((q) => personOf(s, q)?.id))].filter((id) => present.has(id) && present.get(id).rt.attitude !== 'hostile').slice(0, 6);
+    adj.move = { to: String(raw.move?.to), ...(along.length ? { with: along } : {}) };
   } else if (kind === 'rest') {
     adj.rest = { kind: raw.rest?.kind === 'night' ? 'night' : 'short' };
     if (s.clash) problems.push('対決の最中は休めない');
@@ -577,12 +589,13 @@ function inspect(rules, s, raw, rolled) {
   }
   // うまくいけば成り立つフラグ。もう立っているものは入れない。出来事で変わるはずのものは、用意と違うやり方（how）が書いてあり、判定に成功したときだけ、1つまで
   const sets = [];
+  const arrive = new Set((s.scenario.events ?? []).filter((ev) => ev.trigger?.type === 'enterLocation').flatMap((ev) => (ev.effects ?? []).map((e) => e.setFlag).filter(Boolean))); // 着いたこと自体が節目のものは、実際に着いたときだけ
   for (const x of s.clash || ['ooc', 'refuse', 'rest'].includes(kind) ? [] : [raw.sets].flat()) {
     const id = x?.setFlag ?? x?.flag ?? x;
     const f = (s.scenario.flags ?? []).find((y) => y.id === id && (y.type ?? 'boolean') === 'boolean');
     if (!f || s.flags[id] || sets.includes(id)) continue;
     const how = String(x?.how ?? raw.ways?.[id] ?? '').slice(0, 120);
-    if (f.eventOnly && (adj.ways || !how || !(rolled || ROLLED.includes(kind)))) continue;
+    if (f.eventOnly && (adj.ways || !how || arrive.has(id) || !(rolled || ROLLED.includes(kind)))) continue;
     if (f.eventOnly) adj.ways = { [id]: how };
     sets.push(id);
   }
@@ -1194,6 +1207,7 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null, si
     const r = roll(rules, `${whose(s, pc)}${u.name}の衝動（${ATTR_NAME[u.check]}）`, baseValue(rules, pc, u.check) + u.modifier + checkBonus(rules, pc, 'urge'), rng,
       rollBy(s, pc, 'urge', `「${u.name}」の衝動（${ATTR_NAME[u.check]}）`, baseValue(rules, pc, u.check), [{ n: u.name, v: u.modifier }, { n: '特徴', v: checkBonus(rules, pc, 'urge') }]));
     res.rolls.push(r);
+    pc.state.urged = { ...(pc.state.urged ?? {}), [id]: s.turns ?? 0 };
     if (!r.success) { Object.assign(res, { urgeFailed: id, urgeName: u.name, urgeThen: u.onFail ?? null, outcome: 'urge' }); break; }
   }
   // PC同士で交わした破れない契約に背くには、意志−6の判定に勝たなければならない
@@ -1362,6 +1376,9 @@ function showSkill(s, id) {
 }
 
 /** 対抗・抵抗で、振った側が上回ったかを控えて返す（出目は成功でも、成功度で負けることがあるため）。 */
+/** 対抗判定で、行動した側が勝ったか。どちらも成功なら成功度の大きいほう、どちらも失敗ならしくじりの小さいほうの勝ち。並んだら受ける側の勝ちで、致命的失敗では勝てない。 */
+const outdoes = (r, r2) => (r.success !== r2.success ? r.success : r.critical !== 'failure' && ((!r2.success && r2.critical === 'failure') || r.margin > r2.margin));
+
 function beat(r, won) {
   if (r.show) r.show = { ...r.show, won };
   return won;
@@ -1404,10 +1421,20 @@ function provoke(s, npcId) {
   if (isParty(s)) s.npcs[npcId].grudge = s.actor;
 }
 
+/** 賭け金や元手の決着。勝てば同じだけもうかり（大きく勝てば倍）、負ければなくなる。 */
+function settleStake(s, stake, r, res) {
+  const won = res.outcome === 'success';
+  const n = won ? stake * (r.success && (r.critical === 'success' || r.margin >= 5) ? 2 : 1) : -stake;
+  s.pc.money = Math.max(0, (s.pc.money ?? 0) + n);
+  touch(s, s.pc, { money: true });
+  res.notes.push(won ? `${coins(s.world, stake)}を元手に、${coins(s.world, n)}もうけた` : `元手の${coins(s.world, stake)}を失った`);
+}
+/** どちらも失敗した対抗判定で、行動した側が通ったときの知らせ。 */
+export const BOTH_MISSED = 'どちらもうまくいかなかったが、相手のしくじりのほうが大きかった';
+
 function resolveKind(rules, s, adj, ctx) {
   const { res, rng, mainRoll, opposedRoll } = ctx;
   const pc = s.pc;
-  const loc = currentLocation(s);
   if (adj.kind === 'no_roll') {
     res.outcome = 'success';
     if (adj.stance === 'defend') {
@@ -1441,16 +1468,18 @@ function resolveKind(rules, s, adj, ctx) {
       const own = (c.opponent.appliedTraits ?? []).filter((id) => !his.get(id)?.against?.some((k) => scare.includes(k))); // 恐怖への強さ弱さは、下で自動に足す
       const r2 = opposedRoll(`${s.pcs[foe].name}の${ATTR_LABEL(rules, s.pcs[foe], c.opponent.skill)}`, pcValue(rules, s.pcs[foe], c.opponent.skill) + resistBonus(rules, s.pcs[foe], scare) + traitBonus(rules, s.pcs[foe], own, c.opponent.skill, true) + (res.boost?.eff.pc?.defense ?? 0),
         rollBy(s, s.pcs[foe], 'oppose', ATTR_LABEL(rules, s.pcs[foe], c.opponent.skill)));
-      res.outcome = beat(r2, !(r.success && (!r2.success || r.margin > r2.margin))) ? 'failure' : 'success';
+      res.outcome = beat(r2, !outdoes(r, r2)) ? 'failure' : 'success';
       if (res.outcome === 'success') winContest(rules, s, foe, c, res);
     } else if (adj.kind === 'contest' && !(r.success && (r.forced || res.boost?.eff.sure))) {
       const o = c.opponent;
       const r2 = opposedRoll(`${npcDef(s, o.npc).name}の${ATTR_LABEL(rules, pc, o.skill)}`, npcValue(rules, s, o.npc, o.skill), rollOf(s, o.npc, 'oppose', ATTR_LABEL(rules, pc, o.skill)));
-      res.outcome = beat(r2, !(r.success && (!r2.success || r.margin > r2.margin))) ? 'failure' : 'success';
+      res.outcome = beat(r2, !outdoes(r, r2)) ? 'failure' : 'success';
     } else {
       res.outcome = r.success ? 'success' : 'failure';
     }
     if (!foe && adj.kind === 'contest' && c.aim && res.outcome === 'success' && s.npcs[c.opponent.npc].attitude === 'hostile') bestNpc(rules, s, c.opponent.npc, c.aim, r.critical === 'success' || r.margin - (res.opposedRoll?.success ? res.opposedRoll.margin : 0) >= 5, res);
+    if (!r.success && res.outcome === 'success') res.notes.push(BOTH_MISSED);
+    if (c.stake) settleStake(s, c.stake, r, res);
     const meal = rules.core.recovery.meal;
     if (res.outcome === 'success' && c.skill === meal?.skill && !fighting(s)) {
       for (const x of partyOf(s)) x.pc.state.meal = meal.hp;
@@ -1459,7 +1488,7 @@ function resolveKind(rules, s, adj, ctx) {
     if (res.outcome === 'success' && c.clue) {
       s.revealedClues.push(c.clue);
       res.revealed.push(c.clue);
-      const clue = (loc.clues ?? []).find((x) => x.id === c.clue);
+      const clue = s.scenario.locations.flatMap((l) => l.clues ?? []).find((x) => x.id === c.clue);
       if (clue?.setsFlag) s.flags[clue.setsFlag] = true;
     }
     if (c.patient) {
@@ -1578,7 +1607,7 @@ function resolveKind(rules, s, adj, ctx) {
       gather(rules, s, x, res);
       renewGmUses(rules, x, ['scene']);
     }
-    moveTo(s, adj.move.to);
+    moveTo(s, adj.move.to, adj.move.with);
     res.moved = adj.move.to;
     res.outcome = 'success';
     enterLocation(rules, s, res, rng);
@@ -1750,9 +1779,10 @@ function restPc(rules, s, pc, night, res, rng) {
   if (mpGain) res.mpChanges.push({ ...hpOf(s, pc), delta: mpGain });
 }
 
-/** 場所を移る。配下にした魔物もついてくる。 */
-export function moveTo(s, id) {
-  for (const { def, rt } of presentNpcs(s)) if (rt.tamed || follows(s, def)) rt.location = id;
+/** 場所を移る。配下にした魔物、ついて歩いている人、今回だけ一緒に行く人（along）も移る。つながれていたのも、これで終わり。 */
+export function moveTo(s, id, along = []) {
+  for (const { id: who, def, rt } of presentNpcs(s)) if (rt.tamed || follows(s, def) || along.includes(who)) rt.location = id;
+  for (const { pc } of partyOf(s)) delete pc.state.held;
   s.location = id;
   delete s.fled;
 }
@@ -1930,9 +1960,9 @@ function applyScenarioEffects(rules, s, effects, res, rng, kinds = []) {
     }
     if ('npcAttitude' in e && s.npcs[e.npcAttitude]) s.npcs[e.npcAttitude].attitude = e.value;
     if ('npcLeaves' in e && s.npcs[e.npcLeaves]?.status === 'active') {
-      const def = npcDef(s, e.npcLeaves);
-      if (s.npcs[e.npcLeaves].tamed || tagsAlong(def)) (res.kept ??= []).push(def.name); // PCが連れにした相手を、用意の出来事が取り上げない
-      else s.npcs[e.npcLeaves].status = 'gone';
+      const rt = s.npcs[e.npcLeaves];
+      if (rt.tamed || rt.follows) (res.kept ??= []).push(npcDef(s, e.npcLeaves).name); // PCが連れにした相手を、用意の出来事が取り上げない
+      else rt.status = 'gone';
     }
     if ('damage' in e) {
       // to が party なら全員、そうでなければ行動した（先頭の）PCだけ
@@ -1987,21 +2017,25 @@ export function runEvents(rules, s, res, rng = defaultRng) {
       if (ev.once !== false && s.firedEvents.includes(ev.id)) continue;
       const t = ev.trigger ?? {};
       let hit = false;
-      let other = false;
       if (t.type === 'enterLocation') hit = res.moved === t.location;
       else if (t.type === 'npcDefeated') hit = res.defeated.includes(t.npc) || !!res.tamed?.includes(t.npc);
-      else if (t.type === 'flag') {
-        hit = evalCond(t.condition, s.flags);
-        const way = !hit && res.ways?.find((id) => (ev.effects ?? []).some((e) => e.setFlag === id)); // 別のやり方で成り立った節目は、その出来事も起きたことにする
-        if (way) { hit = true; res.ways = res.ways.filter((id) => id !== way); other = true; }
+      else if (t.type === 'flag') hit = evalCond(t.condition, s.flags);
+      else if (t.type === 'round') hit = (isParty(s) ? s.round : s.turns ?? s.round) >= (t.round ?? Infinity); // 1人用では、続けてした行動もまとめて1回と数える
+      // 用意と別のやり方で成り立った節目は、その出来事も起きたことにする（あとでもう一度起きないように）
+      const way = !hit && t.type !== 'enterLocation' ? res.ways?.find((id) => (ev.effects ?? []).some((e) => e.setFlag === id && e.value !== false)) : null;
+      if (way) {
+        hit = true;
+        res.ways = res.ways.filter((id) => id !== way);
+        const foe = t.type === 'npcDefeated' ? s.npcs[t.npc] : null;
+        if (foe?.status === 'active' && !foe.tamed && !foe.follows) foe.status = 'gone'; // 倒さずに済ませた相手も、もう道をふさいではいない
       }
-      else if (t.type === 'round') hit = s.round >= (t.round ?? Infinity);
+      const away = hit && !way && t.at && s.location !== t.at; // その場にいなければ、離れた所で起きたことになる
       if (!hit) continue;
       s.firedEvents.push(ev.id);
       delete res.already;
       delete res.kept;
-      applyScenarioEffects(rules, s, ev.effects ?? [], res, rng);
-      if (ev.gmText) texts.push(`${ev.gmText}${res.already ? `（「${res.already.join('」「')}」は、もう受け取っている。渡す場面はくり返さない）` : ''}${res.kept ? `（${res.kept.join('と')}は、もうPCについて来ているので、去らない）` : ''}${other ? '（PCが別のやり方で成り立たせた。場面の中身は、PCのしたことに合わせて変える）' : ''}`);
+      applyScenarioEffects(rules, s, (ev.effects ?? []).filter((e) => !away || !['giveItem', 'takeItem', 'damage', 'money', 'moveParty'].some((k) => k in e)), res, rng);
+      if (ev.gmText) texts.push(`${ev.gmText}${res.already ? `（「${res.already.join('」「')}」は、もう受け取っている。渡す場面はくり返さない）` : ''}${res.kept ? `（${res.kept.join('と')}は、もうPCについて来ているので、去らない）` : ''}${way ? '（PCが別のやり方で成り立たせた。場面の中身は、PCのしたことに合わせて変える）' : ''}${away ? `（${s.scenario.locations.find((l) => l.id === t.at)?.name}で起きた。PCはその場にいないので、音・電話・人の知らせなど、いまいる所に届く形で伝える。PCに渡すはずの物は、渡っていない）` : ''}`);
       delete res.already;
       delete res.kept;
       res.events.push(ev.id);
@@ -2023,14 +2057,17 @@ export function runEvents(rules, s, res, rng = defaultRng) {
 
 // ---------- AIの描写が提案する効果 ----------
 
-/** ai-gm.md 5章の表に従って、AIの提案した効果を検証して適用する。passed は、この行動で通った場所のid（そこで見つけた手がかりと、そこにいる人の変化も受け付ける）。 */
-export function applyNarrationEffects(rules, s, effects, passed = []) {
+/** 「2日目の朝」のような、いまの時刻。 */
+export const clockOf = (s) => `${(s.day ?? 1) > 1 ? `${s.day}日目の` : ''}${s.time || '不明'}`;
+
+/** ai-gm.md 5章の表に従って、AIの提案した効果を検証して適用する。passed は、この行動で通った場所のid（そこで見つけた手がかりと、そこにいる人の変化も受け付ける）。secret は卓で仲間に隠れてした行動か、earned は判定に成功した行動か（お金を多めに受け取れる）。 */
+export function applyNarrationEffects(rules, s, effects, passed = [], { secret = false, earned = false } = {}) {
   const applied = [];
   const dropped = [];
-  const found = s.scenario.locations.filter((l) => l.id === s.location || passed.includes(l.id)).flatMap((l) => l.clues ?? []);
+  const found = [...s.scenario.locations.filter((l) => l.id === s.location || passed.includes(l.id)).flatMap((l) => l.clues ?? []), ...cluesHere(s)];
   const flagDefs = new Map((s.scenario.flags ?? []).map((f) => [f.id, f]));
   const present = new Map([...passed.flatMap((id) => npcsAt(s, id)), ...presentNpcs(s)].map((n) => [n.id, n]));
-  let moneyLeft = 20;
+  const moneyLeft = { in: earned ? 50 : 20, out: 20 };
   /** 受け取るPC。to がなければ行動した本人。ゆかりの品と、取り上げられていた品は、to がなくても元の持ち主へ返す。 */
   const owner = (e) => {
     if (isParty(s) && (s.pcs[e.to] || !e.giveItem)) return recipient(s, e.to);
@@ -2044,7 +2081,7 @@ export function applyNarrationEffects(rules, s, effects, passed = []) {
   const goods = (q) => findGear(rules, q)?.id ?? (s.scenario.items ?? []).find((i) => i.id === q || i.name === q)?.id ?? q;
   const moved = (pc) => s.touched?.[pcId(s, pc) ?? 'pc'] ?? { items: [], money: false };
   const turn = {};
-  const late = (e) => Number(!!e && typeof e === 'object' && 'npcFollows' in e); // 態度が変わってから、ついてくる
+  const late = (e) => Number(!!e && typeof e === 'object' && 'npcFollows' in e && e.value !== false); // 態度が変わってから、ついてくる
   for (const x of Array.isArray(effects) ? [...effects].sort((a, b) => late(a) - late(b)) : []) {
     const drop = (why) => dropped.push({ effect: x, why });
     if (x == null || typeof x !== 'object') { drop('形式が不正'); continue; }
@@ -2052,8 +2089,8 @@ export function applyNarrationEffects(rules, s, effects, passed = []) {
     const e = stock && !stock.made ? { giveItem: stock.id, to: x.to } : x;
     if (IMPROV_KEYS.some((k) => k in e)) {
       if (s.clash) { drop('対決の最中は使えない'); continue; }
-      const r = applyImprov(rules, s, e, turn, { to: taker(e), calm: !hasHostile(s), busy: hasHostile(s) });
-      if (r.why) drop(r.why); else applied.push({ ...r.applied, ...(r.applied.giveItem ? to(e) : {}) });
+      const r = applyImprov(rules, s, e, turn, { to: taker(e), calm: !hasHostile(s), busy: hasHostile(s), secret });
+      if (r.why) drop(r.why); else applied.push({ ...r.applied, ...(r.applied.giveItem || 'held' in r.applied ? to(e) : {}) });
       if (r.applied?.npcComes) for (const n of presentNpcs(s)) present.set(n.id, n);
       continue;
     }
@@ -2140,21 +2177,27 @@ export function applyNarrationEffects(rules, s, effects, passed = []) {
       }
       applied.push({ takeItem: id });
     } else if ('npcAttitude' in e) {
-      if (!present.has(e.npcAttitude)) { drop('この場にいないNPC'); continue; }
+      const id = present.has(e.npcAttitude) ? e.npcAttitude : personOf(s, e.npcAttitude)?.id;
+      if (!present.has(id)) { drop('この場にいないNPC'); continue; }
       if (!ATTITUDES.includes(e.value)) { drop('態度の値が不正'); continue; }
-      s.npcs[e.npcAttitude].attitude = e.value;
-      applied.push(e);
+      s.npcs[id].attitude = e.value;
+      applied.push({ ...e, npcAttitude: id });
     } else if ('npcLeaves' in e) {
-      if (!present.has(e.npcLeaves)) { drop('この場にいないNPC'); continue; }
-      const where = s.scenario.locations.some((l) => l.id === e.to) ? e.to : null; // 行き先が書いてあれば、そこへ移っただけ
-      if (where) s.npcs[e.npcLeaves].location = where; else s.npcs[e.npcLeaves].status = 'gone';
-      if (tagsAlong(npcDef(s, e.npcLeaves))) delete npcDef(s, e.npcLeaves).follow;
-      applied.push(e);
+      const id = present.has(e.npcLeaves) ? e.npcLeaves : personOf(s, e.npcLeaves)?.id;
+      if (!present.has(id)) { drop('この場にいないNPC'); continue; }
+      const rt = s.npcs[id];
+      const at = e.to && !e.dead ? placeTo(s, { to: e.to }) : null; // 行き先が書いてあれば、そこへ移っただけ
+      part(s, id);
+      if (e.dead) Object.assign(rt, { status: 'defeated', dead: true, hp: 0 });
+      else if (at) rt.location = at;
+      else Object.assign(rt, { status: 'gone', left: clockOf(s), ...(typeof e.to === 'string' && e.to.trim() ? { went: e.to.trim().slice(0, 30) } : {}) });
+      applied.push({ npcLeaves: id, ...(e.dead ? { dead: true } : at ? { to: at } : {}) });
     } else if ('money' in e) {
-      const v = Math.max(-moneyLeft, Math.min(moneyLeft, Math.round(Number(e.money) || 0)));
+      const v = Math.max(-moneyLeft.out, Math.min(moneyLeft.in, Math.round(Number(e.money) || 0)));
       if (!v) { drop('金額が0か範囲外'); continue; }
-      if (moved(taker(e)).money) { drop('お金の動きは、この行動の結果に、もう入っている'); continue; }
-      moneyLeft -= Math.abs(v);
+      const other = typeof e.for === 'string' && e.for.trim() && !moved(taker(e)).items.includes(goods(e.for.trim())); // 売り買いとは別の支払い
+      if (moved(taker(e)).money && !other) { drop('お金の動きは、この行動の結果に、もう入っている'); continue; }
+      moneyLeft[v < 0 ? 'out' : 'in'] -= Math.abs(v);
       taker(e).money = Math.max(0, (taker(e).money ?? 0) + v);
       applied.push({ money: v, ...to(e) });
     } else {

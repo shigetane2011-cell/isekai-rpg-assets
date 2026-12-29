@@ -3,9 +3,10 @@
 // GMが決めるのは名前と中身だけで、id・強さの数値・上限はここで決める。足した物は、用意してあった物と同じように扱われる（移動・判定・記録・画面の処理は変わらない）。
 // 画面にも保存先にも触れない。
 import { findGear, gain } from './gear.mjs';
+import { evalCond } from './cond.mjs';
 
-/** 作り足せる数。all は1つの冒険、once は1回の行動（描写の効果）ごと。 */
-const LIMIT = { place: { all: 14 }, npc: { all: 18, once: 2 }, item: { all: 8, once: 1 }, learn: { all: 40, once: 2 }, now: { once: 4 }, look: { once: 1 } };
+/** 作り足せる数。all は1つの冒険、once は1回の行動（裁定では続きの段まで、描写では効果の全部）ごと。 */
+export const LIMIT = { place: { all: 14, once: 1 }, npc: { all: 18, once: 3 }, item: { all: 8, once: 2 }, learn: { all: 40, once: 2 }, now: { once: 4 }, look: { once: 2 } };
 /** 作り足した人や魔物の強さ。GMは段階だけを選ぶ。 */
 const STRENGTH = {
   weak: { hp: 7, dr: 0, speed: 5, dodge: 8, will: 9, per: 10, ht: 10, skill: 9, damage: '1d6-2' },
@@ -24,13 +25,31 @@ export const FACES = {
 /** 結末を申し出てよくなるまでの行動の数と、断られてから次に申し出るまでの数。 */
 const OFFER = { first: 6, again: 5 };
 
-const text = (x, n) => String(x ?? '').replace(/【GMのみ】|^#+\s*/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
+/** GMの書いた文を整える。文字か数でなければ、書いていないものとみなす。 */
+const text = (x, n) => (['string', 'number'].includes(typeof x) ? String(x) : '').replace(/【GMのみ】|^#+\s*/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
 const same = (a, b) => a.replace(/[\s「」『』・]/g, '') === b.replace(/[\s「」『』・]/g, '');
 const placeOf = (s, id) => s.scenario.locations.find((l) => l.id === id);
 const countMade = (list) => (list ?? []).filter((x) => x.made).length;
 const nextId = (kind, list) => { let i = countMade(list) + 1; while (list.some((x) => x.id === `made_${kind}${i}`)) i += 1; return `made_${kind}${i}`; };
+/** 同じ名前の人が何人かいるときは、この場にいる人、どこかで元気にしている人、の順に選ぶ。 */
+const nearest = (s, list, at = [s.location]) => list.find((n) => s.npcs[n.id]?.status === 'active' && at.includes(s.npcs[n.id].location))
+  ?? list.find((n) => s.npcs[n.id]?.status === 'active') ?? list.find((n) => s.npcs[n.id]?.status !== 'defeated') ?? list[0] ?? null;
+const called = (s, w) => s.scenario.npcs.filter((n) => same(n.name, w) || (n.stranger && same(n.stranger, w)));
 /** idか名前（名乗る前の呼び名も）から、用意のある人や魔物を見つける。 */
-const personOf = (s, q) => { const w = text(q, 60); return w ? s.scenario.npcs.find((n) => n.id === w) ?? s.scenario.npcs.find((n) => same(n.name, w) || (n.stranger && same(n.stranger, w))) ?? null : null; };
+export const personOf = (s, q) => { const w = text(q, 60); return w ? s.scenario.npcs.find((n) => n.id === w) ?? nearest(s, called(s, w)) : null; };
+/** 出口を1つ通るだけで行き来できる場所か。 */
+const beside = (s, a, b) => a === b || !!placeOf(s, a)?.exits?.some((x) => x.to === b);
+/**
+ * GMが「この人を出す」と書いた相手が、もういる人なら、その人。at は現れる場所。
+ * 店主や衛兵のように、よそにも同じ呼び名の人がいる。見た目まで書いて新しく作ろうとしているなら、離れた所にいる同じ名前の人とは別人とみなす。
+ */
+function castOf(s, x, at) {
+  if (typeof x === 'string' || x?.npc || x?.id) return personOf(s, x?.npc ?? x?.id ?? x);
+  const list = called(s, text(x?.name, 60));
+  if (!text(x?.public, 200)) return nearest(s, list, [at, s.location]);
+  const near = list.filter((n) => { const rt = s.npcs[n.id]; return rt?.status === 'active' && [at, s.location].some((id) => beside(s, id, rt.location)); });
+  return nearest(s, near.length ? near : list.filter((n) => s.npcs[n.id]?.status !== 'defeated' && (!n.made || n.stranger)), [at, s.location]);
+}
 
 /** その場所の絵に使えるid（この世界の場面と、このシナリオに出てくる場面）。 */
 export const scenesOf = (s) => [...new Set([...(s.world?.backgrounds ?? []), ...s.scenario.locations.map((l) => l.background)].filter(Boolean))];
@@ -38,11 +57,12 @@ export const scenesOf = (s) => [...new Set([...(s.world?.backgrounds ?? []), ...
 // ---------- 作る ----------
 
 /** 新しい人物か魔物。{ def, attitude } か { why }。 */
-function draftPerson(s, raw, id) {
+function draftPerson(s, x, id, along = []) {
+  const raw = typeof x === 'string' ? { name: x } : x; // 名前だけを書いてきたもの
   const name = text(raw?.name, 24);
-  if (!name) return { why: '作り足す人の名前がない' };
+  if (!name || /^([a-z][\w-]*|な[しい]|無し|いない|不明)$/i.test(name)) return { why: '作り足す人の名前がない' }; // 知らないidは、名前ではない
   const monster = ['monster', 'beast', '魔物'].includes(raw.kind);
-  const strong = raw.strength === 'strong' && s.scenario.npcs.filter((n) => n.made === 'strong').length < 2;
+  const strong = raw.strength === 'strong' && [...s.scenario.npcs, ...along].filter((n) => n.made === 'strong').length < 2;
   const level = strong ? 'strong' : raw.strength === 'weak' ? 'weak' : 'normal';
   const { skill, damage, ...body } = STRENGTH[level];
   const stranger = text(raw.stranger, 24);
@@ -75,8 +95,25 @@ function draftPlace(s, raw, from) {
   };
 }
 
-/** GMが新しい場所として書いた行き先が、すでにある場所の名前なら、そのid。 */
-export const knownPlace = (s, move) => (move?.place && !placeOf(s, move.to) ? s.scenario.locations.find((l) => same(l.name, text(move.place.name, 30)))?.id ?? null : null);
+/** 着くだけで結末の条件がそろっていく、話の最後の場所か。ここへは、用意された道でだけ着く（途中で「家に帰る」と書いただけで、冒険が終わらないように）。 */
+export function lastPlace(s, id) {
+  const used = JSON.stringify((s.scenario.endings ?? []).map((e) => e.condition ?? null));
+  return (s.scenario.events ?? []).some((ev) => ev.trigger?.type === 'enterLocation' && ev.trigger.location === id && (ev.effects ?? []).some((e) => e.setFlag && used.includes(`"${e.setFlag}"`)));
+}
+
+/**
+ * GMが書いた行き先（move）が、もうある場所なら、そのid。名前で書かれていても、新しい場所として書かれていても受ける。なければ null。
+ * 酒場や宿屋のように、よその町にも同じ名前の場所がある。新しく作ろうとしている（place がある）なら、隣にある所と、用意のある所だけを同じ場所とみなす。
+ */
+export function placeTo(s, move) {
+  if (placeOf(s, move?.to)) return move.to;
+  const list = (q) => s.scenario.locations.filter((l) => same(l.name, text(q, 60)));
+  const near = (all) => all.find((l) => beside(s, s.location, l.id));
+  if (!move?.place) { const all = move?.to ? list(move.to) : []; return (near(all) ?? all[0])?.id ?? null; }
+  const all = list(move.place.name ?? move.place);
+  const open = all.find((l) => (placeOf(s, s.location)?.exits ?? []).some((x) => x.to === l.id && evalCond(x.condition, s.flags)));
+  return (all.find((l) => l.id === s.location) ?? open ?? near(all.filter((l) => !lastPlace(s, l.id))) ?? all.find((l) => !l.made && !lastPlace(s, l.id)))?.id ?? null;
+}
 
 /** GMが相手に書いた名前を、その場にいる者のidに直す。 */
 function withIds(v, raw) {
@@ -93,44 +130,46 @@ function withIds(v, raw) {
  *   raw       作り足した物のidに直した裁定
  *   problems  作れなかった訳
  * rolled は、この段の前に、判定に成功していることが前提になっているか（用意された道をよけて通れる）。canGo は、いま通れる道で行ける場所か。
+ * tally は、続きの段まで通して数える、作った数。lenient なら、来られない人の分は捨てて、行動だけを通す（差し戻した後）。
  */
-export function improvise(s, raw, { rolled = false, canGo = () => false } = {}) {
+export function improvise(s, raw, { rolled = false, canGo = () => false, tally = {}, lenient = false } = {}) {
   if (!raw || typeof raw !== 'object') return { made: null, raw, problems: [] };
   if (raw.made) return { made: raw.made, raw, problems: [] };
   const problems = [];
   const made = {};
   let to = raw.move?.to;
   if (raw.kind === 'move' && raw.move && typeof raw.move === 'object') {
-    const asked = to === 'new' || (raw.move.place && !placeOf(s, to));
-    const known = placeOf(s, asked ? knownPlace(s, raw.move) : to);
+    const known = placeOf(s, placeTo(s, raw.move));
+    const asked = !known && (to === 'new' || !!raw.move.place);
     if (known && known.id !== s.location) {
       to = known.id;
-      if (!canGo(to) && (raw.move.via || asked)) {
-        if (rolled) made.link = { to, label: text(raw.move.via, 30) || `${known.name}へ` };
+      if (!canGo(to) && (raw.move.via || raw.move.place)) {
+        if (lastPlace(s, to)) problems.push(`「${known.name}」は話の終わりの場所で、用意された道でだけ着く。途中で立ち寄るなら、別の名前の新しい場所として作る`);
+        else if (rolled) made.link = { to, label: text(raw.move.via, 30) || `${known.name}へ` };
         else problems.push(`「${known.name}」へは、まだ通れない。別のやり方で行くなら、先に判定のある段（check など）を置き、その続きの move に via を書く`);
       }
-    } else if (asked && known) problems.push(`いまいる場所が「${known.name}」である`);
-    else if (asked && countMade(s.scenario.locations) >= LIMIT.place.all) problems.push('この冒険で作り足せる場所は、もういっぱい。すでにある場所のどれかで話を進める');
+    } else if (known) problems.push(`いまいる場所が「${known.name}」である`);
+    else if (asked && (countMade(s.scenario.locations) >= LIMIT.place.all || tally.place >= LIMIT.place.once)) problems.push(tally.place ? '1回の行動で作れる場所は1つまで。続きは次の行動に回す' : 'この冒険で作り足せる場所は、もういっぱい。すでにある場所のどれかで話を進める');
     else if (asked) {
-      const { place, label, why } = draftPlace(s, raw.move.place, s.location);
-      if (why) problems.push(why); else { Object.assign(made, { place, label }); to = place.id; }
+      const { place, label, why } = draftPlace(s, typeof raw.move.place === 'string' ? { name: raw.move.place } : raw.move.place, s.location);
+      if (why) problems.push(why); else { Object.assign(made, { place, label }); to = place.id; tally.place = 1; }
     }
   }
+  const at = raw.kind === 'move' ? to : s.location; // 人が現れる所。移るなら、着いた先
   for (const x of [raw.cast ?? []].flat().slice(0, LIMIT.npc.once)) {
-    const old = personOf(s, x?.npc ?? x?.id ?? x?.name ?? x);
+    const old = castOf(s, x, at);
     if (old) {
       const rt = s.npcs[old.id];
-      if (rt?.status === 'defeated') problems.push(`「${old.name}」は倒れていて、来られない`);
-      else if (!rt || rt.status !== 'active' || rt.location !== (raw.kind === 'move' ? to : s.location)) (made.comes ??= []).push(old.id);
+      if (rt?.status === 'defeated') { if (!lenient) problems.push(`「${old.name}」は${rt.dead ? '死んでいる' : '倒れている'}ので、出てこられない`); } else if (!rt || rt.status !== 'active' || rt.location !== at) (made.comes ??= []).push(old.id);
       continue;
     }
-    if (countMade(s.scenario.npcs) + (made.people?.length ?? 0) >= LIMIT.npc.all) { problems.push('この冒険で作り足せる人は、もういっぱい。すでにいる人のだれかで話を進める'); break; }
-    const { def, why } = draftPerson(s, x, nextId('npc', [...s.scenario.npcs, ...(made.people ?? [])]));
-    if (why) problems.push(why); else (made.people ??= []).push(def);
+    if (countMade(s.scenario.npcs) + (made.people?.length ?? 0) >= LIMIT.npc.all || tally.npc >= LIMIT.npc.once) break;
+    const { def } = draftPerson(s, x, nextId('npc', [...s.scenario.npcs, ...(made.people ?? [])]), made.people);
+    if (def) { (made.people ??= []).push(def); tally.npc = (tally.npc ?? 0) + 1; } // 形の崩れたものは捨てて、行動だけを通す
   }
   const any = Object.keys(made).length > 0;
-  made.at = raw.kind === 'move' ? to : s.location; // 人が現れる所。移るなら、着いた先
-  const fixed = raw.kind === 'move' && raw.move ? { ...raw, move: { to } } : raw;
+  made.at = at;
+  const fixed = raw.kind === 'move' && raw.move ? { ...raw, move: { to, ...(raw.move.with ? { with: raw.move.with } : {}) } } : raw;
   return { made: any ? made : null, raw: { ...fixed, cast: undefined }, problems };
 }
 
@@ -160,7 +199,7 @@ export function install(s, made) {
   for (const def of made.people ?? []) {
     if (sc.npcs.some((n) => n.id === def.id)) continue;
     sc.npcs.push(structuredClone(def));
-    s.npcs[def.id] = { hp: hpOf(def), attitude: def.attitude, location: at, status: 'active' };
+    s.npcs[def.id] = { hp: hpOf(def), attitude: def.attitude, location: at, status: 'active', lookAt: at };
   }
   for (const id of made.comes ?? []) bring(s, id, at);
   return s;
@@ -169,23 +208,30 @@ export function install(s, made) {
 /** 用意のある人を、そこへ来させる。 */
 function bring(s, id, where) {
   const def = s.scenario.npcs.find((n) => n.id === id);
-  s.npcs[id] = { ...(s.npcs[id] ?? { hp: hpOf(def), attitude: def.attitude ?? 'neutral' }), location: where, status: 'active' };
+  const { went: _w, left: _l, ...old } = s.npcs[id] ?? { hp: hpOf(def), attitude: def.attitude ?? 'neutral' };
+  s.npcs[id] = { ...old, location: where, status: 'active' };
+}
+
+/** ついてきていた人が、そこで別れる。シナリオに書いてある同行の条件は変えない（条件がそろえば、またついてくる）。 */
+export function part(s, id) {
+  const { follow } = s.scenario.npcs.find((n) => n.id === id) ?? {};
+  if (follow && evalCond(follow, s.flags)) s.npcs[id].follows = false; else delete s.npcs[id].follows;
 }
 
 // ---------- 描写といっしょに起きる変化 ----------
 
 /** 1回の描写の中で、種類ごとに数えて上限を見る。 */
 const over = (turn, kind) => { turn[kind] = (turn[kind] ?? 0) + 1; return turn[kind] > (LIMIT[kind].once ?? Infinity); };
-export const IMPROV_KEYS = ['learn', 'newNpc', 'npcComes', 'npcFollows', 'npcNow', 'placeNow', 'newItem', 'time', 'plan', 'offerEnding'];
+export const IMPROV_KEYS = ['learn', 'newNpc', 'npcComes', 'npcFollows', 'npcNow', 'placeNow', 'newItem', 'held', 'time', 'plan', 'offerEnding'];
 /** 1日の時刻。描写で進められるのは、その日のうちだけ（翌朝になるのは、休んだとき）。 */
 export const TIMES = ['朝', '昼', '夕方', '夜', '夜更け'];
 const hourOf = (t) => TIMES.findLastIndex((x) => String(t ?? '').includes(x) || (x === '夕方' && /夕/.test(t ?? '')));
 
 /**
  * 描写の効果のうち、即興で起きたことを検証して適用する。{ applied } か { why }。
- * turn は1回の描写の間の数え（空の {} を渡して使い回す）。to は品を受け取るPC。
+ * turn は1回の描写の間の数え（空の {} を渡して使い回す）。to は品を受け取るPC。secret は、卓で仲間に隠れてした行動の描写か。
  */
-export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = false } = {}) {
+export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = false, secret = false } = {}) {
   const sc = s.scenario;
   const here = placeOf(s, s.location);
   if ('learn' in e) {
@@ -198,20 +244,22 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     const id = old?.id ?? nextId('clue', all);
     if (!old) (here.clues ??= []).push({ id, text: t, made: true });
     s.revealedClues.push(id);
+    if (old?.setsFlag) s.flags[old.setsFlag] = true; // 用意の手がかりと同じことが分かったなら、それで開く道も開く
     return { applied: { revealClue: id } };
   }
   if ('newNpc' in e || 'npcComes' in e) {
     const raw = e.newNpc ?? e.npcComes;
-    const old = personOf(s, raw?.npc ?? raw?.id ?? raw?.name ?? raw);
+    const old = castOf(s, raw, s.location);
     if (old) {
       const rt = s.npcs[old.id];
-      if (rt?.status === 'defeated') return { why: '倒れている者は来られない' };
+      if (rt?.status === 'defeated') return { why: rt.dead ? '死んだ者は来られない' : '倒れている者は来られない' };
       if (rt?.status === 'active' && rt.location === s.location) return { why: 'もうこの場にいる' };
       bring(s, old.id, s.location);
       return { applied: { npcComes: old.id } };
     }
     if (!('newNpc' in e)) return { why: '知らない人。新しく出すなら newNpc に書く' };
-    if (over(turn, 'npc') || countMade(sc.npcs) >= LIMIT.npc.all) return { why: '作り足せる人は、もういっぱい' };
+    if (over(turn, 'npc')) return { why: '一度に現れる人が多すぎる' };
+    if (countMade(sc.npcs) >= LIMIT.npc.all) return { why: 'この冒険で作り足せる人は、もういっぱい' };
     const { def, why } = draftPerson(s, raw, nextId('npc', sc.npcs));
     if (why) return { why };
     install(s, { people: [def] });
@@ -220,17 +268,17 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
   if ('npcFollows' in e) {
     const def = personOf(s, e.npcFollows);
     const rt = s.npcs[def?.id];
-    if (def && e.value === false) { delete def.follow; return { applied: { npcFollows: def.id, value: false } }; }
+    if (rt && e.value === false) { part(s, def.id); return { applied: { npcFollows: def.id, value: false } }; }
     if (rt?.location !== s.location || rt.status !== 'active') return { why: 'この場にいないNPC' };
     if (!['favorable', 'friendly'].includes(rt.attitude)) return { why: '好意的でない相手は、ついてこない' };
-    def.follow = {}; // 条件なし。いつもついてくる
+    if (def.follow && evalCond(def.follow, s.flags)) delete rt.follows; else rt.follows = true; // シナリオに同行の条件があって、そろっているなら、それに任せる
     return { applied: { npcFollows: def.id, value: true } };
   }
   if ('npcNow' in e) {
     const def = personOf(s, e.npcNow);
     if (!def) return { why: '知らない人' };
     if (over(turn, 'now')) return { why: '一度に変えることが多すぎる' };
-    if (text(e.public, 200)) def.public = text(e.public, 200);
+    if (text(e.public, 200)) { def.public = text(e.public, 200); if (s.npcs[def.id]) s.npcs[def.id].lookAt = s.npcs[def.id].location; }
     if (text(e.secret, 240) && !s.npcs[def.id]?.secretKnown) def.secret = text(e.secret, 240); // PCが心を読んで知った秘密は、もう変えられない
     if (text(e.motivation, 160)) def.motivation = text(e.motivation, 160);
     if (e.knows) def.knows = [e.knows].flat().map((x) => text(x, 160)).filter(Boolean).slice(0, 5);
@@ -238,22 +286,37 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
   }
   if ('placeNow' in e) {
     if (over(turn, 'look')) return { why: '一度に変えることが多すぎる' };
-    if (text(e.placeNow, 300)) here.public = text(e.placeNow, 300);
-    if (text(e.secret, 300)) here.secret = text(e.secret, 300);
-    return { applied: { placeNow: here.id } };
+    const now = text(e.placeNow?.public ?? e.placeNow, 300);
+    const secret = text(e.placeNow?.secret ?? e.secret, 300);
+    const at = e.at ? placeOf(s, placeTo(s, { to: e.at })) : here;
+    if (!at) return { why: '知らない場所' };
+    if (!now && !secret) return { why: '場所の様子が空' };
+    if (now && at !== here) at.public = `${at.was ??= at.public}いまは、${now}`; // 離れた場所は、GMに元の説明が見えていないので、書き足す
+    else if (now) { at.public = now; delete at.was; }
+    if (secret) at.secret = secret;
+    return { applied: { placeNow: at.id } };
   }
   if ('newItem' in e) {
     const name = text(e.newItem?.name ?? e.newItem, 24);
     if (!name) return { why: '品の名前がない' };
-    const known = findGear(rules, name);
-    if (known && (to.equipment ?? []).some((x) => x.id === known.id)) return { why: 'もう持っている' };
     const list = (sc.ruleExtensions ??= {}).equipment ??= [];
-    if (over(turn, 'item') || (!known && countMade(list) >= LIMIT.item.all)) return { why: '作り足せる品は、もういっぱい' };
+    const found = findGear(rules, name);
+    const known = found?.made && !list.some((x) => x.id === found.id) ? null : found; // 保存できずにやり直したときの、前の回の品は数えない
+    if (known && (to.equipment ?? []).some((x) => x.id === known.id)) return { why: 'もう持っている' };
+    if (over(turn, 'item')) return { why: '一度に手に入る品が多すぎる' };
+    if (!known && countMade(list) >= LIMIT.item.all) return { why: 'この冒険で作り足せる品は、もういっぱい' };
     const def = known ?? { id: nextId('item', list), name, kind: 'gear', price: 0, made: true, description: text(e.note ?? e.newItem?.note, 120) || '話の中で手に入れた品。数値の効き目はない。' };
     if (!known) list.push(def);
-    if (!rules.equipment.has(def.id)) rules.equipment.set(def.id, def);
+    if (def.made || !rules.equipment.has(def.id)) rules.equipment.set(def.id, def);
     gain(rules, to, def.id, 1, calm);
     return { applied: { giveItem: def.id } };
+  }
+  if ('held' in e) {
+    const how = e.held === true ? '身動きがとれない' : text(e.held, 60);
+    if (!how) { if (!to.state.held) return { why: 'もう自由になっている' }; delete to.state.held; return { applied: { held: false } }; }
+    if (to.state.held === how) return { why: 'もう、そうなっている' };
+    to.state.held = how;
+    return { applied: { held: how } };
   }
   if ('time' in e) {
     const to = TIMES.indexOf(e.time);
@@ -263,10 +326,11 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     return { applied: { time: e.time } };
   }
   if ('plan' in e) {
+    if (secret) return { why: 'ひそかな行動のことは、みんなの目に触れる手帳に残さない' };
     const aim = text(e.plan?.aim, 60);
     const next = text(e.plan?.next, 240);
     if (!aim && !next) return { why: '手帳が空' };
-    s.plan = { ...(s.plan ?? {}), ...(aim ? { aim } : {}), ...(next ? { next } : {}) };
+    s.plan = { ...(s.plan ?? {}), ...(next ? { next } : {}), ...(aim ? { aims: { ...(s.plan?.aims ?? {}), [s.actor ?? 'pc']: aim } } : {}) };
     return { applied: { plan: true } };
   }
   if ('offerEnding' in e) {
@@ -279,6 +343,9 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
   }
   return { why: '使えない効果' };
 }
+
+/** PCがいま目指していること。卓では、その人の分だけ。 */
+export const aimOf = (s, id = s.actor) => s.plan?.aims?.[id ?? 'pc'] ?? null;
 
 // ---------- 用意していない結末 ----------
 

@@ -2,11 +2,12 @@
 // GMは続きの段を then に並べて返す。ここでは、行き先までの道をつなぎ、形とルールを確かめ、選び直しになる所で止める。
 // サイコロ・危険・敵の手番は、段ごとに resolve.mjs がふだんどおり扱う。画面にも保存先にも触れない。
 import {
-  sanitizeAdjudication, resolveAction, runEvents, blankResult, exitsOf, presentNpcs, currentLocation, isParty, hasHostile, standing, moveTo, evalCond,
+  sanitizeAdjudication, resolveAction, runEvents, blankResult, exitsOf, presentNpcs, cluesHere, follows, isParty, hasHostile, standing, moveTo,
 } from './resolve.mjs';
+import { evalCond } from './cond.mjs';
 import { derivedValues } from './points.mjs';
 import { gain } from './gear.mjs';
-import { install, knownPlace, ROLLED } from './improv.mjs';
+import { install, placeTo, ROLLED } from './improv.mjs';
 
 /** 1回の手番で進める段の数（通り抜けるだけの場所は数えない）。複数人の卓では、ほかの人の出番を飛ばさないように短くする。 */
 const MOST = { solo: 5, party: 2 };
@@ -43,15 +44,15 @@ export function stepName(s, adj) {
   return exitsOf(s).find((x) => x.to === adj.move.to && (x.open || x.hidden === false))?.label ?? '続きの行動'; // まだ見つけていない道の名前は出さない
 }
 
-/** 離れた場所への移動を、出口を1つずつ通る段に分ける。道がなければそのまま返し、点検に任せる。 */
+/** 離れた場所への移動を、出口を1つずつ通る段に分ける。途中の段には hop の印を付ける。道がなければそのまま返し、点検に任せる。 */
 function hops(s, raw) {
   if (raw?.kind !== 'move' || s.clash) return [raw];
-  const to = knownPlace(s, raw.move) ?? String(raw.move?.to);
+  const to = placeTo(s, raw.move) ?? String(raw.move?.to);
   if (exitsOf(s).some((x) => x.to === to && x.open)) return [{ ...raw, move: { ...raw.move, to } }];
   const way = reachable(s).find((x) => x.id === to)?.path;
   if (!way) return [raw];
   const { power, urges, breaksPact, used, satisfies, cast, ...rest } = raw; // 添えた力や、欠点の衝動は、最初の一歩にだけはたらく。着いた先に出てくる人は、最後の一歩で
-  return way.map((id, i) => ({ ...rest, ...(i ? {} : { power, urges, breaksPact, used, satisfies }), ...(i < way.length - 1 ? { summary: '', sets: undefined } : { cast }), move: { to: id } }));
+  return way.map((id, i) => ({ ...rest, ...(i ? {} : { power, urges, breaksPact, used, satisfies }), ...(i < way.length - 1 ? { summary: '', sets: undefined, hop: true } : { cast }), move: { to: id, ...(raw.move.with ? { with: raw.move.with } : {}) } }));
 }
 
 /** うまくいったものとして、段のあとの状態を下書きする（次の段の点検にだけ使う）。 */
@@ -59,12 +60,12 @@ function supposing(rules, s, adj) {
   const v = structuredClone(s);
   const res = blankResult(adj.kind);
   if (adj.made) install(v, adj.made);
-  if (adj.kind === 'move') { moveTo(v, adj.move.to); res.moved = adj.move.to; }
+  if (adj.kind === 'move') { moveTo(v, adj.move.to, adj.move.with); res.moved = adj.move.to; }
   for (const f of adj.sets ?? []) v.flags[f] = true;
   for (const x of adj.trade?.buy ?? []) gain(rules, v.pc, x.id, x.qty, false);
   const foe = adj.attack?.target ?? (adj.spell?.form === 'attack' ? adj.spell.target : null);
   if (v.npcs[foe]) v.npcs[foe].status = 'defeated'; // 倒せなければ、そこで止まる（whyStop）
-  if (adj.check?.clue) { const c = currentLocation(v).clues?.find((x) => x.id === adj.check.clue); if (c?.setsFlag) v.flags[c.setsFlag] = true; }
+  if (adj.check?.clue) { const c = cluesHere(v).find((x) => x.id === adj.check.clue); if (c?.setsFlag) v.flags[c.setsFlag] = true; }
   try { runEvents(rules, v, res, () => 0.5); } catch { /* 下書きなので、出来事が進められなくても、そのまま点検へ */ }
   return v;
 }
@@ -74,12 +75,15 @@ function supposing(rules, s, adj) {
  *   adj       点検の済んだ行動。続きがあれば adj.then に並ぶ。続けられない段があれば、その手前で { kind: 'cut', summary, why } を置いて終える
  *   problems  最初の段の問題（あれば、行動そのものが成り立たない）
  *   later     続きの段の問題（最初の段は成り立つので、直らなければ手前までを採る）
+ * lenient は、差し戻した後の点検か（来られない人の分などは捨てて、行動だけを通す）。
  */
-export function sanitizeSteps(rules, s, raw) {
-  const own = (r) => ({ ...r, then: undefined, made: undefined }); // made は、点検の済んだ印なので、GMの返事にあっても使わない
+export function sanitizeSteps(rules, s, raw, { lenient = false } = {}) {
+  const own = (r) => ({ ...r, then: undefined, made: undefined, hop: undefined }); // made と hop は、ここで付ける印なので、GMの返事にあっても使わない
+  const tally = {}; // 1回の行動で作り足した数は、続きの段まで通して数える
+  const inspect = (v, r, rolled) => { const out = sanitizeAdjudication(rules, v, r, { rolled, tally, lenient }); if (r?.hop && out.adj) out.adj.hop = true; return out; };
   const then = Array.isArray(raw?.then) ? raw.then : raw?.then ? [raw.then] : [];
   const [head, ...way] = hops(s, raw && typeof raw === 'object' ? own(raw) : raw);
-  const first = sanitizeAdjudication(rules, s, head);
+  const first = inspect(s, head, false);
   if (first.problems.length || s.clash || ['ooc', 'refuse', 'clash'].includes(first.adj.kind)) return { ...first, later: [] };
   const steps = [];
   /** 続けられない段を、訳を付けて置いておく。 */
@@ -88,14 +92,16 @@ export function sanitizeSteps(rules, s, raw) {
   const most = isParty(s) ? MOST.party : MOST.solo;
   let v = supposing(rules, s, first.adj);
   let rolled = ROLLED.includes(first.adj.kind); // ここまでに、判定に成功していることが前提になっているか
+  let tried = !!first.adj.urges?.length; // 欠点の衝動を試すのは、1回の行動で1つ
   const add = (r) => {
-    const { adj, problems } = sanitizeAdjudication(rules, v, r, { rolled });
+    const { adj, problems } = inspect(v, tried ? { ...r, urges: [] } : r, rolled);
     if (problems.length || !adj) {
       later.push(...problems);
       cut(r, problems[0] ?? '');
       return false;
     }
     steps.push(adj);
+    tried ||= !!adj.urges.length;
     rolled ||= ROLLED.includes(adj.kind);
     if (adj.kind === 'clash') return false; // 対決は、全員が伏せて出す
     if (adj.kind === 'rest') rested = true;
@@ -108,7 +114,8 @@ export function sanitizeSteps(rules, s, raw) {
   for (const r of then) {
     if (!ok) break;
     if (!r || typeof r !== 'object' || ['ooc', 'refuse'].includes(r.kind)) break;
-    if (rested || n >= most) { cut(r, '', rested ? 'rest' : 'long'); break; } // 休んだら、そこで一区切り
+    if (n >= most || (rested && isParty(s))) { cut(r, '', rested ? 'rest' : 'long'); break; } // 卓では、休んだら一区切り（ほかの人にも、したいことがあるため）
+    if (rested) n = most - 1; // 1人なら、休んだあとに、目的の一歩だけは続けてよい
     ok = hops(v, own(r)).every(add);
     n += 1;
   }
@@ -122,16 +129,16 @@ export const WHY_STOP = {
 };
 
 /** こちらを見張っている、敵とまでは言えない相手がいるか。 */
-const wary = (s) => presentNpcs(s).some(({ def, rt }) => rt.attitude === 'unfriendly' && !rt.tamed && !(def.follow && evalCond(def.follow, s.flags)));
+const wary = (s) => presentNpcs(s).some(({ def, rt }) => rt.attitude === 'unfriendly' && !rt.tamed && !follows(s, def));
 
 /** 敵が、手を出してこなかった・出せないか。卓では敵は巡の最後に動くので、動きを封じられているかどうかで見る。 */
 const idle = (s, res) => (isParty(s) ? presentNpcs(s).filter(({ rt }) => rt.attitude === 'hostile' && !rt.tamed).every(({ rt }) => rt.stunned > 0) : !res.npcActions.length);
 
 /**
  * 段が1つ終わったところで、続きの段 next へ進めない訳。進めるなら null。
- * was と s はこの段の前と後の状態、told はこの段で起きた出来事の文の数、seen はこれまでに行ったことのある場所のid、secret は卓で仲間に隠れてしている行動か。
+ * was と s はこの段の前と後の状態、told はこの段で起きた出来事の文の数、seen はこれまでに行ったことのある場所のid、secret は卓で仲間に隠れてしている行動か、rolled はここまでに判定に成功しているか。
  */
-export function whyStop(rules, was, s, adj, res, next, { told = 0, seen = new Set(), secret = false } = {}) {
+export function whyStop(rules, was, s, adj, res, next, { told = 0, seen = new Set(), secret = false, rolled = false } = {}) {
   if (s.ending || s.status !== 'active' || res.rewound || !standing(s.pc)) return 'over';
   if (res.urgeFailed) return 'urge';
   if (!['success', 'hit'].includes(res.outcome)) return 'failed';
@@ -142,12 +149,13 @@ export function whyStop(rules, was, s, adj, res, next, { told = 0, seen = new Se
   if (next.kind === 'clash') return 'duel';
   if (next.kind === 'cut') return next.stop ?? 'closed';
   if (isParty(s) && secret && next.kind === 'move') return 'secret';
+  if (adj.kind === 'rest' && told) return 'event';
   if (adj.kind === 'move' && next.kind === 'move') { // 通り抜けるつもりの場所。初めての所で何かあれば、足を止める
     if (told) return 'event';
     if (!seen.has(s.location) && wary(s)) return 'watched';
     if (!seen.has(s.location) && isParty(s)) return 'new';
   }
-  return sanitizeAdjudication(rules, s, next).problems.length ? 'closed' : null;
+  return sanitizeAdjudication(rules, s, next, { rolled }).problems.length ? 'closed' : null;
 }
 
 /** 続きの段を解決する。前の段と合わせて1回の行動なので、死に戻りは最初の段の前へ戻り、卓の手番も1回分しか使わない。before は最初の段の前の控え。 */
