@@ -83,6 +83,9 @@ function startNew(source) {
   toEditor('view-world');
 }
 
+/** ほかの画面から「世界を作る」で来たとき。世界ガチャの欄を開く。go('world') のあとに呼ぶ。 */
+export const newWorld = () => startNew('gacha');
+
 async function select(id) {
   const w = await getWorld(id);
   st.selected = w ? { id: w.id, source: w.source } : null;

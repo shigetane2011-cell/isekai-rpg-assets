@@ -920,6 +920,12 @@ export async function createFor(world) {
   }
 }
 
+/** 冒険の画面の入口から、新しい人を作り始める。how は 'gacha'（転生ガチャ）か 'blank'（白紙）。 */
+export async function startCreate(how) {
+  await booted;
+  if (how === 'gacha') await toggleFate(true); else loadCharacter(blankCharacter());
+}
+
 /** 開いている登録票に、保存していない変更があれば { id, name }。なければ null。id が null なら、まだ一度も保存していない人。 */
 export function unsavedSheet() {
   if (!state.ch || state.isSample) return null;
