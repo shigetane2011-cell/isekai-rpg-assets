@@ -1,6 +1,7 @@
 // AIに手直ししてもらった前後の違い。何がどう変わったかを、画面の欄ごとに並べる。
 //   1件: { at, label, kind: 'add' | 'edit' | 'cut', before, after, hidden }   at は変わった場所（点検と同じ書き方）、hidden は参加者の見え方では伏せるもの
 import { incidentsOf } from '../../engine/incident.mjs';
+import { coins } from '../../engine/gear.mjs';
 
 const listOf = (v) => (Array.isArray(v) ? v : []);
 const line = (...xs) => xs.map((x) => String(x ?? '').trim()).filter(Boolean).join('\n');
@@ -33,7 +34,7 @@ function rows(out, block, noun, before, after, { name = (x) => x.name, text, hid
 /** 世界の前後。names は { origin(id), item(id), art(id) }（idを呼び名にする）。 */
 export function worldChanges(a, b, names) {
   const out = [];
-  texts(out, 'basic', [['title', '世界の名前'], ['summary', '紹介'], ['genre', 'ジャンル'], ['currency', '通貨'], ['tone', '雰囲気と描写の方針'], ['technology', '技術の水準'], ['magic', '魔法・超常']], a, b);
+  texts(out, 'basic', [['title', '世界の名前'], ['summary', '紹介'], ['genre', 'ジャンル'], ['currency', 'お金'], ['tone', '雰囲気と描写の方針'], ['technology', '技術の水準'], ['magic', '魔法・超常']], a, b);
   const origins = (w) => ({ from: w.reincarnation?.fromWorlds, known: w.reincarnation?.commonKnowledge, pick: listOf(w.reincarnation?.allowedOrigins).map(names.origin).join('、') });
   texts(out, 'origins', [['pick', '選べる転生のしかた'], ['from', '転生者はどこから来るか'], ['known', '転生者がどう見られているか']], origins(a), origins(b));
   const said = (x) => line(x.description, x.stance ? `転生者への態度：${x.stance}` : '');
@@ -42,9 +43,8 @@ export function worldChanges(a, b, names) {
   rows(out, 'peoples', '種族・民', a.peoples, b.peoples, { text: said });
   rows(out, 'glossary', '用語', a.glossary, b.glossary, { name: (g) => g.term, text: (g) => line(g.meaning) });
   texts(out, 'lore', [['religion', '信仰'], ['history', '歴史']], a, b);
-  const rule = (x) => line(x.description, x.notes, x.price ? `値段：銀貨${x.price}枚` : '');
-  rows(out, 'rules', 'この世界だけの技能', a.ruleExtensions?.skills, b.ruleExtensions?.skills, { text: rule });
-  rows(out, 'rules', 'この世界だけの品物', a.ruleExtensions?.equipment, b.ruleExtensions?.equipment, { text: rule });
+  rows(out, 'rules/skills', 'この世界だけの技能', a.ruleExtensions?.skills, b.ruleExtensions?.skills, { text: (x) => line(x.description) });
+  rows(out, 'rules/equipment', 'この世界だけの品物', a.ruleExtensions?.equipment, b.ruleExtensions?.equipment, { text: (x) => line(x.notes, x.price > 0 ? `値段：${coins(b, x.price)}` : '') });
   const banned = (w) => ({ off: listOf(w.ruleRestrictions?.equipment).map(names.item).join('、') });
   texts(out, 'rules', [['off', '手に入らない品物']], banned(a), banned(b));
   const open = ({ gmGuide: _g, secrets: _s, ...x }) => x;
@@ -56,21 +56,21 @@ export function worldChanges(a, b, names) {
   return out;
 }
 
-/** シナリオの前後。names は { skill(id), attitude(id), face(id) }。参加者に見せてよいのは、題名・紹介・導入・人数だけ。 */
+/** シナリオの前後。names は { skill(id), attitude(id), face(id), fight(mode) }。参加者に見せてよいのは、題名・紹介・導入・人数・争いの決まりだけ。 */
 export function scenarioChanges(a, b, names) {
   const out = [];
-  const open = (s) => ({ title: s.title, summary: s.summary, introduction: s.start?.introduction, time: s.start?.time, players: s.players ? `${s.players.min}〜${s.players.max}人` : '' });
-  texts(out, 'basic', [['title', '題名'], ['summary', '紹介'], ['introduction', '導入'], ['time', '始まりの時刻'], ['players', '遊べる人数']], open(a), open(b));
+  const open = (s) => ({ title: s.title, summary: s.summary, introduction: s.start?.introduction, time: s.start?.time, players: s.players ? `${s.players.min}〜${s.players.max}人` : '', fight: names.fight(s.pvp?.mode) });
+  texts(out, 'basic', [['title', '題名'], ['summary', '紹介'], ['introduction', '導入'], ['time', '始まりの時刻'], ['players', '遊べる人数'], ['fight', '参加者どうしの争い']], open(a), open(b));
   texts(out, 'gm', [['gmGuide', 'GMへの指示']], a, b, true);
   const found = (x) => (x.discover ? `（${names.skill(x.discover.skill)}）` : '');
   rows(out, 'locations', '場所', a.locations, b.locations, { hidden: true, text: (l) => line(l.public, l.secret && `秘密：${l.secret}`, ...listOf(l.clues).map((c) => `手がかり：${c.text}${found(c)}`), ...listOf(l.hazards).map((z) => `危険：${z.text}`)) });
-  rows(out, 'npcs', '人物', a.npcs, b.npcs, { hidden: true, text: (n) => line(n.public, n.secret && `秘密：${n.secret}`, n.motivation && `動機：${n.motivation}`, n.face && `顔の絵：${names.face(n.face)}`, `はじめの態度：${names.attitude(n.attitude)}`) });
+  rows(out, 'npcs', '人物', a.npcs, b.npcs, { hidden: true, text: (n) => line(n.stranger && `名乗る前の呼び方：${n.stranger}`, n.public, n.secret && `秘密：${n.secret}`, n.motivation && `動機：${n.motivation}`, n.face && `顔の絵：${names.face(n.face)}`, `はじめの態度：${names.attitude(n.attitude)}`) });
   rows(out, 'events', '出来事', a.events, b.events, { hidden: true, name: (e) => line(e.gmText).slice(0, 16), text: (e) => line(e.gmText) });
   rows(out, 'endings', '結末', a.endings, b.endings, { hidden: true, name: (e) => e.title, text: (e) => line(e.text) });
   const rest = (s) => {
-    const { title: _t, summary: _s, start, players: _p, gmGuide: _g, locations: _l, npcs: _n, events: _e, endings: _en, ...x } = s;
-    return JSON.stringify([x, start?.locationId]);
+    const { title: _t, summary: _s, start, players: _p, gmGuide: _g, locations: _l, npcs: _n, events: _e, endings: _en, pvp, ...x } = s;
+    return JSON.stringify([x, { ...pvp, mode: '' }, start?.locationId]);
   };
-  if (rest(a) !== rest(b)) out.push({ at: 'flags', label: '話の仕組み（節目・道具・争いの決まりなど）', kind: 'edit', before: '', after: '', hidden: true });
+  if (rest(a) !== rest(b)) out.push({ at: 'flags', label: '話の仕組み（節目・道具・争える場所など）', kind: 'edit', before: '', after: '', hidden: true });
   return out;
 }

@@ -18,7 +18,7 @@ const WORLD_SHAPE = `{
   "title": "世界の名前", "summary": "2〜3文の紹介（プレイヤーに見せてよい）", "genre": "ジャンル（例：剣と魔法の中世風／現代日本／蒸気機関の都市）",
   "tone": "雰囲気と描写の方針", "technology": "技術の水準", "magic": "魔法や超常の扱い（ないならないと書く）",
   "reincarnation": { "arrivals": true, "allowedOrigins": ["native", ...], "fromWorlds": "転生者・転移者はどこから来るか", "commonKnowledge": "この世界で転生者がどう見られているか" },
-  "currency": "通貨（ルール上の銀貨との換算）",
+  "currency": "お金の名前と、銀貨1枚がいくつ分か",
   "regions": [{ "id": "", "name": "", "description": "" }],
   "factions": [{ "id": "", "name": "", "description": "", "stance": "転生者への態度" }],
   "peoples": [{ "id": "", "name": "", "description": "" }],
@@ -75,6 +75,7 @@ ${PLAIN}
 ${originList(data)}
 - 見慣れた日常（現代日本など）に非日常が入り込む世界なら、incidents（異変）に、起こりうる出来事を1〜4個に分けて書く。どれが起きているかはシナリオごとに選ばれるので、互いに頼らずに成り立つ内容にし、世界の本体にはふだんの暮らしだけを書く。origins は allowedOrigins の中から選ぶ。もとから魔法や魔物のある世界なら incidents は空の配列にする。手直しのときは、指示がない限り今の incidents を保つ。
 - backgrounds は場面の背景画像。次の中から、この世界に合うものを3〜8枚選ぶ。先頭は世界の表紙になるので、いちばん似合うものを置く：${bgs}
+- currency（お金）は「円（銀貨1枚＝1000円）」の形で書く。値段はルールでは銀貨の枚数で決まっていて、ここに書いた数を掛けた額が画面に出る（短剣は銀貨20枚、食事は1〜2枚ほど）。銀貨と同じ値打ちの別の名前にするなら「灯貨（銀貨1枚と同じ）」、銀貨のままなら「銀貨」とだけ書く。ほかの説明は書き足さない。
 - 既存の技能で足りない、この世界に固有の技能や装備があれば ruleExtensions に足してよい（それぞれ0〜4個。id は x_ で始める）。技能の形：{"id":"x_...","name":"","attr":"st|dx|iq|ht|will|per","difficulty":"easy|average|hard","default":true,"tags":["body|combat|melee|ranged|magic|knowledge|social|survival|craft|covert"],"description":""}（難技能は default:false）。装備の形：{"id":"x_...","name":"","kind":"gear|weapon|armor|consumable","price":数,"notes":""}（武器は "skill":"技能id","damage":"1d6+1","hands":1,"reach":["engaged"]、射撃武器は "ranged":true と reach に "near","mid"、鎧は "dr":数）。${EFFECT_SHAPE}。
 - この世界にあり得ない既存の装備は ruleRestrictions.equipment に挙げて使えなくしてよい。
 - 既存の技能: ${skillIds}
@@ -95,6 +96,7 @@ ${PLAIN}
 - 導入では、PCがどこの生まれか、どうやって来たかを決めつけない。別の世界から来たばかりの人も、この世界で育った人も、同じ導入で始まる。
 - 1人でも遊べるようにする。戦闘だけでなく、交渉・隠密・知恵・技能で切り抜けられる道を必ず用意する。
 - 場所（locations）は各場所に public（PCに見える描写）と secret（GMだけが知ること）を書く。出口（exits）の condition でフラグによる通行条件を付けられる。通れない間は参加者の画面に出ない（隠し道になる）。閉じた門のように、通れなくても在ることが見て分かる出口だけ "hidden": false を付ける。手がかり（clues）の discover は {"skill":"技能id","modifier":数}、判定なしで分かるなら null。setsFlag で見つけたときにフラグを立てられる（道が開く、など）。危険（hazards）はその場所に初めて入ったときに1回だけ判定される。毒・病気・恐怖・暗がり・足場の悪さなどの危険には "kinds":["poison"|"disease"|"mind"|"fear"|"food"|"weather"|"cold"|"magic"|"dark"|"footing"|"fall"] を書くと、それに強い特徴が効く（dark は暗がりで物が見えない、footing は足場が悪い、fall は高い所から落ちる）。
+- 人物（kind が "npc"）のうち、PCが初めて会う人には "stranger" を書く。名乗る前に画面で使う呼び方で、見た目だけで言い表す（「剣を背負った若い男」「荷車を引く老婆」など。30字まで。名前や正体は書かない）。物語に名前が出たら、画面の呼び方も名前に変わる。PCが前から知っている人（家族、同じ職場の人、だれもが顔を知る人）と魔物には書かない。
 - NPC・魔物（npcs）は public / secret / motivation / knows / attitude（hostile / unfriendly / neutral / favorable / friendly）を持つ。戦う可能性があるものには statblock を書く：{"hp":数,"dr":数,"speed":数,"dodge":数,"will":数,"per":数,"ht":数,"attacks":[{"name":"","skill":命中の技能値（整数）,"damage":"1d6+1","reach":["engaged"]}],"skills":{"技能id":数},"tags":[]}。目安：一般人HP10・回避8、手強い敵HP15〜20・技能値12〜14、ボスHP20〜30・防護点2〜4。最初から襲ってくる敵は少なくし、威嚇（unfriendly）から始めて、PCの行動で敵対に変わる形を好む。助けた子どもや道案内のように、途中から一行について歩く人には "follow":条件 を書く（条件を満たしている間、一行と一緒に場所を移る）。${faceNote(backgrounds)}
 - フラグ（flags）は {"id":"","type":"boolean","initial":false,"description":""}。物語の要所で、AIに勝手に変えさせたくないものは "eventOnly": true にする。
 - 出来事（events）は {"id":"","trigger":{"type":"enterLocation","location":"場所id"}|{"type":"flag","condition":条件}|{"type":"npcDefeated","npc":"npcid"},"once":true,"gmText":"GMへの説明（描写の材料）","effects":[効果]}。

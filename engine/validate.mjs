@@ -317,15 +317,24 @@ function checkExtensions(base, ext, label, errors) {
 
 const listOf = (v) => (Array.isArray(v) ? v : []);
 
-/** 追加した技能や品物の点検の文を、遊ぶ人の言葉にする。 */
+/** 追加した技能や品物の点検の文を、遊ぶ人の言葉にする。3つめは、直す欄の名前（画面で直せるものだけ）。 */
 const EXT_REASON = [
-  [/ダイス式/, 'ダメージや回復量の書き方が読めません'], [/技能 "/, '使う技能が見つかりません'], [/price/, '値段が正しくありません'], [/dr が必要/, '防護点がありません'], [/bonus/, '判定への効き目の書き方が読めません'],
-  [/name がない/, '名前がありません'], [/id 重複|衝突|x_ で始める/, 'ほかの技能や品物と、内部の番号がぶつかっています'],
+  [/ダイス式/, 'ダメージや回復量の書き方が読めません'], [/bonus の技能/, '効き目のある技能が見つかりません', 'bonus'], [/技能 "/, '使う技能が見つかりません', 'skill'], [/price/, '値段が正しくありません', 'price'], [/dr が必要/, '防護点がありません'],
+  [/bonus/, '判定への効き目の書き方が読めません'], [/attr/, 'もとになる能力値が決まっていません', 'attr'], [/difficulty/, 'むずかしさが決まっていません', 'difficulty'],
+  [/name がない/, '名前がありません', 'name'], [/id 重複|衝突|x_ で始める/, 'ほかの技能や品物と、内部の番号がぶつかっています'],
 ];
+/** 画面に欄のある、技能と品物の項目。 */
+const EXT_FIELDS = { skills: ['name', 'attr', 'difficulty'], equipment: ['name', 'price', 'skill', 'bonus'] };
 function badExtension(raw, ext, where, bad) {
   const id = /x_[a-z0-9_]+/.exec(raw)?.[0];
-  const item = EXT_KINDS.flatMap((k) => listOf(ext?.[k])).find((x) => x.id === id);
-  bad('rules', `${where}だけの${item?.name ? `「${item.name}」` : '技能や品物'}：${EXT_REASON.find(([re]) => re.test(raw))?.[1] ?? '設定の書き方が読めません'}`, raw);
+  const kind = EXT_KINDS.find((k) => listOf(ext?.[k]).some((x) => x.id === id));
+  const i = listOf(ext?.[kind]).findIndex((x) => x.id === id);
+  const item = ext?.[kind]?.[i];
+  const [, text, key] = EXT_REASON.find(([re]) => re.test(raw)) ?? [null, '設定の書き方が読めません'];
+  // 「どの効き目か」は、文の中の技能の名前から探す
+  const field = key === 'bonus' ? `bonus/${listOf(item?.bonus).findIndex((b) => b.skill && raw.includes(`"${b.skill}"`))}/skill` : key === 'skill' && !raw.includes(`"${item?.skill}"`) ? null : key;
+  const at = field && EXT_FIELDS[kind]?.includes(key) ? `rules/${kind}/${i}/${field}` : 'rules';
+  bad(at, `${where}だけの${item?.name ? `「${item.name}」` : '技能や品物'}：${text}`, raw);
 }
 
 /** ワールドの拡張・制限をルール索引用の形にする。 */
@@ -373,7 +382,7 @@ export function checkWorld(ctx, world) {
   for (const kind of EXT_KINDS) {
     for (const id of listOf(rr[kind])) {
       const known = kind === 'skills' ? wctx.skillIds : kind === 'equipment' ? wctx.equipIds : wctx.traitIds;
-      if (!known.has(id)) bad('rules', '「この世界では使えない」とした中に、もともとない技能や品物が混じっています', `使えなくする${kind} "${id}" は定義されていない`);
+      if (!known.has(id)) bad('rules/off', '「この世界では使えない」とした中に、もともとない技能や品物が混じっています', `使えなくする${kind} "${id}" は定義されていない`);
     }
   }
   return { errors, problems, ctx: wctx, notes: [`${w.genre ?? ''} ／ 地域 ${listOf(w.regions).length}・勢力 ${listOf(w.factions).length}・種族 ${listOf(w.peoples).length}・用語 ${listOf(w.glossary).length}${incidentsOf(w).length ? `・異変 ${incidentsOf(w).length}` : ''} ／ 転生の型 ${allowed.length}種${re.arrivals === false ? '（転生者なし）' : ''}`] };
@@ -387,7 +396,7 @@ function condFlags(c, out = []) {
   return out;
 }
 
-const SCENARIO_NEED = { title: ['basic/title', '題名がまだです'], players: ['basic', '遊べる人数が決まっていません'], start: ['basic', '始まりの場面がありません'], locations: ['locations', '場所が1つもありません'] };
+const SCENARIO_NEED = { title: ['basic/title', '題名がまだです'], players: ['basic/min', '遊べる人数が決まっていません'], start: ['basic', '始まりの場面がありません'], locations: ['locations', '場所が1つもありません'] };
 
 /**
  * シナリオを点検する。world はシナリオの舞台のワールド（その拡張ルールも参照できる）。結果は { errors, problems, notes }（errors と problems は newReport）。
@@ -398,14 +407,14 @@ export function checkScenario(ctx, scenario, world) {
   const need = ['formatVersion', 'id', 'version', 'title', 'worldId', 'rulesVersion', 'players', 'pvp', 'start', 'locations'];
   for (const k of need) if (sc[k] === undefined) bad(...(SCENARIO_NEED[k] ?? ['basic', 'シナリオの土台の設定が欠けています']), `必須項目 ${k} がない`);
   if (!/^[a-z][a-z0-9_]*$/.test(sc.id ?? '')) bad('basic', 'シナリオの内部の番号が正しくありません', `id "${sc.id}" は英小文字・数字・_ のみ`);
-  if (!ctx.data.core.pvp.modes.includes(sc.pvp?.mode)) bad('basic/mode', 'ほかの参加者と戦えるかどうかが決まっていません', `pvp.mode "${sc.pvp?.mode}" が不正`);
+  if (!ctx.data.core.pvp.modes.includes(sc.pvp?.mode)) bad('basic/mode', '参加者どうしの争いを、どうするかが決まっていません', `pvp.mode "${sc.pvp?.mode}" が不正`);
   if (!world) bad('basic', '舞台の世界が見つかりません', `舞台のワールド "${sc.worldId}" が見つからない`);
   else if (world.id !== sc.worldId) bad('basic', '舞台の世界が、いま選んでいる世界と違います', `worldId "${sc.worldId}" と渡されたワールド "${world.id}" が違う`);
 
-  if (sc.incidents !== undefined && !Array.isArray(sc.incidents)) bad('basic', '起きている異変の書き方が読めません', 'incidents（起きている異変）は配列');
+  if (sc.incidents !== undefined && !Array.isArray(sc.incidents)) bad('basic/incidents', '起きている異変の書き方が読めません', 'incidents（起きている異変）は配列');
   const picked = listOf(sc.incidents);
-  if (picked.length > MAX_INCIDENTS) bad('basic', `起きている異変は${MAX_INCIDENTS}つまでです`, `起きている異変は${MAX_INCIDENTS}つまで`);
-  if (world) for (const id of picked) if (!incidentsOf(world).some((x) => x.id === id)) bad('basic', '起きている異変に、この世界にないものが混じっています', `起きている異変 "${id}" が、舞台のワールドにない`);
+  if (picked.length > MAX_INCIDENTS) bad('basic/incidents', `起きている異変は${MAX_INCIDENTS}つまでです`, `起きている異変は${MAX_INCIDENTS}つまで`);
+  if (world) for (const id of picked) if (!incidentsOf(world).some((x) => x.id === id)) bad('basic/incidents', '起きている異変に、この世界にないものが混じっています', `起きている異変 "${id}" が、舞台のワールドにない`);
 
   let base = ctx;
   if (world) {
@@ -438,7 +447,7 @@ export function checkScenario(ctx, scenario, world) {
   };
   const checkSkillRef = (s, at, who, w) => { if (s && !extCtx.skillIds.has(s) && !ATTRS.includes(s)) bad(at, `${who}で使う技能が、この世界にありません`, `${w}: 技能 "${s}" が未定義`); };
 
-  if (!locIds.has(sc.start?.locationId)) bad('basic', '始まりの場所が、このシナリオにありません', `start.locationId "${sc.start?.locationId}" が未定義`);
+  if (!locIds.has(sc.start?.locationId)) bad('basic/locationId', '始まりの場所が、このシナリオにありません', `start.locationId "${sc.start?.locationId}" が未定義`);
   listOf(sc.locations).forEach((l, i) => {
     const w = `場所 ${l.id}`;
     const at = `locations/${i}`;
