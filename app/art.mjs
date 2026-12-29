@@ -6,24 +6,30 @@ export const wide = (id) => `img/wide/${id}.jpg`;
 export const thumb = (id) => `img/${isHero(id) ? 'hero' : 'thumb'}/${id}.jpg`;
 const isHero = (id) => id.startsWith('hero_');
 
-/** 転生の型の絵。 */
-export const ORIGIN_ART = { native: 'village', awakened: 'awakening', reborn: 'sacred', transferred: 'platform', summoned: 'altar', possessed: 'noble', other: 'ruins' };
-/** 現代の世界で差し替えるもの（中世の村のままだと、いまの街の人に見えない）。 */
-export const MODERN_ORIGIN_ART = { native: 'shopping_street' };
-/** 転生方法に専用の絵があるもの（id は data/templates/character-gacha.json の methods）。なければ型の絵を使う。 */
-const METHOD_ART = {
+/** 転生の型の景色。ガチャの札のように、横に長い所へ敷く。 */
+const ORIGIN_SCENE = { native: 'village', awakened: 'awakening', reborn: 'sacred', transferred: 'platform', summoned: 'altar', possessed: 'noble', other: 'ruins' };
+/** 転生方法に専用の景色があるもの（id は data/templates/character-gacha.json の methods）。なければ型の景色を使う。 */
+const METHOD_SCENE = {
   animal: 'beast_dawn', corpse: 'crypt', lab_summon: 'laboratory', weapon_summon: 'laboratory', implanted: 'laboratory', bargain: 'pact', inheritance: 'pact',
 };
-/** 主人公の後ろ姿（docs/art-order-06.md）。人の札に使う。いまの街で育った人（現代の現地人）と「その他」は、まだ絵がないので景色のまま。 */
-const HERO_ART = { native: 'hero_native', awakened: 'hero_awakened', reborn: 'hero_reborn', transferred: 'hero_transferred', summoned: 'hero_summoned', possessed: 'hero_possessed' };
-/** その転生のしかたの絵。人の姿があればそれを、なければ景色を出す。 */
-export const originArt = (type, modern = false) => (modern && MODERN_ORIGIN_ART[type]) || HERO_ART[type] || ORIGIN_ART[type];
-export const methodArt = (m) => METHOD_ART[m?.id] ?? ORIGIN_ART[m?.origin];
+export const methodArt = (m) => METHOD_SCENE[m?.id] ?? ORIGIN_SCENE[m?.origin];
+
+/** 主人公の後ろ姿（docs/art-order-06.md と 07）。人の札に使う。 */
+const HERO_ART = {
+  native: 'hero_native', awakened: 'hero_awakened', reborn: 'hero_reborn', transferred: 'hero_transferred', summoned: 'hero_summoned', possessed: 'hero_possessed', other: 'hero_other',
+};
+/** 転生方法に専用の後ろ姿があるもの。獣と契約は、景色の絵のほうに姿が入っているのでそのまま使う。 */
+const METHOD_HERO = {
+  corpse: 'hero_corpse', lab_summon: 'hero_laboratory', weapon_summon: 'hero_laboratory', implanted: 'hero_laboratory',
+  animal: 'beast_dawn', bargain: 'pact', inheritance: 'pact',
+};
+/** その転生のしかたの絵。現地人は、いまの街の世界なら村人でなく街の人にする。 */
+export const originArt = (type, modern = false) => (modern && type === 'native' ? 'hero_native_modern' : HERO_ART[type]);
 /** キャラクターの札の絵。ガチャで引いた方法に専用の絵があればそれを、なければ転生のしかたの絵を出す（引いた後に転生のしかたを変えていたら、いまの方に合わせる）。 */
 export const characterArt = (ch, world) => {
   const type = ch?.origin?.type;
   const m = ch?.origin?.fate?.method;
-  return (m?.origin === type && METHOD_ART[m?.id]) || originArt(type, looksModern(world));
+  return (m?.origin === type && METHOD_HERO[m?.id]) || originArt(type, looksModern(world));
 };
 /** チートの分類の絵（id は data/rules/reincarnation.json の groups）。 */
 export const CHEAT_ART = { battle: 'cheat_battle', magic: 'cheat_magic', mind: 'cheat_mind', sense: 'cheat_sense', move: 'cheat_move', life: 'cheat_life' };
@@ -46,7 +52,7 @@ export const endingArt = (world) => (looksModern(world) ? PAGE_ART.endingModern 
 
 /** 切り抜くときに残したい位置（横%・縦%）。主役が切れないように、絵ごとに決める。3つ目は、画面いっぱいに敷くときの拡大（ふつうは要らない。主役が上の端に寄りすぎた絵を下げるのに使う）。 */
 const FOCUS = {
-  altar: [50, 22], battle: [52, 35], city: [58, 24], dungeon: [55, 40], forest: [50, 40], night: [52, 66], noble: [50, 42],
+  altar: [50, 22], battle: [52, 35], city: [58, 24], dungeon: [55, 40], forest: [50, 40], forest_night: [64, 44], night: [52, 66], noble: [50, 42],
   ruins: [40, 38], sacred: [60, 45], underworld: [45, 45], village: [55, 42], wasteland: [72, 30],
   closet_door: [46, 36], explorer_hall: [48, 14], ballroom: [60, 27], awakening: [61, 32], steam_city: [56, 16],
   dungeon_gate: [66, 34], platform: [52, 42], school: [54, 36], shopping_street: [50, 46], tokyo: [50, 34],
@@ -56,6 +62,7 @@ const FOCUS = {
   cheat_battle: [50, 40], cheat_magic: [50, 45], cheat_mind: [50, 45], cheat_sense: [50, 42], cheat_move: [52, 30], cheat_life: [50, 62],
   bg_world: [54, 33], bg_create: [70, 34], bg_create_modern: [61, 28], bg_scenario: [55, 31], bg_lobby: [78, 38], bg_lobby_modern: [50, 28],
   bg_lobby_people: [74, 34], bg_lobby_modern_people: [80, 34], bg_create_people: [81, 50], bg_ending_party: [82, 48],
+  hero_native_modern: [50, 30], hero_other: [50, 34], hero_corpse: [50, 24], hero_laboratory: [50, 32],
   hero_reborn: [50, 22], hero_transferred: [50, 26], hero_summoned: [50, 26], hero_possessed: [50, 30], hero_native: [55, 26], hero_awakened: [55, 14],
   bg_fate: [52, 32], bg_ending: [66, 31], bg_down: [56, 12, 1.4], bg_road: [60, 30],
 };

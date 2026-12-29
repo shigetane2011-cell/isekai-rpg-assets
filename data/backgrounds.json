@@ -16,6 +16,13 @@
       "thumb": "img/thumb/forest.jpg"
     },
     {
+      "id": "forest_night",
+      "file": "forest_night.jpg",
+      "label": "夜の森",
+      "wide": "img/wide/forest_night.jpg",
+      "thumb": "img/thumb/forest_night.jpg"
+    },
+    {
       "id": "night",
       "file": "night.jpg",
       "label": "夜の野営（たき火を囲む人たち）",
@@ -450,6 +457,26 @@
       "id": "hero_awakened",
       "file": "hero_awakened.jpg",
       "label": "力に目覚めた人の後ろ姿"
+    },
+    {
+      "id": "hero_native_modern",
+      "file": "hero_native_modern.jpg",
+      "label": "いまの街で育った人の後ろ姿"
+    },
+    {
+      "id": "hero_other",
+      "file": "hero_other.jpg",
+      "label": "どこから来たか分からない人の後ろ姿"
+    },
+    {
+      "id": "hero_corpse",
+      "file": "hero_corpse.jpg",
+      "label": "屍として目覚めた人の後ろ姿"
+    },
+    {
+      "id": "hero_laboratory",
+      "file": "hero_laboratory.jpg",
+      "label": "研究所で目を覚ました人の後ろ姿"
     }
   ],
   "faces": [
@@ -502,6 +529,31 @@
       "id": "child",
       "file": "face_child.jpg",
       "label": "現代の子ども、黄色い帽子の男の子"
+    },
+    {
+      "id": "scholar",
+      "file": "face_scholar.jpg",
+      "label": "眼鏡の老学者、七十代の男"
+    },
+    {
+      "id": "healer",
+      "file": "face_healer.jpg",
+      "label": "村の治療師、三十代の女"
+    },
+    {
+      "id": "noble",
+      "file": "face_noble.jpg",
+      "label": "身なりのいい貴族、五十代の女"
+    },
+    {
+      "id": "informant",
+      "file": "face_informant.jpg",
+      "label": "裏通りの情報屋、四十代の男"
+    },
+    {
+      "id": "student",
+      "file": "face_student.jpg",
+      "label": "現代の高校生、女の子"
     }
   ]
 }
