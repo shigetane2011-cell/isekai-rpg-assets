@@ -784,9 +784,9 @@ function endFacts(s, log) {
   const text = log.map((e) => [e.action, e.resultText, e.narration].filter(Boolean).join(' ')).join('\n');
   const said = (def) => callings(def.name).some((x) => text.includes(x)) || (!!def.stranger && text.includes(def.stranger));
   const call = (def) => { const n = nameNow(def, log); return n === def.name ? n : `${n}（名前は、まだ聞いていない）`; };
-  const known = s.scenario.npcs.map((def) => ({ def, rt: s.npcs[def.id] })).filter(({ def }) => said(def));
-  const met = known.filter(({ def, rt }) => rt && (!s.met || s.met.includes(def.id)));
   const with_ = (def, rt) => rt.tamed || follows(s, def);
+  const known = s.scenario.npcs.map((def) => ({ def, rt: s.npcs[def.id] })).filter(({ def, rt }) => said(def) || (rt?.status === 'active' && with_(def, rt)));
+  const met = known.filter(({ def, rt }) => rt && (!s.met || s.met.includes(def.id)));
   const here = met.filter(({ rt }) => rt.status === 'active' && rt.location === s.location)
     .map(({ def, rt }) => `- ${call(def)}（${ATTITUDE_NAME[rt.attitude] ?? rt.attitude}${with_(def, rt) ? `・${lead}について来ている` : ''}）。${short(def.public, 80)}${def.motivation ? `　したいこと: ${short(def.motivation, 60)}` : ''}`);
   const apart = met.filter(({ rt }) => !(rt.status === 'active' && rt.location === s.location)).map(({ def, rt }) => `- ${call(def)}: ${rt.dead ? '死んだ' : rt.status === 'defeated' ? '倒れた' : rt.status === 'gone' ? `${rt.left ? `${rt.left}に` : ''}${rt.went ? `「${rt.went}」へ` : ''}立ち去った` : `「${place(rt.location)}」にいる`}（${ATTITUDE_NAME[rt.attitude] ?? rt.attitude}）`);
@@ -795,10 +795,11 @@ function endFacts(s, log) {
   const learnt = s.revealedClues.filter((id) => clues.has(id) && !clues.get(id).past).slice(-24).map((id) => `- ${s.clueOwner?.[id] ? `【${nameOf(s, s.clueOwner[id])}だけが知る】` : ''}${clues.get(id).text}`);
   const pacts = (s.pacts ?? []).map((p) => `- ${p.with ? nameOf(s, p.with) : s.scenario.npcs.find((n) => n.id === p.npc)?.name}と${nameOf(s, p.pid)}の約束: ${p.text || '（中身は、これまでの出来事を参照）'}`);
   const parted = Object.values(s.pcs ?? {}).filter((pc) => pc.away).map((pc) => pc.name || '名前なし');
-  return `- いる場所と時刻: ${currentLocation(s).name}、${clockOf(s)}
+  return `- いる場所: ${currentLocation(s).name}
+- 時刻の控え: ${clockOf(s)}（最後の本文がもっと進んでいれば、本文のほうに合わせる）
 - たどった場所: ${routeOf(s, log).join(' → ') || '—'}${parted.length ? `\n- 途中で一行と別れた仲間（そのあとのことは分からない）: ${parted.join('、')}` : ''}
 
-### いま、ここに一緒にいる人${here.some((x) => x.includes('したいこと: ')) ? '（「したいこと」は、その人のすることで見せる。訳を説明しない。まだ隠していることなら、出さない）' : ''}
+### いま、ここに一緒にいる人${here.some((x) => x.includes('したいこと: ')) ? '（様子は、最後の本文のほうが新しい。「したいこと」は、その人のすることで見せ、訳を説明しない。まだ隠していることなら、出さない）' : ''}
 ${here.join('\n') || '- （だれもいない）'}
 
 ### ここにはいない人（${lead}と一緒にいたことにしない。連れてきたことにもしない）

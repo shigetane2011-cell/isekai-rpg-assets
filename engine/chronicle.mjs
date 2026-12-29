@@ -104,11 +104,12 @@ export function lastLine(log) {
   return line.length > LAST ? `${line.slice(0, LAST - 1)}…` : line;
 }
 
-/** 文に出てきそうな、その人の呼び方（「グレタ婆さん（薬師）」なら「グレタ婆さん」「グレタ」）。 */
+/** 文に出てきそうな、その人の呼び方（「グレタ婆さん（薬師）」なら「グレタ婆さん」「グレタ」、「荷役機ヨイチ」なら「ヨイチ」、「石塚のおばちゃん」なら「石塚」も）。 */
 export function callings(name) {
   const full = name.replace(/[（(].*$/, '').trim();
-  const bare = full.replace(/(さん|様|殿|ちゃん|くん|君|婆さん|爺さん|婆|爺|先生|隊長|村長)$/, '');
-  return [...new Set([full, bare, ...full.split(/[・\s]/)])].filter((x) => x.length > 1);
+  const bare = full.replace(/(さん|様|殿|ちゃん|くん|君|婆さん|爺さん|婆|爺|老人|先生|隊長|村長|親方|船長|神父|司祭|神官|巡査|博士|夫人|姫)$/, '');
+  const core = /[^ァ-ヴー・\s]([ァ-ヴー]{2,})$/.exec(bare) ?? /^(.{2,})の(?:お|小)?(?:ば|じ|母|父|兄|姉)/.exec(full);
+  return [...new Set([full, bare, core?.[1], ...full.split(/[・\s]/)])].filter((x) => x?.length > 1);
 }
 
 /**

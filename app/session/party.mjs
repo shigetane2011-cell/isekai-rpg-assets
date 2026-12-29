@@ -246,7 +246,7 @@ export function newsText(entries) {
   const who = list([...new Set(acts.map((e) => e.who))]);
   const clash = entries.findLast((e) => e.type === 'clash');
   const duel = entries.findLast((e) => e.duel)?.duel;
-  const text = entries.some((e) => e.type === 'ending') ? '冒険が結末を迎えました' : clash ? `対決の第${clash.turn}巡が終わりました` : duel ? `${duel}が対決を始めました` : acts.length < entries.length ? '新しい出来事があります'
+  const text = entries.some((e) => e.type === 'ending') ? '冒険が終わりました' : clash ? `対決の第${clash.turn}巡が終わりました` : duel ? `${duel}が対決を始めました` : acts.length < entries.length ? '新しい出来事があります'
     : acts.every((e) => ['ooc', 'refuse'].includes(e.type)) ? `GMが${who}に答えました` : `${who}の行動が終わりました`;
   return `${text}。読む`;
 }
