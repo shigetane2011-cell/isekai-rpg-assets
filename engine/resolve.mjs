@@ -4,7 +4,7 @@ import { packPast, lineOf } from './chronicle.mjs';
 import { check, rollDice, defaultRng } from './dice.mjs';
 import { buildRules, derivedValues, skillValue, skillDef, grantedTraits, chosenParry, traitCost } from './points.mjs';
 import { worldExtension } from './validate.mjs';
-import { improvise, install, named, applyImprov, part, personOf, placeTo, lastPlace, ROLLED, IMPROV_KEYS } from './improv.mjs';
+import { improvise, install, named, applyImprov, part, personOf, placeTo, ROLLED, IMPROV_KEYS } from './improv.mjs';
 import { evalCond } from './cond.mjs';
 import {
   ownedEffect, checkBonus, checkParts, resistParts, usesLeft, markUsed, powersOf, whyNot, pay, addMark, rollMod, markLine, tickMarks, passNight, betterRoll, resistBonus,
