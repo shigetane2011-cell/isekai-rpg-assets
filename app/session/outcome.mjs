@@ -234,6 +234,7 @@ function changes(rules, was, s, eff, told, here = was) {
     if (pc.state.held !== old.state.held) add(pc.state.held ? `${to}${pc.state.held}` : `${to}自由に動けるようになった`, pc.state.held ? 'bad' : 'good');
     for (const m of fresh(old, pc)) add(`${to}${markText(m)}`, markTone(m));
     const [a, b] = [bag(old), bag(pc)];
+    for (const x of eff?.applied ?? []) if (x.rest && x.from && (!party || (x.to ?? s.actor) === id)) { a.delete(x.from); b.delete(x.takeItem); } // 一部を使って、別の品に分けた分。下で「使った」とだけ書く
     for (const [item, n] of b) {
       const more = n - (a.get(item) ?? 0);
       if (more > 0 && !told.includes(gear(item))) add(`${to}${gear(item)}${more > 1 ? `を${more}つ` : 'を'}${eff?.applied.some((x) => x.giveItem === item && x.back) ? '取り戻した' : '手に入れた'}`, 'good');

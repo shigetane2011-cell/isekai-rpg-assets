@@ -274,8 +274,8 @@ export function install(s, made) {
 function bring(s, id, where) {
   const def = s.scenario.npcs.find((n) => n.id === id);
   const { went: _w, left: _l, unseen: _u, ...old } = s.npcs[id] ?? { hp: hpOf(def), attitude: def.attitude ?? 'neutral' };
-  if (old.follows === false) delete old.follows; // 待たせていた人も、来たなら、また一緒に動く
   s.npcs[id] = { ...old, location: where, status: 'active' };
+  rejoin(s, id); // 待たせていた人も、来たなら、また一緒に動く
 }
 
 /** 配下か、シナリオに書いてある同行の条件がそろっている人か。印がなくても、ついて歩く。 */
@@ -332,9 +332,9 @@ export function nextMorning(s) {
 
 /**
  * 描写の効果のうち、即興で起きたことを検証して適用する。{ applied } か { why }。
- * turn は1回の描写の間の数え（空の {} を渡して使い回す）。to は品を受け取るPC。secret は、卓で仲間に隠れてした行動の描写か。
+ * turn は1回の描写の間の数え（空の {} を渡して使い回す）。to は品を受け取るPC。secret は、卓で仲間に隠れてした行動の描写か。passed は、この行動で通った場所のid。
  */
-export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = false, secret = false } = {}) {
+export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = false, secret = false, passed = [] } = {}) {
   const sc = s.scenario;
   const here = placeOf(s, s.location);
   if ('learn' in e) {
@@ -356,7 +356,8 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
   }
   if ('outdated' in e) {
     const c = sc.locations.flatMap((l) => l.clues ?? []).find((x) => x.id === e.outdated || same(x.text, text(e.outdated, 140)));
-    if (!c?.made || !s.revealedClues.includes(c.id)) return { why: '話の中で分かったことではない' };
+    if (!c) return { why: '知らない手がかり' };
+    if (c.setsFlag && !s.revealedClues.includes(c.id)) return { why: 'まだ見つけていない、この先の道に関わる手がかり' };
     if (c.past) return { why: 'もう、済んだことになっている' };
     c.past = true;
     return { applied: { outdated: c.id } };
@@ -406,8 +407,8 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     const at = e.at ? placeOf(s, placeTo(s, { to: e.at })) : here;
     if (!at) return { why: '知らない場所' };
     if (!now && !secret) return { why: '場所の様子が空' };
-    if (now && at === here) showNow(at, now); else if (now) at.unseen = now; // いない場所のことは、次に着いたときに見える
-    if (secret) at.secret = secret;
+    if (now && (at === here || passed.includes(at.id) || e.seen === true)) { showNow(at, now); delete at.unseen; } else if (now) at.unseen = now; // 見ていない場所のことは、次に着いたときに見える
+    if (secret) Object.assign(at, { secret, renewed: true }); else delete at.renewed; // renewed は、秘密もいまの様子に合わせて書き直してあるか
     return { applied: { placeNow: at.id } };
   }
   if ('newItem' in e) {
