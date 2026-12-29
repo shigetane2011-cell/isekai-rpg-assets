@@ -143,17 +143,18 @@ export function selfPane(rules, s, write) {
     everything(rules, pc, skills));
 }
 
-/** 自分が見つけた手がかりの文。ひそかに見つけたものは、見つけた本人にだけ見せる。 */
-export function cluesOf(s, me) {
+/** 自分が見つけた手がかりの文。ひそかに見つけたものは、見つけた本人にだけ見せる。past なら、事情が変わって、もう当てはまらなくなったもの。 */
+export function cluesOf(s, me, past = false) {
   const all = s.scenario.locations.flatMap((l) => l.clues ?? []);
-  return s.revealedClues.filter((id) => !s.clueOwner?.[id] || s.clueOwner[id] === me).map((id) => all.find((c) => c.id === id)?.text).filter(Boolean);
+  return s.revealedClues.filter((id) => !s.clueOwner?.[id] || s.clueOwner[id] === me).map((id) => all.find((c) => c.id === id)).filter((c) => c && !!c.past === past).map((c) => c.text).filter(Boolean);
 }
 
-/** 手がかりの一覧。長くなったら、前に見つけた分を畳む。 */
-function clueList(clues, most = 8) {
+/** 手がかりの一覧。長くなったら、前に見つけた分を畳む。済んだことは、いつも畳む。 */
+function clueList(clues, past, most = 8) {
   const list = (items) => h('ul', { class: 'plain clues' }, items.map((t) => h('li', {}, t)));
-  if (clues.length <= most + 2) return list(clues);
-  return [h('details', { class: 'older', 'data-key': 'older-clues' }, h('summary', {}, `前に見つけた分（${clues.length - most}）`), list(clues.slice(0, -most))), list(clues.slice(-most))];
+  const fold = (key, name, items) => (items.length ? h('details', { class: 'older', 'data-key': key }, h('summary', {}, `${name}（${items.length}）`), list(items)) : null);
+  const cut = clues.length > most + 2 ? clues.length - most : 0;
+  return [fold('older-clues', '前に見つけた分', clues.slice(0, cut)), cut < clues.length ? list(clues.slice(cut)) : null, fold('past-clues', 'もう済んだこと', past)];
 }
 
 /** いまの場面：体の具合、居合わせた者とその様子、行ける場所（押すと、行動の欄に入る）、見つけた手がかり。終わった冒険では、手がかりだけ。mine は自分のPCがいるか。 */
@@ -165,9 +166,10 @@ export function scenePane(rules, s, { log, me, mine, write }) {
   const ways = exitsOf(s).filter((x) => x.open || x.hidden === false);
   const hide = veil(s, log, me); // まだ名乗っていない人は、目当てや手がかりの文でも、名乗る前の呼び方で書く
   const clues = hide(cluesOf(s, me));
+  const past = hide(cluesOf(s, me, true));
   const aim = over || (isParty(s) && !mine) ? null : hide(aimOf(s, isParty(s) ? me : undefined));
   const states = mine && !over ? conditionRows(rules, s) : null;
-  if (over && !clues.length) return null;
+  if (over && !clues.length && !past.length) return null;
   return h('div', { class: 'sec' }, states,
     aim ? [h('h3', {}, 'いまの目当て'), h('p', { class: 'aim' }, aim)] : null,
     over ? null : [h('h3', {}, 'この場にいる者'),
@@ -180,7 +182,7 @@ export function scenePane(rules, s, { log, me, mine, write }) {
       ways.length ? h('ul', { class: 'plain exits' }, ways.map((x) => h('li', { class: x.open ? '' : 'closed' },
         x.open && write ? h('button', { type: 'button', class: 'filter go', onclick: () => write(goText(s, x.label)) }, goText(s, x.label)) : `${x.label}${x.open ? '' : '（まだ通れない）'}`)))
         : h('p', { class: 'hint' }, 'まだ見つかっていない')],
-    clues.length ? [h('h3', {}, '見つけた手がかり'), clueList(clues)] : null);
+    clues.length || past.length ? [h('h3', {}, '見つけた手がかり'), clueList(clues, past)] : null);
 }
 
 /** この世界のこと：誰でも知っていること、言葉の意味、場所。場所の様子は、行ったことのある所だけ。 */

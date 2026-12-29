@@ -108,7 +108,11 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     done.push({ adj: step, res });
     if (res.moved) here = structuredClone(s);
     if (more.length) {
-      const why = signal?.aborted ? 'over' : whyStop(rules, from, s, step, res, more[0], { told: texts.length, seen, secret, rolled: done.some((x) => ROLLED.includes(x.adj.kind)) });
+      const why = signal?.aborted ? 'over' : whyStop(rules, from, s, step, res, more[0], { told: texts.length, seen, secret, rolled: done.some((x) => ROLLED.includes(x.adj.kind) && ['success', 'hit'].includes(x.res.outcome)) });
+      if (!why && res.outcome === 'failure') { // 失うものと引きかえに、先へ進んだ。別のやり方で節目を成り立たせるのは、うまくいったときだけ
+        res.paid = step.anyway;
+        for (const x of more) if (x.ways && !ROLLED.includes(x.kind)) { x.sets = x.sets.filter((id) => !(id in x.ways)); delete x.ways; }
+      }
       if (why) { stopped = { why, left: more.filter((x) => !x.hop).map((x) => stepName(s, x)).filter(Boolean) }; break; }
     }
     seen.add(s.location);

@@ -7,7 +7,7 @@ import {
 import { evalCond } from './cond.mjs';
 import { derivedValues } from './points.mjs';
 import { gain } from './gear.mjs';
-import { install, placeTo, ROLLED } from './improv.mjs';
+import { install, placeTo, tidyMove, ROLLED } from './improv.mjs';
 
 /** 1回の手番で進める段の数（通り抜けるだけの場所は数えない）。複数人の卓では、ほかの人の出番を飛ばさないように短くする。 */
 const MOST = { solo: 5, party: 2 };
@@ -52,7 +52,7 @@ function hops(s, raw) {
   const way = reachable(s).find((x) => x.id === to)?.path;
   if (!way) return [raw];
   const { power, urges, breaksPact, used, satisfies, cast, ...rest } = raw; // 添えた力や、欠点の衝動は、最初の一歩にだけはたらく。着いた先に出てくる人は、最後の一歩で
-  return way.map((id, i) => ({ ...rest, ...(i ? {} : { power, urges, breaksPact, used, satisfies }), ...(i < way.length - 1 ? { summary: '', sets: undefined, hop: true } : { cast }), move: { to: id, ...(raw.move.with ? { with: raw.move.with } : {}) } }));
+  return way.map((id, i) => ({ ...rest, ...(i ? {} : { power, urges, breaksPact, used, satisfies }), ...(i < way.length - 1 ? { summary: '', sets: undefined, hop: true } : { cast }), move: { to: id, ...(raw.move.with ? { with: raw.move.with } : {}), ...(raw.move.without && !i ? { without: raw.move.without } : {}) } }));
 }
 
 /** うまくいったものとして、段のあとの状態を下書きする（次の段の点検にだけ使う）。 */
@@ -60,7 +60,7 @@ function supposing(rules, s, adj) {
   const v = structuredClone(s);
   const res = blankResult(adj.kind);
   if (adj.made) install(v, adj.made);
-  if (adj.kind === 'move') { moveTo(v, adj.move.to, adj.move.with); res.moved = adj.move.to; }
+  if (adj.kind === 'move') { moveTo(v, adj.move.to, adj.move.with, adj.move.without); res.moved = adj.move.to; }
   for (const f of adj.sets ?? []) v.flags[f] = true;
   for (const x of adj.trade?.buy ?? []) gain(rules, v.pc, x.id, x.qty, false);
   const foe = adj.attack?.target ?? (adj.spell?.form === 'attack' ? adj.spell.target : null);
@@ -78,7 +78,7 @@ function supposing(rules, s, adj) {
  * lenient は、差し戻した後の点検か（来られない人の分などは捨てて、行動だけを通す）。
  */
 export function sanitizeSteps(rules, s, raw, { lenient = false } = {}) {
-  const own = (r) => ({ ...r, then: undefined, made: undefined, hop: undefined }); // made と hop は、ここで付ける印なので、GMの返事にあっても使わない
+  const own = (r) => tidyMove({ ...r, then: undefined, made: undefined, hop: undefined }); // made と hop は、ここで付ける印なので、GMの返事にあっても使わない
   const tally = {}; // 1回の行動で作り足した数は、続きの段まで通して数える
   const inspect = (v, r, rolled) => { const out = sanitizeAdjudication(rules, v, r, { rolled, tally, lenient }); if (r?.hop && out.adj) out.adj.hop = true; return out; };
   const then = Array.isArray(raw?.then) ? raw.then : raw?.then ? [raw.then] : [];
@@ -141,7 +141,7 @@ const idle = (s, res) => (isParty(s) ? presentNpcs(s).filter(({ rt }) => rt.atti
 export function whyStop(rules, was, s, adj, res, next, { told = 0, seen = new Set(), secret = false, rolled = false } = {}) {
   if (s.ending || s.status !== 'active' || res.rewound || !standing(s.pc)) return 'over';
   if (res.urgeFailed) return 'urge';
-  if (!['success', 'hit'].includes(res.outcome)) return 'failed';
+  if (!['success', 'hit'].includes(res.outcome) && !(adj.anyway && res.outcome === 'failure')) return 'failed'; // 失うものを決めてある段なら、失敗しても先へ進む
   // 敵がいれば1つずつ。ただし、動きを封じるなどして手を出されなかったのなら、その隙に離れるところまでは続けられる
   if (hasHostile(s) && !(next.kind === 'move' && adj.kind !== 'move' && idle(s, res))) return 'danger';
   if (s.location !== (adj.kind === 'move' ? adj.move.to : was.location)) return 'swept';

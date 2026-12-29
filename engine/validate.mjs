@@ -511,6 +511,7 @@ export function checkScenario(ctx, scenario, world) {
     else if (t.type === 'flag') checkCond(t.condition, at, who, w);
     else if (!['enterLocation', 'npcDefeated', 'flag', 'time', 'round'].includes(t.type)) bad(at, `${who}がいつ起きるのか読めません`, `${w}: trigger.type "${t.type}" が不正`);
     if (t.at !== undefined && !locIds.has(t.at)) bad(at, `${who}の起きる場所がありません`, `${w}: trigger.at "${t.at}" が未定義`);
+    if (t.with !== undefined && !npcIds.has(t.with)) bad(at, `${who}に出てくる人がいません`, `${w}: trigger.with "${t.with}" が未定義`);
     checkEffects(ev.effects, at, who, w);
   });
   if (!listOf(sc.endings).length) bad('endings', '結末が1つもありません', '結末（endings）が1つもない');

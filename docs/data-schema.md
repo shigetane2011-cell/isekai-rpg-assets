@@ -348,7 +348,7 @@
 { "not": 条件 }
 ```
 
-効果は配列で書く。`setFlag` / `value`、`moveParty`、`giveItem` / `to`、`takeItem`、`spawnNpc` / `at`、`npcAttitude` / `value`、`npcLeaves`（NPCがその場から去る。倒れているNPCには効かない）、`damage` / `to` / `armor`、`money` がある。`spawnNpc` は、すでにいるNPCを別の場所へ移すときにも使える（HPと態度は初めの値に戻る）。
+効果は配列で書く。`setFlag` / `value`、`moveParty`、`giveItem` / `to`、`takeItem`、`spawnNpc` / `at`、`npcAttitude` / `value`、`npcLeaves`（NPCがその場から去る。倒れているNPCには効かない）、`damage` / `to` / `armor`、`money` がある。`spawnNpc` は、すでにいるNPCを別の場所へ移すときにも使える（HPと態度は初めの値に戻る。PCの連れなら、連れのまま動かす）。死んだNPCは出てこない。
 
 ### 出来事
 
@@ -357,7 +357,7 @@
   "gmText": "AIへの説明", "effects": [{ "setFlag": "rat_driven_off", "value": true }] }
 ```
 
-`trigger.type` は `enterLocation`（場所に入った）、`flag`（条件を満たした）、`npcDefeated`（NPCを倒した）、`time`（時刻）、`round`（行動の回数が `round` の数に達した。複数人の卓では、全員がひと通り行動して1回と数える）。`time` と `round` の出来事が、ある場所にPCがいてこそのもの（目の前で品を渡される、など）なら、`at` にその場所のidを書く。PCがよそにいたときは、品を渡さず、離れた所で起きたこととしてGMに伝える。1回だけの出来事には `once: true` を付ける。発火の判定はコードが行い、`gmText` をAIに渡して描写させる。
+`trigger.type` は `enterLocation`（場所に入った）、`flag`（条件を満たした）、`npcDefeated`（NPCを倒した）、`time`（時刻）、`round`（行動の回数が `round` の数に達した。複数人の卓では、全員がひと通り行動して1回と数える）。出来事が、ある場所にPCがいてこそのもの（目の前で品を渡される、など）なら `at` にその場所のidを、だれかのそばにいてこそのもの（手を握られる、など）なら `with` にその人のidを書く。PCがそこにいなかったときは、品を渡さず、離れた所で起きたこととしてGMに伝える。1回だけの出来事には `once: true` を付ける。発火の判定はコードが行い、`gmText` をAIに渡して描写させる。
 
 ### 結末
 
@@ -376,13 +376,13 @@
 
 セッションの状態は `engine/resolve.mjs` の `initSession` が作る。主な項目は、写したワールド（`world`）とシナリオ（`scenario`）とその版、写したキャラクター（`pc`、現在のHP・MP・持ち物を含む）、現在地、フラグ、NPCの状態（HP・態度・場所・倒れたか）、発見した手がかり、発火した出来事、判定済みの危険、行動回数、会った人（`met`）、触れた品と金（`touched`。描写の効果で二重に動かさないため）、日付と時刻（`day` / `time`）、最後の描写の終わりの1文（`lastLine`。冒険の一覧の「続きから」に出す）、ほかの冒険から伝わった変化（`news`）、あらすじ、次の描写に回す出来事、結末である。
 
-GMが即興で作り足した物は、写したシナリオ（`scenario`）に `made: true` を付けて書き加える（idは `made_place1` のような形）。ほかに、行動の数（`turns`）、話の節目が動いていない回数（`adrift`）、GMの手帳（`plan: { aims: { PCのid: 目当て }, next }`。1人用のidは `pc`）、申し出ている結末（`closing: { title, text }`）と、断ったあと次に申し出てよくなる回（`closingAfter`）を持つ。どれも、なければ無いものとして扱うので、前の版の冒険もそのまま続けられる。
+GMが即興で作り足した物は、写したシナリオ（`scenario`）に `made: true` を付けて書き加える（idは `made_place1` のような形）。ほかに、行動の数（`turns`）、話の節目が動いていない回数（`adrift`）、GMの手帳（`plan: { aims: { PCのid: 目当て }, next, open: [片づいていないこと] }`。1人用のidは `pc`）、申し出ている結末（`closing: { title, text }`）と、断ったあと次に申し出てよくなる回（`closingAfter`）を持つ。どれも、なければ無いものとして扱うので、前の版の冒険もそのまま続けられる。
 
 ログの1件は、種類（`intro` / `action` / `ooc` / `refuse` / `system` / `ending`）、行動文、裁定、出目、結果の要約、描写、採用した効果と採用しなかった効果（理由つき）を持つ。画面に見せるために、次の項目が加わる（前の版で保存した記録にはない。なくても表示できる）。
 
 | 項目 | 中身 |
 |---|---|
-| `outcome` | 行動の結論 `lines` と変わったこと `chips`（どちらも `{ t: 文, tone: good / bad / clue / 空 }`）。場所を移ったら、着いた場所 `place: { id, name, when }` |
+| `outcome` | 行動の結論 `lines` と変わったこと `chips`（どちらも `{ t: 文, tone: good / bad / clue / 空 }`）。場所を移ったら、着いた場所 `place: { id, name, when }`。描写の効果で変わった分は `after` に分け、本文のあとに出す（読む前に中身が見えないように）。話の中で分かったことには `noted: true` が付き、「手がかりを書きとめた」に畳む |
 | `meets` | この記録で初めて名前が出た、その場にいる人の `id` の列。描写の横に顔の絵を出すのに使う（顔の絵のある人だけ） |
 | `adj` | GMの裁定。1回の行動で続けてしたことは `adj.then` に、実際にした分だけを順に持つ（中身は `adj` と同じ形）。`sets` は、うまくいったときに立てるフラグのid |
 | `via` | 1回の行動で通り抜けた場所のidの列。足どりに数える |

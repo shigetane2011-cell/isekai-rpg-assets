@@ -242,14 +242,14 @@ function effectText(e) {
   if ('handItem' in e) return `${view.rules.equipment.get(e.handItem)?.name ?? e.handItem}を${view.s.pcs?.[e.to]?.name ?? e.to}に渡した`;
   if ('handMoney' in e) return `${coins(view.s.world, e.handMoney)}を${view.s.pcs?.[e.to]?.name ?? e.to}に渡した`;
   if (e.memento) return `${e.takeItem}を手放した`;
-  if ('takeItem' in e) return `${view.rules.equipment.get(e.takeItem)?.name ?? e.takeItem}を失った`;
+  if ('takeItem' in e) return `${view.rules.equipment.get(e.takeItem)?.name ?? e.takeItem}${e.used ? 'がなくなった' : 'を失った'}`;
   const npc = (id) => view.s.scenario.npcs.find((n) => n.id === id);
   if ('npcAttitude' in e) return `${npcName(e.npcAttitude)}の態度：${attitudeName(npc(e.npcAttitude), e.value)}`;
-  if ('npcLeaves' in e) return `${npcName(e.npcLeaves)}が${e.dead ? '死んだ' : e.to ? 'この場を離れた' : '去った'}`;
+  if ('npcLeaves' in e) return e.afar ? '' : `${npcName(e.npcLeaves)}が${e.dead ? '死んだ' : e.to ? 'この場を離れた' : '去った'}`;
   if ('held' in e) return e.held ? `${to}${e.held}` : `${to}自由に動けるようになった`;
   if ('time' in e) return `${e.time}になった`;
   if ('npcComes' in e) return `${npcName(e.npcComes)}が現れた`;
   if ('npcFollows' in e) return `${npcName(e.npcFollows)}が${e.value ? '一緒に来ることになった' : '離れた'}`;
-  if ('money' in e) return `${to}${coins(view.s.world, Math.abs(e.money))}${e.money > 0 ? 'を受け取った' : 'が減った'}`;
+  if ('money' in e) return `${to}${e.for ? `${e.for}：` : ''}${coins(view.s.world, Math.abs(e.money))}${e.money > 0 ? 'を受け取った' : e.for ? 'を払った' : 'が減った'}`;
   return '';
 }

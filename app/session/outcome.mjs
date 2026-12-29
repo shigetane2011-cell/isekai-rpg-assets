@@ -110,7 +110,7 @@ function verdict(rules, s, adj, res) {
   const name = (id) => npcDef(s, id)?.name ?? (s.pcs?.[id] ? s.pcs[id].name || '名前なし' : '相手');
   const ok = ['success', 'hit'].includes(res.outcome);
   const by = res.opposedRoll?.show; // 相手が振った判定
-  const beaten = !by?.won ? '' : res.opposedRoll.success ? `（${by.by}の${by.what.replace(/^抵抗（(.+)）$/, '$1')}が上回った）` : '（相手も失敗したが、こちらのしくじりのほうが大きかった）';
+  const beaten = !by?.won ? '' : res.opposedRoll.success ? `（${by.by}の${by.what.replace(/^抵抗（(.+)）$/, '$1')}${res.mainRoll?.success && res.mainRoll.margin === res.opposedRoll.margin ? 'と互角。引き分けは、仕掛けた側の負け' : 'が上回った'}）` : '（相手も失敗したが、こちらのしくじりのほうが大きかった）';
   // 自分が与えた傷を、相手ごとにまとめる（配下が与えた分は、配下の手番として書く）
   const sum = new Map();
   for (const x of res.hpChanges) if (x.who !== 'pc' && x.raw !== undefined) sum.set(x.who, (sum.get(x.who) ?? 0) - x.delta);
@@ -156,6 +156,9 @@ function verdict(rules, s, adj, res) {
 
 // ---------- 敵と配下の手番、倒れた者 ----------
 
+/** 場所の危険を、何でしのいだか [しのいだ, しのげなかった]。 */
+const DANGER = { will: ['心を引かれたが、踏みとどまった', '心を引かれて、足が止まらなかった'], per: ['危ないものに、先に気づいた', '危ないものに、気づくのが遅れた'], iq: ['危ない仕掛けを見抜いた', '危ない仕掛けを見抜けなかった'] };
+
 function around(s, adj, res) {
   const out = [];
   const npc = (id) => npcDef(s, id)?.name;
@@ -165,7 +168,7 @@ function around(s, adj, res) {
   const told = res.notes.join('\n');
   const mine = own ? res.hpChanges.filter((x) => x.who !== 'pc' && x.raw !== undefined && !(res.allyActions ?? []).some((a) => a.target === x.who)).map((x) => x.who) : [];
   for (const id of res.defeated) if (!mine.includes(id) && !told.includes(`${npc(id)}は気を失った`) && !told.includes(`${npc(id)}の命が尽きた`)) out.push({ t: `${npc(id)}は倒れた`, tone: s.npcs[id]?.attitude === 'hostile' ? 'good' : '' });
-  if (res.hazards.length) out.push(res.hazards.every((x) => x.success) ? { t: '足もとの危ない所は、うまく切り抜けた', tone: 'good' } : { t: '危ない所を避けられなかった', tone: 'bad' });
+  for (const x of res.hazards) { const [yes, no] = DANGER[x.by] ?? ['危ない所は、うまく切り抜けた', '危ない所を避けられなかった']; out.push(x.success ? { t: yes, tone: 'good' } : { t: no, tone: 'bad' }); }
   for (const a of res.npcActions.filter((x) => x.hit)) {
     const where = `${npc(a.npc)}の${a.attack}が${a.head ? '頭に' : ''}あた`;
     out.push(a.damage ? { t: `${where}り、${who(a.target)}${a.damage}の傷を負った`, tone: 'bad' } : { t: `${where}ったが、防具のおかげで傷はなかった`, tone: 'good' });
@@ -236,11 +239,13 @@ function changes(rules, was, s, eff, told, here = was) {
     }
     for (const [item, n] of a) {
       const left = b.get(item) ?? 0;
-      if (left < n && !told.includes(gear(item))) add(`${to}${gear(item)}${eff?.applied.some((x) => x.takeItem === item) ? 'を失った' : 'が減った'}${left ? `（残り${left}）` : ''}`, eff?.applied.some((x) => x.takeItem === item) ? 'bad' : '');
+      if (left < n && !told.includes(gear(item))) { const lost = eff?.applied.find((x) => x.takeItem === item); add(`${to}${gear(item)}${lost?.used ? 'がなくなった' : lost ? 'を失った' : 'が減った'}${left ? `（残り${left}）` : ''}`, lost && !lost.used ? 'bad' : ''); }
     }
     for (const k of old.keepsakes ?? []) if (!(pc.keepsakes ?? []).some((x) => x.name === k.name && x.scenarioId === k.scenarioId)) add(`${to}${k.name}を手放した`);
     const money = (pc.money ?? 0) - (old.money ?? 0);
-    if (money) add(`${to}${coins(s.world, Math.abs(money))}${money > 0 ? 'を受け取った' : 'が減った'}（残り ${coins(s.world, pc.money ?? 0)}）`, money > 0 ? 'good' : '');
+    const bills = (eff?.applied ?? []).filter((x) => 'money' in x && x.for && (!party || (x.to ?? s.actor) === id)); // 何の代金かが分かるものは、分けて書く
+    if (money && bills.reduce((n, x) => n + x.money, 0) === money) bills.forEach((x, i) => add(`${to}${x.for}：${coins(s.world, Math.abs(x.money))}${x.money > 0 ? 'を受け取った' : 'を払った'}${i === bills.length - 1 ? `（残り ${coins(s.world, pc.money ?? 0)}）` : ''}`, x.money > 0 ? 'good' : ''));
+    else if (money) add(`${to}${coins(s.world, Math.abs(money))}${money > 0 ? 'を受け取った' : 'が減った'}（残り ${coins(s.world, pc.money ?? 0)}）`, money > 0 ? 'good' : '');
   }
   for (const id of s.revealedClues) {
     if (was.revealedClues.includes(id)) continue;
@@ -248,16 +253,22 @@ function changes(rules, was, s, eff, told, here = was) {
     if (clue) out.push(clue.made ? { t: clue.text, tone: 'clue', noted: true } : { t: `手がかり：${clue.text}`, tone: 'clue' });
   }
   const stayed = here.location === s.location;
+  const turned = new Set((eff?.applied ?? []).map((x) => x.npcAttitude).filter(Boolean)); // 描写の中で、態度が変わった人
   const before = new Map(presentNpcs(here).map((n) => [n.id, n]));
   const after = new Map(presentNpcs(s).map((n) => [n.id, n]));
   for (const [id, { def, rt }] of after) {
     const old = before.get(id)?.rt;
-    if (!old) { if (stayed) add(follows(s, def) ? `${def.name}が一緒に来ることになった` : `${def.name}が現れた`, rt.attitude === 'hostile' ? 'bad' : follows(s, def) ? 'good' : ''); continue; }
+    if (!old) {
+      if (stayed) add(follows(s, def) ? `${def.name}が一緒に来ることになった` : `${def.name}が現れた`, rt.attitude === 'hostile' ? 'bad' : follows(s, def) ? 'good' : '');
+      if (stayed && turned.has(id) && here.npcs[id] && here.npcs[id].attitude !== rt.attitude) add(`${def.name}の態度：${attitudeName(def, rt.attitude)}`, ATTITUDE[rt.attitude]?.[1] === 'good' ? 'good' : ['bad', 'warn'].includes(ATTITUDE[rt.attitude]?.[1]) ? 'bad' : '');
+      continue;
+    }
     if (rt.hp !== old.hp) add(`${def.name}：${hurt(rt, def)}`, (rt.hp < old.hp) === (rt.attitude === 'hostile') ? 'good' : 'bad');
     if (!rt.tamed && follows(s, def) && !follows(here, npcDef(here, id))) add(`${def.name}が一緒に来ることになった`, 'good');
     if (rt.attitude !== old.attitude && !rt.tamed) add(`${def.name}の態度：${attitudeName(def, old.attitude)} → ${attitudeName(def, rt.attitude)}`, WARMTH.indexOf(rt.attitude) > WARMTH.indexOf(old.attitude) ? 'good' : 'bad');
   }
   if (stayed) {
+    for (const [id, { def, rt }] of before) if (!after.has(id) && s.npcs[id]?.status !== 'defeated' && turned.has(id) && s.npcs[id].attitude !== rt.attitude) add(`${def.name}の態度：${attitudeName(def, rt.attitude)} → ${attitudeName(def, s.npcs[id].attitude)}`, WARMTH.indexOf(s.npcs[id].attitude) > WARMTH.indexOf(rt.attitude) ? 'good' : 'bad');
     for (const [id, { def }] of before) if (!after.has(id) && s.npcs[id]?.status !== 'defeated') add(`${def.name}${s.npcs[id]?.status === 'active' ? 'がこの場を離れた' : 'が去った'}`);
     for (const [id, { def }] of before) if (s.npcs[id]?.dead && !here.npcs[id].dead) add(`${def.name}が死んだ`, 'bad');
     const open = new Set(exitsOf(here).filter((x) => x.open).map((x) => x.to));
@@ -282,15 +293,16 @@ export function outcomeOf(rules, was, s, adj, res, here = was) {
   }
   const marked = partyOf(s).flatMap(({ id, pc }) => fresh(isParty(s) ? was.pcs[id] ?? pc : was.pc, pc).map((m) => m.name));
   // ひと続きの行動は、段ごとに書いて並べる
-  const each = (res.steps ?? [{ adj, res }]).map((x) => ({ notes: sortNotes(x.adj, x.res, marked), own: verdict(rules, s, x.adj, x.res), rest: around(s, x.adj, x.res) }));
-  const lines = [...each.flatMap(({ own, notes, rest }) => [own, ...notes.lines, ...rest]), res.stopped ? unfinished(res.stopped) : null].filter((x, i, all) => x && all.findIndex((y) => y?.t === x.t) === i); // 同じ技能を続けて使うと、同じ文になる
+  const each = (res.steps ?? [{ adj, res }]).map((x) => ({ notes: sortNotes(x.adj, x.res, marked), own: verdict(rules, s, x.adj, x.res), rest: around(s, x.adj, x.res), paid: x.res.paid }));
+  const lines = [...each.flatMap(({ own, notes, rest, paid }) => [own, paid ? { t: `それでも先へ進んだ。その代わり：${paid}`, tone: '' } : null, ...notes.lines, ...rest]), res.stopped ? unfinished(res.stopped) : null].filter((x, i, all) => x && all.findIndex((y) => y?.t === x.t) === i); // 同じ技能を続けて使うと、同じ文になる
   const said = lines.map((x) => x.t).join('\n');
   const chips = [...changes(rules, was, s, null, res.notes.join('\n'), here), ...each.flatMap((x) => x.notes.chips)].filter((x) => !said.includes(x.t));
   const loc = currentLocation(s);
   return { lines, chips, ...(was.location !== s.location ? { place: { id: loc.id, name: loc.name, when: [s.day > 1 ? `${s.day}日目の` : '', s.time].join('') } } : {}) };
 }
 
-const unfinished = ({ why, left }) => ({ t: `「${left[0]}」は、まだしていない（${WHY_STOP[why]}）`, tone: '' });
+/** 続きが残って止まったとき。残りがいくつもあれば、いちばんしたかった最後の段を書く。 */
+const unfinished = ({ why, left }) => ({ t: left.length > 1 ? `「${left.at(-1)}」までは、まだできていない（${WHY_STOP[why]}）` : `「${left[0]}」は、まだしていない（${WHY_STOP[why]}）`, tone: '' });
 
 /** 描写の効果で変わった分。本文のあとに出す。was は効果を適用する前の状態。 */
 export const changesAfter = (rules, was, s, eff) => changes(rules, was, s, eff, '');
