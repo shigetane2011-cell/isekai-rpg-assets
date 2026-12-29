@@ -29,15 +29,16 @@ const die = (n) => h('span', { class: 'die' }, Array.from({ length: 9 }, (_, i) 
 
 const signed = (n) => (n < 0 ? `− ${-n}` : `＋ ${n}`);
 
+/** r.out と r.won は、対決で2つの札を競わせて見せるときの、結果の言い方と勝ち負け（clash-view.mjs）。 */
 function rollRow(s, r, alone) {
   const x = r.show ?? guess(s, r.label);
-  const won = x.won ?? r.success;
+  const won = r.won ?? x.won ?? r.success;
   const mine = x.side === 'pc' || x.side === 'pet';
   // 敵や相手の回避は「かわした」。対抗で、出目は悪くないのに及ばなかったときと、ただの失敗は言い分ける
   const words = !mine && x.tag === 'dodge' ? ['かわした', 'かわせず'] : x.tag === 'oppose' && !r.success ? ['上回った', '失敗'] : WORDS[x.tag] ?? WORDS.act;
   const plain = ['act', 'attack'].includes(x.tag);
   const great = r.critical && (plain ? null : h('span', { class: 'pill' }, r.critical === 'success' ? '大成功' : '大失敗'));
-  const out = r.forced ? '成功に変えた' : plain && r.critical ? (r.critical === 'success' ? '大成功' : '大失敗') : words[won ? 0 : 1];
+  const out = r.out ?? (r.forced ? '成功に変えた' : plain && r.critical ? (r.critical === 'success' ? '大成功' : '大失敗') : words[won ? 0 : 1]);
   const [mark, cls] = SIDE[x.side] ?? [];
   return h('li', { class: `roll ${won === mine ? 'ok' : 'ng'}${r.critical ? ' crit' : ''}` },
     h('span', { class: 'roll-label' },

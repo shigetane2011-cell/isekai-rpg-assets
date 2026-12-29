@@ -291,6 +291,7 @@ function createArtifactSessions(db, uid) {
 // sessions/{sid}/sealed/{席}   PC同士の対決で、その席が出した封（はじめはハッシュだけ。開く段階で本文と種が加わる）。本人が書く
 // data/users/{uid}/sealed/items/{sid}  開く前の封の中身。本人だけが読める（識別子のない人は端末内）
 // sessions/{sid}/talk/{席}     その席の相談の発言（新しい50件）。本人が書く
+// sessions/{sid}/here/{席}     その席の人が、いま卓を開いているか・書いているか。本人が書く
 // sessions/{sid}/lock/turn     手番ロック（acquire によるリース）
 // worlds/{wid}                 卓で共有した自作の世界
 
@@ -360,6 +361,7 @@ async function createTables() {
       { key: 'moves', ref: root(sid).collection('moves'), read: toMap },
       { key: 'sealed', ref: root(sid).collection('sealed'), read: toMap },
       { key: 'talk', ref: root(sid).collection('talk'), read: toMap },
+      { key: 'here', ref: root(sid).collection('here'), read: toMap },
       { key: 'lock', ref: lock(sid), read: doc },
     ], onChange, onState),
     async load(sid) {
@@ -392,13 +394,14 @@ async function createTables() {
       return snap.exists ? plainJson(snap.data()) : null;
     },
     saveTalk: (sid, seatId, items) => root(sid).collection('talk').doc(seatId).set(plainJson({ items: items.slice(-50) })),
+    saveHere: (sid, seatId, x) => root(sid).collection('here').doc(seatId).set(plainJson(x)),
     patchCard: (sid, patch) => root(sid).update(plainJson({ ...patch, updatedAt: now() })),
     acquireTurn: (sid, holder, ttlMs, note) => lock(sid).acquire({ holder, ttlMs, data: plainJson(note) }),
     // 解放の命令はないので、いちばん短い期限で取り直して、すぐ切れるようにする
     releaseTurn: (sid, holder) => lock(sid).acquire({ holder, ttlMs: 1000, data: { by: null, label: '' } }).catch(() => {}),
     async remove(sid) {
       await root(sid).delete();
-      for (const c of ['log', 'seats', 'moves', 'sealed', 'talk']) {
+      for (const c of ['log', 'seats', 'moves', 'sealed', 'talk', 'here']) {
         const snap = await root(sid).collection(c).get();
         for (const d of snap.docs) await root(sid).collection(c).doc(d.id).delete();
       }

@@ -1,7 +1,7 @@
 // 冒険の画面（1人用セッション）。
 // 1回の行動の流れは turn.mjs、行動の欄は actbox.mjs、記録は log.mjs と view.mjs、横の欄は side.mjs、複数人の卓は table.mjs（進行）と party.mjs（画面）。
 // 数値はすべてエンジンが決め、保存とAI呼び出しは app/adapters を通す。
-import { h, $, ensureSeen, askChoice, bringTo, notify, waitLine } from '../dom.mjs';
+import { h, $, ensureSeen, inView, askChoice, bringTo, notify, waitLine } from '../dom.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
@@ -9,7 +9,7 @@ import { listScenarios, getScenario, getWorld } from '../catalog.mjs';
 import { createFor, openCharacter, startCreate, saveSheet, booted } from '../charcreator/main.mjs';
 import { newScenarioFor } from '../workshop/scenario.mjs';
 import { setHero } from '../hero.mjs';
-import { go } from '../nav.mjs';
+import { go, setMark, currentView } from '../nav.mjs';
 import { looksModern } from '../../engine/fate.mjs';
 import { incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { PAGE_ART } from '../art.mjs';
@@ -22,9 +22,10 @@ import { playTurn, tellAgain, summarize } from './turn.mjs';
 import { wakeLine, foesAround } from './outcome.mjs';
 import { openTable, createTable, writeError } from './table.mjs';
 import { renderLobby, lobbyHead, goingOn, scenarioOrder } from './lobby.mjs';
-import { renderRoom } from './room.mjs';
-import { partyPanel, talkPanel, othersLive, tableInput } from './party.mjs';
-import { useView, bubble, clashBody, actBody } from './view.mjs';
+import { renderRoom, backToTable } from './room.mjs';
+import { partyPanel, othersLive, tableInput, tableTop, uiOf, nowOf, watchPage, newsText } from './party.mjs';
+import { duelHinted } from './clash-view.mjs';
+import { useView, bubble, clashBody, actBody, renderEntry } from './view.mjs';
 import { actBox, watchBox, fitBox, foldBox, letGo, refocus, noteDraft, keepDraft, dropDraft, giveBack, recover } from './actbox.mjs';
 import { logItems, logTop, soFar } from './log.mjs';
 import { selfPane, scenePane, worldPane } from './side.mjs';
@@ -288,38 +289,110 @@ async function startTable() {
 
 async function enterTable(sid) {
   st.table?.close();
-  Object.assign(st, { table: null, s: null, sid: null, log: [], home: null, follow: false, joinPick: null, unsaved: false, error: '' });
-  let first = true;
-  st.table = openTable({
+  Object.assign(st, { table: null, s: null, sid: null, log: [], home: null, follow: false, stage: null, sentAt: 0, joinPick: null, unsaved: false, error: '' });
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  let opened = false; // 記録が全部そろって、読み始める所へ送ったか
+  let stop = () => {};
+  const t = openTable({
     store: st.store, data: st.data, gm: st.gm, sid,
     askReroll: (options, rolls, signal) => askReroll(options, rolls, signal, REROLL_LIMIT_MS),
-    onChange: (t) => {
-      const grew = st.s && t.shown && t.shown.length > st.log.length;
-      const began = t.live && !st.live; // この端末で解決が始まった
-      const watching = (grew || began) && (lastInView() || (began && Date.now() - st.sentAt < 5000)); // 送った直後なら、記録の途中を見ていても結果のところへ送る
-      syncTable(t);
+    onClose: () => { stop(); setMark(''); },
+    onChange: (x) => {
+      const was = { log: st.log, live: st.live, end: atEnd() };
+      syncTable(x);
       render();
-      if (first && st.log.length) { first = false; if (st.log.length > 1) showLast(); else showHead(); } else if (watching) showLast();
-      // 対決で裁定の返事を求められたら、その欄が見えるところまで送る
-      const stage = t.raw?.clash ? `${t.raw.clash.no}:${t.raw.clash.phase}` : null;
-      if (stage !== st.stage && /judge|choose/.test(stage ?? '')) $('.act-box.clash')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      st.stage = stage;
+      if (!opened) opened = openAt(x); else if (st.s) follow(x, was);
+      setMark(nowOf(x)?.mine ? '● あなたの番' : '');
     },
   });
-  syncTable(st.table);
+  st.table = t;
+  stop = watchPage(t);
+  syncTable(t);
   render();
-  if (st.s) showHead(); else window.scrollTo({ top: 0 });
   if (!st.characters.length) { await loadCharacters(); render(); }
+}
+
+const seen = (e) => !renderEntry(e).hidden;
+/** 記録の1件の、いま画面にある要素。前の場所の分として畳まれていれば、その畳んだ札。 */
+const placeOf = (e) => {
+  const el = $(`#log [data-i="${st.log.indexOf(e)}"]`) ?? renderEntry(e);
+  return el.closest('details.past:not([open])') ?? el;
+};
+/** その記録の頭を、画面の上に寄せる。畳まれていれば開く。 */
+function showEntry(e) {
+  const past = placeOf(e);
+  if (past.matches('details')) past.open = true;
+  bringTo(placeOf(e));
+}
+
+/** 卓を開いて記録がそろったら（控室から始まったときも）、最後の出来事から見せる。まだ加わっていない人には、加わる欄のある先頭から。 */
+function openAt(t) {
+  if (!t.s || t.loading || t.log.length < (t.raw.logCount ?? 0)) return false;
+  const list = st.log.filter(seen);
+  const last = list.findLast((e) => !['system', 'pass'].includes(e.type)) ?? list.at(-1); // 「手番を飛ばした」などの1行だけのときは、その前の出来事から
+  if (last && (t.mySeat || t.leftPid) && currentView() === 'play') placeOf(last).scrollIntoView({ block: 'start', behavior: 'instant' });
+  return true;
+}
+
+/** 卓に変化があったとき、いま読んでいる所に合わせて画面を送る。was は変わる前の様子。 */
+function follow(t, was) {
+  const here = currentView() === 'play';
+  const fresh = st.log.slice(was.log.length).filter(seen);
+  const mine = Date.now() - st.sentAt < 5000; // 送った直後なら、記録の途中を見ていても結果のところへ送る
+  const ending = fresh.find((e) => e.type === 'ending');
+  if (ending && here) {
+    uiOf(t).news = null;
+    showEntry(ending);
+    return;
+  }
+  if (fresh.length) {
+    st.sentAt = 0;
+    if (here && (was.end || mine)) readFrom(fresh[0], !!was.live);
+    else {
+      const { news } = uiOf(t);
+      const list = [...(news?.list ?? []), ...fresh];
+      uiOf(t).news = { list, text: newsText(list), el: () => placeOf(ending ?? list[0]), show: () => showEntry(ending ?? list[0]) };
+      render();
+    }
+    return;
+  }
+  if (!here) return;
+  // この端末で解決が始まった
+  if (t.live && !was.live && (mine || was.end)) { readFrom(null); return; }
+  // 対決で裁定の返事を求められたら、その欄が見えるところまで送る。「解決しています」が消えてからでないと、行き過ぎる
+  const stage = t.raw.clash ? `${t.raw.clash.no}:${t.raw.clash.phase}` : null;
+  if (stage === st.stage || $('#log .entry.live')) return;
+  st.stage = stage;
+  if (!/judge|choose/.test(stage ?? '') || !t.myPid) return;
+  if (uiOf(t).tab === 'talk' && !$('#say')?.value) { uiOf(t).tab = 'act'; render(); } // 相談を見ていたら、裁定の欄に戻す
+  bringTo($('.act-box.clash'));
+}
+
+/** その出来事（なければ、いま解決している行動）の頭を、画面の上に寄せる。same は、解決の途中から見ていたものが記録に変わったとき。もう読み進めていたら動かさない。 */
+function readFrom(e, same = false) {
+  if (!st.follow) { st.follow = true; render(); }
+  const el = e ? placeOf(e) : $('#log .entry.live');
+  if (el && !(same && el.getBoundingClientRect().top < 0)) bringTo(el);
+}
+
+/** 記録の終わりまで読んでいるか（読み返している最中に、勝手に動かさない）。 */
+function atEnd() {
+  if (!st.s || currentView() !== 'play') return false;
+  const box = $('.play-main > .act-box');
+  if (box && getComputedStyle(box).position === 'static' && inView(box)) return true;
+  const top = $('.bar').getBoundingClientRect().bottom;
+  const floor = Math.min(innerHeight, box?.getBoundingClientRect().top ?? innerHeight);
+  const live = $('#log .entry.live');
+  if (live && inView(live) && live.getBoundingClientRect().top < floor) return true;
+  const last = st.log.filter(seen).at(-1);
+  const at = last && placeOf(last);
+  const end = at && (at.lastElementChild ?? at).getBoundingClientRect().bottom;
+  return !!end && end > top && end < floor + 40;
 }
 
 /** 画面の部品が見る値を、開いている卓に合わせる。 */
 function syncTable(t) {
   Object.assign(st, { s: t.s, log: t.s ? t.shown : [], rules: t.rules, live: t.live, busy: !!t.busy?.live, error: t.error });
-}
-
-/** 最後の記録が画面に見えているか（読み返している最中に、勝手に動かさない）。 */
-function lastInView() {
-  return [...($('#log')?.children ?? [])].slice(-2).some((x) => { const r = x.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; });
 }
 
 /** 行動の欄が空のまま送ろうとしたとき。 */
@@ -339,6 +412,9 @@ async function submitToTable() {
   st.sentAt = Date.now();
   input.value = '';
   letGo();
+  uiOf(st.table).open = false;
+  st.table.here.tell('open');
+  duelHinted(st.table);
   await st.table.submit(text);
   if (st.table?.error) { const a = $('#act'); if (a && !a.value) a.value = text; }
 }
@@ -349,15 +425,19 @@ const tableCtx = () => ({
   characters: st.characters, issues: st.issues,
   joinPick: st.joinPick, // 選んだキャラクターのid（見本は '見本'）
   pickJoin: (id) => { st.joinPick = id; render(); },
+  join: (ch) => { st.table.join(ch, st.characters); window.scrollTo({ top: 0, behavior: 'instant' }); },
   homing: !!st.table?.leftPid && !!st.home && ['idle', 'busy'].includes(st.home.home.phase), // 抜けた人の持ち物を、登録票へ戻している最中か
-  createFor: async (world) => { await go('create'); createFor(world); },
+  createFor: async (world) => { backToTable(st.table.card?.title, () => go('play')); await go('create'); createFor(world); },
   submit: submitToTable,
+  resolve: (id) => { st.sentAt = Date.now(); st.table.resolve(id); },
+  pass: (id) => { st.sentAt = Date.now(); st.table.pass(id); },
+  readNews: () => { const { news } = uiOf(st.table); uiOf(st.table).news = null; st.follow = true; render(); news?.show(); },
   render,
-  seal: (x) => { st.follow = true; st.table.seal(x); },
+  seal: (x) => { st.follow = true; st.sentAt = Date.now(); st.table.here.tell('open'); duelHinted(st.table); st.table.seal(x); },
   declare: () => { const a = $('#act'); const text = a?.value.trim() ?? ''; if (a) a.value = ''; st.table.declare(text); },
   rewrite: async (text) => { await st.table.withdraw(); const a = $('#act'); if (a) { a.value = text; a.focus(); } },
   back: () => openLobby(),
-  removeTable: async () => { const { sid } = st.table; st.table.close(); st.table = null; await st.store.tables.remove(sid).catch((e) => { st.lobbyMsg = writeError(e); }); openLobby(st.lobbyMsg || '卓を片づけました。'); },
+  removeTable: async () => { const { sid } = st.table; await st.table.close(); st.table = null; await st.store.tables.remove(sid).catch((e) => { st.lobbyMsg = writeError(e); }); openLobby(st.lobbyMsg || '卓を片づけました。'); },
 });
 
 async function startSession() {
@@ -548,6 +628,7 @@ function renderMain() {
   const live = renderLive() ?? (table ? othersLive(table) : null);
   return h('main', { class: 'sheet play-main' },
     logTop({ s, log: st.log, me: table?.myPid ?? null, busy: st.busy, back: () => openLobby() }),
+    table ? tableTop(table, tableCtx()) : null,
     h('div', { class: `log${st.follow ? ' follow' : ''}`, id: 'log' }, logItems(s, st.log, live, st.live?.retell)),
     input);
 }
@@ -570,7 +651,6 @@ function renderSide() {
     table ? partyPanel(table, tableCtx()) : null,
     mine ? selfPane(st.rules, s) : null,
     scenePane(s, table?.myPid ?? null),
-    table ? talkPanel(table) : null,
     worldPane(s, st.log),
     h('div', { class: 'sec' },
       h('div', { class: 'row-actions' },

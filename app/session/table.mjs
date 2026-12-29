@@ -12,6 +12,7 @@ import { incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { worldNews, lineOf, lastLine } from '../../engine/chronicle.mjs';
 import { makerSeen } from '../adapters/store.mjs';
 import { clashNeeds, stepClash, judgeClash, dropMoves, sealOf, STEP_LABEL } from './clash.mjs';
+import { createHere } from './here.mjs';
 import { playTurn, tellAgain, summarize } from './turn.mjs';
 import { outcomeOf, wakeLine } from './outcome.mjs';
 import { resultLines } from './prompts.mjs';
@@ -22,6 +23,10 @@ const GIVE_UP_MS = 150000; // ほかの端末の解決を待つ上限
 const POLL_MS = 2500;
 const GRACE_MS = 30000; // 対決で、返事のない人を待つ時間。過ぎたら、待たずに進められる
 const TAKEOVER_MS = 3500; // 対決を進める係の端末が動かないとき、次の人の端末が代わるまでの時間
+const SKIP_LEFT_MS = 60000; // 離れている人の番を、飛ばせるようになるまでの時間
+const SKIP_SLOW_MS = 180000; // 見ているのに書き始めない人の番を、飛ばせるようになるまでの時間
+const TAKE_MS = 6000; // 書いてあるのに本人の端末が解決を始めない行動を、ほかの人が引き受けられるようになるまでの時間
+const LOOK_MS = 4000; // 時間がたって変わる表示（離れている時間など）を確かめ直す間隔
 const rnd = () => crypto.randomUUID().slice(0, 13);
 const wait = (ms, signal) => new Promise((ok, ng) => {
   const t = setTimeout(ok, ms);
@@ -77,7 +82,7 @@ export async function createTable(store, { world, scenario, character, character
  * 卓を開く。変化があるたびに onChange(t) を呼ぶ。
  * t の主な中身：card / s（状態。s.pc は自分のPC）/ log / seats / talk / mySeat / myPid / leftSeat・leftPid（途中で別れた自分のPC）/ rules / busy / live / error / notice
  */
-export function openTable({ store, data, gm, sid, onChange, askReroll }) {
+export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, askReroll }) {
   const T = store.tables;
   const holder = `tab-${rnd()}${rnd()}`;
   const t = {
@@ -96,11 +101,20 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
   let stage = { key: null, at: 0 }; // 対決のいまの段階と、それを見始めた時刻
   let stageTimer = null;
   let stepTimer = null;
-  const changed = () => { if (!closed) onChange(t); };
+  const since = new Map(); // 番が来た・行動が書かれた、と知った時刻（この端末の時計）
+  let looked = '';
+  const changed = () => { if (!closed) { looked = lookOf(); onChange(t); } };
+  const here = createHere((x) => (t.mySeat && !t.gone ? T.saveHere(sid, t.mySeat, { ...x, ai: !!gm.available }) : null));
+  const lookTimer = setInterval(() => { if (looked !== lookOf()) changed(); }, LOOK_MS);
 
   // ---------- 購読 ----------
 
   const off = T.watch(sid, (key, v) => {
+    if (key === 'here') {
+      here.hear(v);
+      if (looked !== lookOf()) changed();
+      return;
+    }
     if (key === 'state') {
       if (v && v.rev >= (t.raw?.rev ?? -1)) t.raw = v; // 自分が書いたものより古い値は使わない
     } else if (key === 'log') t.log = keepSame(t.log, v);
@@ -125,8 +139,10 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
     if (t.gone) { t.s = null; return; }
     const own = (seat) => !!t.seats[seat]?.by?.includes(T.me.id);
     // 一行から抜けたPCの席は、「抜けた」の印を保存しそこねていても、もう使わない
+    const was = t.mySeat;
     const parted = (t.raw?.members ?? []).filter((id) => t.raw.pcs[id].away && own(t.raw.seatOf[id]));
     t.mySeat = Object.entries(t.seats).find(([seat, x]) => x && !x.left && own(seat) && !parted.some((id) => t.raw.seatOf[id] === seat))?.[0] ?? null;
+    if (t.mySeat && t.mySeat !== was) here.again();
     t.torn = parted.map((id) => t.raw.seatOf[id]).filter((seat) => !t.seats[seat].left);
     if (!t.raw || t.raw.status === 'lobby') Object.assign(t, { leftSeat: null, leftPid: null });
     if (!t.raw) return;
@@ -145,6 +161,7 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
     }
     t.s = setActor(s, t.myPid ?? t.leftPid ?? partyOf(s)[0]?.id ?? s.members[0]);
     t.shown = t.log.slice(0, s.logCount);
+    watchWait();
   }
 
   const seatOf = (id) => t.raw?.seatOf?.[id];
@@ -152,6 +169,40 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
   function pending(id) {
     const m = t.moves[seatOf(id)];
     return m?.text && m.id !== t.raw.done?.[id] ? m : null;
+  }
+  /** その人の様子。自分は、いつでも見ている扱い。 */
+  function hereOf(id) {
+    return id === t.myPid ? { on: 'open', ms: 0, ai: gm.available } : here.of(seatOf(id));
+  }
+  /** 番が来た人と、書かれた行動を、知った時刻と一緒に覚える。済んだものは忘れる。 */
+  function watchWait() {
+    const keys = new Set(t.raw.status === 'active' ? waitingFor(t.rules, t.raw).flatMap((id) => [canAct(t.rules, t.raw, id) ? `turn:${t.raw.round}:${id}` : null, pending(id) ? `move:${pending(id).id}` : null]) : []);
+    keys.delete(null);
+    for (const k of since.keys()) if (!keys.has(k)) since.delete(k);
+    for (const k of keys) if (!since.has(k)) since.set(k, Date.now());
+  }
+  const waited = (key) => (since.has(key) ? Date.now() - since.get(key) : 0);
+  /** その人の番を飛ばしてよいか。書いている間は飛ばさない。離れているか、しばらく動きがないときだけ。 */
+  function maySkip(id) {
+    if (!canAct(t.rules, t.raw, id) || pending(id)) return false;
+    const h = hereOf(id);
+    if (h?.on === 'typing') return false;
+    return !h || (h.on === 'away' && h.ms >= SKIP_LEFT_MS) || waited(`turn:${t.raw.round}:${id}`) >= SKIP_SLOW_MS;
+  }
+  /** 書いてある行動を、代わりに解決してよいか。本人の端末がすぐ始めるはずのときは、少し待つ。 */
+  function mayTake(id) {
+    const m = pending(id);
+    if (!m || !gm.available || !canAct(t.rules, t.raw, id)) return false;
+    const h = hereOf(id);
+    return !h || h.on === 'away' || !h.ai || waited(`move:${m.id}`) >= TAKE_MS;
+  }
+  /** 時間がたつだけで変わる表示を、ひとつの文にまとめたもの。変わったら描き直す。 */
+  function lookOf() {
+    if (!t.raw?.members || !t.rules || t.busy?.live) return '';
+    return JSON.stringify(partyOf(t.raw).filter((x) => x.id !== t.myPid).map(({ id }) => {
+      const h = hereOf(id);
+      return [h?.on, h?.on === 'away' && Math.floor(h.ms / 60000), maySkip(id), mayTake(id)];
+    }));
   }
   /** 対決の段階が変わったら、見始めた時刻を覚え直す。 */
   function watchStage() {
@@ -178,7 +229,7 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
 
   // ---------- 手番ロック ----------
 
-  const note = (label, extra = {}) => ({ by: myName(), holder, label, until: new Date(Date.now() + LEASE_MS).toISOString(), ...extra });
+  const note = (label, extra = {}) => ({ by: myName(), holder, label, until: new Date(Date.now() + LEASE_MS).toISOString(), pid: null, ...extra });
   const myName = () => t.seats[t.mySeat]?.pc?.name || '参加者';
 
   async function take(label, extra, signal) {
@@ -431,6 +482,7 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
     waiting: () => (t.s?.status === 'active' ? waitingFor(t.rules, t.s) : []),
     inFight: () => !!t.s && hasHostile(t.s),
     standing: (id) => standing(t.s.pcs[id]),
+    here, hereOf, maySkip, mayTake,
     abort: () => ctl?.abort(),
 
     /** 行動を書く。順番が来ていれば、このまま解決が始まる。 */
@@ -458,7 +510,7 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
         if (texts.length) s.pendingGmTexts = [...(s.pendingGmTexts ?? []), ...texts];
         const name = s.pcs[id].name || '名前なし';
         const entries = [{
-          type: 'pass', pid: id, who: name, narration: own ? `${name}は様子を見た。` : `${name}の手番を飛ばした（${myName()}が進めた）。`,
+          type: 'pass', pid: id, who: name, ...(own ? {} : { by: t.myPid }), narration: own ? `${name}は様子を見た。` : `${name}の手番を飛ばした（${myName()}が進めた）。`,
           rolls: res.rolls, resultText: resultLines(t.rules, s, {}, { ...res, rolls: [] }).join(' ／ '), outcome: outcomeOf(t.rules, was, s, {}, res),
         }];
         if (s.ending && !cur.log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });
@@ -572,7 +624,8 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
         const carried = dropMoves(s, cur.moves);
         startClash(s, t.myPid);
         s.clash.carried = carried;
-        return { s, entries: [{ type: 'system', narration: `${s.pcs[t.myPid].name || '名前なし'}が対決を始めた。ここからは全員が行動を伏せて書き、同時に明かす。` }] };
+        const name = s.pcs[t.myPid].name || '名前なし';
+        return { s, entries: [{ type: 'system', duel: name, narration: `${name}が対決を始めた。ここからは全員が行動を伏せて書き、同時に明かす。だれも手を出さない巡があれば、対決は終わる。` }] };
       });
     },
     /** 封の欄に最初から入れておく文（対決の前に書いていた行動）。 */
@@ -612,13 +665,16 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
       t.voting = true;
       changed();
       try {
+        if (ids.length) await putSealed({ ...mySeal(), no, objecting: ids }); // 裁定し直している間に、ほかの人にも異議が出たと分かるように
         await Promise.all(ids.map(async (pid) => {
           objections[pid] = gm.available ? await judgeClash({ rules: t.rules, data, gm, s, log: t.log, pid }).catch(() => 'ask') : 'ask';
         }));
       } finally { t.voting = false; }
       if (t.raw.clash?.no !== no || t.raw.clash.phase !== 'judge') return;
-      await putSealed({ ...mySeal(), no, vote: { done: true, objections } });
+      await putSealed({ ...mySeal(), no, objecting: ids, vote: { done: true, objections } });
     }),
+    /** その裁定に異議を出した人。done は、裁定し直しが済んだか。 */
+    objectorsOf: (pid) => t.raw.members.map((id) => ({ id, x: sealOf(t.raw, t.sealed, id) })).filter(({ x }) => x?.objecting?.includes(pid)).map(({ id, x }) => ({ id, done: !!x.vote?.done })),
     choose: (choice) => act(() => putSealed({ ...mySeal(), no: t.raw.clash.no, choice })),
     /** 記録に残った封と乱数の種を検算する。 */
     audit: (e) => auditClash(sid, e),
@@ -648,11 +704,15 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
     /** 冒険の結果を、まだ登録票へ戻していない人の名前。卓を片づけると、戻せなくなる。 */
     notHome: () => (t.raw?.members ?? []).filter((id) => t.raw.seatOf[id] !== t.mySeat && t.raw.pcs[id].id && !t.seats[t.raw.seatOf[id]]?.home).map((id) => t.raw.pcs[id].name || '名前なし'),
 
+    /** 卓から離れる。「離れた」の知らせを書き終えるまで待てる。 */
     close() {
       closed = true;
       ctl?.abort();
       for (const x of [lockTimer, stageTimer, stepTimer]) clearTimeout(x);
+      clearInterval(lookTimer);
       off();
+      onClose();
+      return here.close();
     },
   });
 }

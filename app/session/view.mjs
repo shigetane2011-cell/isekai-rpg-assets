@@ -9,6 +9,7 @@ import { coins, silverNote } from '../../engine/gear.mjs';
 import { wornText } from '../../engine/resolve.mjs';
 import { rollList } from './rolls.mjs';
 import { attitudeName } from './outcome.mjs';
+import { clashRolls, clashGist } from './clash-view.mjs';
 
 // onTell は、届かなかった描写だけを頼み直す操作。firstRoll は、この冒険で初めてサイコロを振った記録（そこにだけ読み方をそえる）
 const none = { me: null, onReveal: null, onDuel: null, onAudit: null, onTell: null, firstRoll: null };
@@ -159,8 +160,8 @@ export function clashBody({ parts = [], narration }) {
     h('ul', { class: 'plain clash-acts' }, parts.filter((p) => !p.silent || p.rolls.length).map((p) => h('li', {},
       p.silent ? null : bubble({ ...p, action: p.hold ? '（何もせず、身を守った）' : p.missing ? '（封を開かず、身を守った）' : p.text }),
       p.silent || p.hold ? null : adjLine(p.adj),
-      p.void && !p.missing && !['refuse', 'ooc'].includes(p.adj?.kind) ? h('p', { class: 'void' }, `この行動は起きなかった：${p.void}`) : null,
-      p.rolls.length ? rollChips(p.rolls) : null))),
+      p.rolls.length ? clashRolls(p) : null,
+      clashGist(p, view)))),
     narration ? h('div', { class: 'narration' }, paragraphs(narration)) : null];
 }
 

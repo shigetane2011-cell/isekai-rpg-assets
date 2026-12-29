@@ -394,6 +394,7 @@
 | `sessions/{sid}/moves/{席}` | 書いた行動 `{ id, text, at }`。`text` が空なら取り下げ | 本人 |
 | `sessions/{sid}/sealed/{席}` | 対決で、その席が出した封（下記）。1席1文書で、巡ごとに上書きする | 本人 |
 | `sessions/{sid}/talk/{席}` | 相談の発言 `{ items: [{ at, text }] }`（新しい50件） | 本人 |
+| `sessions/{sid}/here/{席}` | その席の人の様子 `{ on, at, ai }`（`on` は open＝見ている・typing＝書いている・away＝離れている、`ai` はその端末でGMのAIを使えるか） | 本人 |
 | `sessions/{sid}/lock/turn` | 手番ロック（`acquire` によるリース）と、解決中の表示に使う `{ by, label, until, pid? }` | ロックを取る端末 |
 | `worlds/{wid}` | 卓で共有した自作の世界。`secrets`・`gmGuide`・`gacha` を除いた写し。`{wid}` は `元のid_作った人の印`。`originId` に元のidを残し、冒険の記録を同じ世界のものとして引けるようにする | 卓を立てた人 |
 
@@ -428,7 +429,7 @@
 |---|---|
 | `seal` | `hash`（本文・振り直し・身を守るかのハッシュ）、`seedHash`（種のハッシュ） |
 | `open` | `text`、`reroll`（失敗したら使う力のid）、`hold`（何もせず身を守る）、`salt` |
-| `judge` | `vote: { done, objections: { PCのid: 裁定し直した結果 または "ask" } }`。`"ask"` は、進める端末に裁定し直しを頼む |
+| `judge` | `objecting`（異議を出した裁定のPCのid。裁定し直しの間、ほかの人にも見せる）、`vote: { done, objections: { PCのid: 裁定し直した結果 または "ask" } }`。`"ask"` は、進める端末に裁定し直しを頼む |
 | `choose` | `choice`（選んだ案の番号） |
 | `roll` | `seed` |
 
@@ -436,6 +437,6 @@
 
 冒険の状態には、対決の間だけ `clash` が加わる：`{ by, no, turn, phase, out: [身を引いたPC], seals: { PCのid: ハッシュ }, acts: { PCのid: 行動と裁定 }, carried }`。このほか、PVPの設定 `pvp: { mode, zones, nonLethal }`、使った異議の数 `objections`、返事待ちの契約 `offers` を持つ。結んだ契約 `pacts` は、相手がPCなら `with` にそのidが入る。
 
-ログの種類には、対決の1巡 `clash` と、本人にだけ見せる差し戻し `duel-ask` が加わる。`clash` は `{ no, turn, by, parts, narration, effects, seals, mixed, ended }`。`parts` は解決した順の行動（本文・裁定・異議の前後・出目・結果）、`seals` は検算に使う封の中身、`mixed` は合わせた乱数の種、`ended` は対決が終わった理由（`over` / `moved` / `settled` / `calm`）である。
+ログの種類には、対決の1巡 `clash` と、本人にだけ見せる差し戻し `duel-ask` が加わる。`clash` は `{ no, turn, by, parts, narration, effects, seals, mixed, ended }`。`parts` は解決した順の行動（本文・裁定・異議の前後・出目・結果、画面の1行にする要点 `gist`）、`seals` は検算に使う封の中身、`mixed` は合わせた乱数の種、`ended` は対決が終わった理由（`over` / `moved` / `settled` / `calm`）である。
 
 1文書の上限は256KiB、1つのArtifactのデータベースは25,000文書までである。

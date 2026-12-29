@@ -5,7 +5,7 @@
 .play-main { max-width: 840px; width: 100%; justify-self: center; padding: 24px 44px 0; }
 .log-top { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-bottom: 26px; }
 .log { display: grid; gap: 40px; padding-bottom: 28px; }
-.entry { display: grid; gap: 14px; align-content: start; scroll-margin-top: 8px; }
+.entry { display: grid; gap: 14px; align-content: start; }
 .log.follow > .entry:last-child { min-height: calc(100vh - var(--bar-h) - 20px - 28px - var(--act-h, 240px)); }
 .entry.intro, .entry.system, .narration { font: 500 18px/2 var(--font-read); display: grid; gap: .6em; }
 .entry.intro > p:first-of-type::first-letter { font: 700 3.1em/.95 var(--font-display); float: left; padding: .06em .1em 0 0; color: var(--gold); }
@@ -87,7 +87,8 @@
 .act-box.slim { display: flex; flex-wrap: wrap; align-items: center; padding-block: 10px 12px; }
 .act-box.slim > :is(.fight-line, .quick, .hint), .act-box.slim :is(.act-label, .more) { display: none; }
 .act-box.slim > .act-top { display: contents; }
-.act-box.slim > :is(.turn-line, .offer) { flex: 1 0 100%; }
+.act-box.slim > :is(.box-head, .offer) { flex: 1 0 100%; }
+.act-box.slim .turn-more { display: none; }
 .act-box.slim textarea { flex: 1; width: auto; min-height: 44px; height: 44px !important; overflow: hidden; white-space: nowrap; }
 .act-box.slim .send > :not(#btn-act, .stop), .act-box.slim .send:has(.stop) > #btn-act { display: none; }
 .act-box:is(.down, .end) { position: static; margin-bottom: 40px; background: var(--gold-soft); border-radius: 14px; padding: 24px; box-shadow: none; }

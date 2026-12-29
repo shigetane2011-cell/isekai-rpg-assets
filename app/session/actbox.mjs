@@ -98,8 +98,8 @@ export function actBox({ s, rules, sid, log, me = null, busy, error = '', off = 
   const { pc } = s;
   const d = derivedValues(rules, pc);
   // 聞き返されたり、できないと言われたりしたら、書いた文を直して送り直せるように、1度だけ欄に戻す
-  const last = log.at(-1);
-  if (!busy && ['ooc', 'refuse'].includes(last?.type) && (!me || last.pid === me) && draftOf(sid).asked !== last.at) {
+  const last = me ? log.findLast((e) => e.pid === me) : log.at(-1);
+  if (!busy && ['ooc', 'refuse'].includes(last?.type) && draftOf(sid).asked !== last.at) {
     giveBack(sid, last.action);
     keepDraft(sid, { asked: last.at });
   }
@@ -148,7 +148,7 @@ let touched = false; // 本人が欄に触れているか（描き直しをま�
 let quiet = false;   // 描き直しのためにフォーカスを戻している間は、触れたことにしない
 let pressing = false; // 欄の上で、指やマウスのボタンを押している途中か
 let full = 0;        // 広げたときの欄の高さ
-const boxNow = () => $('.act-box.writing');
+const boxNow = () => $('.act-box.writing:not(.shut, .talking)'); // 卓で、番でないので閉じているときと、相談を書いているときは、畳まない
 
 function open(on) {
   if (touched === on) return;
@@ -185,7 +185,12 @@ function lastOne() {
 /** 描き直したあとに呼ぶ。欄の高さと、2段に入る分の候補を決めてから、畳むかを見る。 */
 export function fitBox() {
   const box = boxNow();
-  if (!box) { full = 0; return; }
+  if (!box) {
+    full = 0;
+    const other = $('.play-main > .act-box');
+    other?.parentElement.style.setProperty('--act-h', `${other.offsetHeight}px`);
+    return;
+  }
   box.classList.remove('slim');
   grow($('#act', box));
   const chips = [...box.querySelectorAll('.quick .filter')];

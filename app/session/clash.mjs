@@ -66,6 +66,27 @@ export async function stepClash({ rules, s, sealed, force = false, ...x }) {
   return STEPS[need.phase]({ rules, s, sealed, c: s.clash, doc: (id) => sealOf(s, sealed, id), onProgress: () => {}, ...x });
 }
 
+/**
+ * 1人の行動の結果のうち、画面の1行にする要点。hp は直前の全員のHP { PCのid: HP } で、この行動の分だけ動かす。
+ *   outcome＝成否　main・foe＝争った2つの判定が rolls の何番目か（なければ −1）　hp＝HPの動き　downs＝倒れた人　notes＝そのほかに起きたこと　rewound＝時を戻して、なかったことにした
+ */
+function gistOf(res, hp) {
+  if (!res) return null;
+  const main = res.rolls.indexOf(res.mainRoll);
+  const guards = res.rolls.map((r, i) => ({ r, i })).filter(({ r, i }) => i > main && /防御（|防御を/.test(r.label)); // 攻撃を防ぐ判定は、対抗判定とは別に置かれている
+  const guard = (guards.find((x) => x.r.success) ?? guards.at(-1))?.i ?? -1;
+  const moves = [];
+  for (const h of res.rewound ? [] : res.hpChanges) {
+    if (h.who !== 'pc' || !h.delta || !(h.pid in hp)) continue;
+    moves.push({ pid: h.pid, from: hp[h.pid], to: hp[h.pid] + h.delta });
+    hp[h.pid] += h.delta;
+  }
+  return {
+    outcome: res.urgeFailed ? 'urge' : res.outcome, main, foe: res.opposedRoll ? res.rolls.indexOf(res.opposedRoll) : main < 0 ? -1 : guard,
+    hp: moves, downs: res.downs.map((d) => ({ pid: d.pid, dead: d.how === 'dead' })), notes: [...res.notes], ...(res.rewound ? { rewound: true } : {}),
+  };
+}
+
 const STEPS = {
   /** 出された封のハッシュを確定させる。ここから先は書き直せない。 */
   async seal({ rules, s, c, doc }) {
@@ -132,13 +153,15 @@ const STEPS = {
     const mixed = Object.keys(seeds).length ? await mixSeeds(sid, c.no, seeds) : [...crypto.getRandomValues(new Uint32Array(8))];
     const rng = seededRng(mixed);
     const { no, turn, by, seals, acts } = c;
+    const hp = Object.fromEntries(s.members.map((id) => [id, s.pcs[id].state.hp]));
     const { parts: raw, texts } = resolveClash(rules, s, acts, rng);
     const name = (id) => s.pcs[id].name || '名前なし';
-    const parts = raw.map(({ pid, adj, res, void: why, silent }) => {
+    const gists = raw.map(({ res }) => gistOf(res, hp));
+    const parts = raw.map(({ pid, adj, res, void: why, silent }, i) => {
       const { text = '', hold = false, missing = false, first, again, picked } = acts[pid] ?? {};
       return {
         pid, who: name(pid), text, adj, void: why, rolls: res?.rolls ?? [],
-        resultText: res ? resultLines(rules, setActor(s, pid), adj ?? {}, res).join(' ／ ') : '',
+        resultText: res ? resultLines(rules, setActor(s, pid), adj ?? {}, res).join(' ／ ') : '', ...(gists[i] ? { gist: gists[i] } : {}),
         ...(hold ? { hold } : {}), ...(missing ? { missing } : {}), ...(silent ? { silent } : {}), ...(again ? { first, again } : {}), ...(picked === undefined ? {} : { picked }),
       };
     });
