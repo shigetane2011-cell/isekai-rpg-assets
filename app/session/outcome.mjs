@@ -246,7 +246,7 @@ function changes(rules, was, s, eff, told, here = was) {
   const after = new Map(presentNpcs(s).map((n) => [n.id, n]));
   for (const [id, { def, rt }] of after) {
     const old = before.get(id)?.rt;
-    if (!old) { if (stayed) add(`${def.name}が現れた`, rt.attitude === 'hostile' ? 'bad' : ''); continue; }
+    if (!old) { if (stayed) add(follows(s, def) ? `${def.name}が一緒に来ることになった` : `${def.name}が現れた`, rt.attitude === 'hostile' ? 'bad' : follows(s, def) ? 'good' : ''); continue; }
     if (rt.hp !== old.hp) add(`${def.name}：${hurt(rt, def)}`, (rt.hp < old.hp) === (rt.attitude === 'hostile') ? 'good' : 'bad');
     if (!rt.tamed && follows(s, def) && !follows(here, npcDef(here, id))) add(`${def.name}が一緒に来ることになった`, 'good');
     if (rt.attitude !== old.attitude && !rt.tamed) add(`${def.name}の態度：${attitudeName(def, old.attitude)} → ${attitudeName(def, rt.attitude)}`, WARMTH.indexOf(rt.attitude) > WARMTH.indexOf(old.attitude) ? 'good' : 'bad');
