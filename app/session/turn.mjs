@@ -1,6 +1,6 @@
 // 1回の行動の流れ：①裁定（AI）→ 検証 → ②解決（engine/resolve.mjs）→ ③描写（AI）→ 効果の検証と適用。
 // 1人用と複数人の卓が同じものを使う。画面にも保存先にも触れないので、将来サーバーへ移すときもそのまま使える。
-import { sanitizeAdjudication, resolveAction, runEvents, endTurn, applyNarrationEffects, rerollFrom, isParty, hasHostile, setActor, release, meet } from '../../engine/resolve.mjs';
+import { sanitizeAdjudication, resolveAction, runEvents, endTurn, applyNarrationEffects, rerollFrom, isParty, hasHostile, setActor, release, meet, aimedAt } from '../../engine/resolve.mjs';
 import { sanitizeSteps, whyStop, paidFor, squeeze, resolveNext, joinResults, addResult, stepsOf, stepName } from '../../engine/steps.mjs';
 import { rerollChoices } from '../../engine/powers.mjs';
 import { passOffer, ROLLED } from '../../engine/improv.mjs';
@@ -223,7 +223,7 @@ function settle(rules, s, res, effects, adj) {
   const night = steps.findLastIndex((x) => x.adj.rest?.kind === 'night' && x.res.outcome === 'success');
   const since = steps.slice(night + 1).map((x) => x.res.moved).filter(Boolean);
   const saw = night < 0 ? passed : since.length ? [passed.slice(0, night + 2).findLast(Boolean), ...since] : [];
-  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects, passed, { secret: isParty(s) && adj.visibility === 'actor', earned, saw })
+  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects, passed, { secret: isParty(s) && adj.visibility === 'actor', earned, saw, beaten: steps.filter(won).flatMap((x) => aimedAt(x.adj)) })
     : { applied: [], dropped: effects.map((x) => ({ effect: x, why: res.rewound ? '時が巻き戻った' : 'PCが倒れている' })) };
   const last = res.steps?.at(-1).res ?? res; // 結論と判定の記録は、段ごとの結果から作る
   const after = { ...last, moved: null, defeated: eff.applied.filter((x) => x.dead).map((x) => x.npcLeaves), tamed: [] };

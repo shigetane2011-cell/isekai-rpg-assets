@@ -187,7 +187,7 @@ function withIds(v, raw) {
 
 /**
  * GMの裁定のうち、作り足す分（cast・place・via）を読み取り、決まった形にする。
- *   made      足すもの { at, people, comes, place, label, link }。なければ null。点検の済んだ裁定にそのまま付け、解決のときに install で足す
+ *   made      足すもの { at, people, comes, along（comes のうち、一緒に行く人）, place, label, link }。なければ null。点検の済んだ裁定にそのまま付け、解決のときに install で足す
  *   raw       作り足した物のidに直した裁定
  *   problems  作れなかった訳
  * rolled は、この段の前に、判定に成功していることが前提になっているか（用意された道をよけて通れる）。canGo は、いま通れる道で行ける場所か。
@@ -222,7 +222,7 @@ export function improvise(s, raw, { rolled = false, canGo = () => false, tally =
     const old = castOf(s, x, at, raw.move);
     if (old) {
       const rt = s.npcs[old.id];
-      if (rt?.status === 'defeated') { if (!lenient) problems.push(`「${old.name}」は${rt.dead ? '死んでいる' : '倒れている'}ので、出てこられない`); } else if (!rt || rt.status !== 'active' || rt.location !== at) (made.comes ??= []).push(old.id);
+      if (rt?.status === 'defeated') { if (!lenient) problems.push(`「${old.name}」は${rt.dead ? '死んでいる' : '倒れている'}ので、出てこられない`); } else if (!rt || rt.status !== 'active' || rt.location !== at) { (made.comes ??= []).push(old.id); if (picks(raw.move?.with, old)) (made.along ??= []).push(old.id); }
       continue;
     }
     if (countMade(s.scenario.npcs) + (made.people?.length ?? 0) >= LIMIT.npc.all || tally.npc >= LIMIT.npc.once) break;
@@ -266,7 +266,7 @@ export function install(s, made) {
     sc.npcs.push(structuredClone(def));
     s.npcs[def.id] = { hp: hpOf(def), attitude: def.attitude, location: at, status: 'active', lookAt: at };
   }
-  for (const id of made.comes ?? []) bring(s, id, at);
+  for (const id of made.comes ?? []) { bring(s, id, at); if (made.along?.includes(id)) rejoin(s, id); } // 「呼んで、一緒に行く」なら、別れた連れも連れに戻る
   return s;
 }
 

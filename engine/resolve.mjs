@@ -209,11 +209,10 @@ function clashFoes(s) {
   return new Map(clashIn(s).filter((x) => x.id !== s.actor).map((x) => [x.id, x.pc]));
 }
 
+/** その裁定が手を出している相手（NPCもPCも）。 */
+export const aimedAt = (adj) => [adj?.attack?.target, adj?.check?.opponent?.npc, ['attack', 'hold'].includes(adj?.spell?.form) ? adj.spell.target : null, adj?.power?.target, ...(adj?.power?.targets ?? [])].filter(Boolean);
 /** その裁定が手を出している相手のPC。 */
-export function pcTargets(s, adj) {
-  const ids = [adj?.attack?.target, adj?.check?.opponent?.npc, ['attack', 'hold'].includes(adj?.spell?.form) ? adj.spell.target : null, adj?.power?.target, ...(adj?.power?.targets ?? [])];
-  return [...new Set(ids.filter((id) => id && isPc(s, id)))];
-}
+export const pcTargets = (s, adj) => [...new Set(aimedAt(adj).filter((id) => isPc(s, id)))];
 
 export const blankResult = (kind) => ({ kind, rolls: [], hpChanges: [], mpChanges: [], defeated: [], npcActions: [], allyActions: [], revealed: [], moved: null,
   outcome: null, notes: [], urgeFailed: null, events: [], hazards: [], pcDown: null, downs: [],
@@ -2136,7 +2135,7 @@ function settledFor(v, why, cash, names) {
 export const clockOf = (s) => `${(s.day ?? 1) > 1 ? `${s.day}日目の` : ''}${s.time || '不明'}`;
 
 /** ai-gm.md 5章の表に従って、AIの提案した効果を検証して適用する。saw は、通った場所のうち、いまの様子まで見てきた所のid（途中で夜を明かしたなら、そのあとに通った所だけ。寝ている間のことは、見ていない）。passed は、この行動で通った場所のid（そこで見つけた手がかりと、そこにいる人の変化も受け付ける）。secret は卓で仲間に隠れてした行動か、earned は判定に成功した行動か（お金を多めに受け取れる）。 */
-export function applyNarrationEffects(rules, s, effects, passed = [], { secret = false, earned = false, saw = passed } = {}) {
+export function applyNarrationEffects(rules, s, effects, passed = [], { secret = false, earned = false, saw = passed, beaten = [] } = {}) {
   const applied = [];
   const dropped = [];
   const found = [...s.scenario.locations.filter((l) => l.id === s.location || passed.includes(l.id)).flatMap((l) => l.clues ?? []).filter((c) => findable(s, c)), ...cluesHere(s), ...cluesToldOf(s)];
@@ -2287,7 +2286,7 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
       const rt = s.npcs[id];
       const at = e.to && !e.dead ? placeTo(s, { to: e.to }) : null; // 行き先が書いてあれば、そこへ移っただけ
       const went = !e.dead && typeof e.to === 'string' ? e.to.trim().slice(0, 30) : ''; // 作っていない場所の名前なら、控えに残すだけ
-      const far = !sight.has(id) && !(e.dead && earned && present.has(id)); // 判定に勝って倒した相手は、そのあと夜を明かしていても、目の前で倒している
+      const far = !sight.has(id) && !(e.dead && beaten.includes(id)); // 判定で負かした相手（beaten）なら、そのあと夜を明かしていても、目の前で倒している
       if (!present.has(id) && !(went && ['active', 'gone'].includes(rt?.status))) { drop('この場にいないNPC'); continue; } // 離れた所にいる人も、居場所だけは動かせる
       if (far && e.dead) { drop('PCの見ていない所では、死なせられない'); continue; }
       if (at && rt.status === 'active' && rt.location === at) {
