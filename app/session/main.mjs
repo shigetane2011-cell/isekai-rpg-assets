@@ -228,12 +228,14 @@ const lobbyAct = {
   fix: async (ch) => { await go('create'); openCharacter(ch.id); },
   spend: async (ch) => { await go('create'); openCharacter(ch.id, { tab: 'skills' }); },
   saveAndUse: async () => {
-    const id = await saveSheet();
-    if (!id) { notify('保存できませんでした。登録票を開いて確かめてください。', true); return; }
+    const { id, end } = await saveSheet();
+    if (end === 'failed') { notify('保存できませんでした。登録票を開いて確かめてください。', true); return; }
+    if (!end) return; // 別の端末で直してあると分かって、やめた
     await loadCharacters();
     st.touched = true;
     await pickCharacter(st.characters.findIndex((c) => c.id === id));
-    notify(`「${st.characters[st.pickChar]?.name || '名前なし'}」を保存しました。`);
+    const name = st.characters[st.pickChar]?.name || '名前なし';
+    notify(end === 'opened' ? `保存されているほうの「${name}」にしました。` : `「${name}」を保存しました。`);
   },
   mendScenario: (worldId, key) => openScenario(worldId, key),
   mendWorld: (id) => openWorld(id),

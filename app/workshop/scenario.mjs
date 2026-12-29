@@ -74,9 +74,9 @@ let keptWorld = null;
 export function restoreScenario(saved) {
   if (!saved) return;
   let next = saved;
-  if (saved.mode === 'new' && !saved.forms) { // 作る欄が1つだけだった、前の版から
+  if (!saved.forms && (saved.mode === 'new' || saved.from || saved.asks?.some(([k]) => k === 'new'))) { // 作る欄が1つだけだった、前の版から。ほかのものを開いていても、書きかけの文は移す
     const key = saved.from ? sequelKey(saved.from) : `new:${saved.worldId}`;
-    next = { ...saved, mode: key, forms: [{ key, worldId: saved.worldId, from: saved.from, incidents: saved.opts?.incidents ?? [], picks: [] }], asks: (saved.asks ?? []).map(([k, text]) => [k === 'new' ? key : k, text]) };
+    next = { ...saved, mode: saved.mode === 'new' ? key : saved.mode, forms: [{ key, worldId: saved.worldId, from: saved.from, incidents: saved.opts?.incidents ?? [], picks: [] }], asks: (saved.asks ?? []).map(([k, text]) => [k === 'new' ? key : k, text]) };
   }
   for (const f of next.forms ?? []) st.forms.set(f.key, { ...f, picks: new Set(f.picks), from: f.from && { ...f.from, off: new Set(f.from.off) } });
   if (saved.opts) for (const k of Object.keys(st.opts)) st.opts[k] = saved.opts[k] ?? st.opts[k];
@@ -182,6 +182,7 @@ const startIncidents = (world) => (world?.gacha && incidentsOf(world).length <= 
 // ---------- AIに頼む ----------
 
 const prompt = (ask, incidents, draft = null) => {
+  if (!st.world) throw new Error('舞台の世界が見つからないので、AIには頼めません。');
   const [min, max] = st.opts.players.split('-').map(Number);
   return buildScenarioPrompt(st.data, rulesFor(st.data, st.world, draft), withIncidents(st.world, incidents), st.bgs, st.example, { players: { min, max }, size: st.opts.size, pvp: st.opts.pvp, ...ask });
 };
@@ -201,9 +202,9 @@ function adopt({ sequel: _s, ...raw } = {}, worldId) {
     start: raw.start && typeof raw.start === 'object' ? raw.start : {},
   };
 }
-/** 書き直した中身に、話の土台（id・起きている異変・だれの続きか）を元のまま付ける。 */
+/** 書き直した中身に、話の土台（id・起きている異変・だれの続きか）を元のまま付ける。世界からなくなった異変は外す（待つ間に別の世界へ移っていたら、確かめようがないので残す）。 */
 function keep({ incidents: _i, ...next }, old) {
-  const known = (old.incidents ?? []).filter((id) => incidentsOf(st.world).some((x) => x.id === id));
+  const known = (old.incidents ?? []).filter((id) => st.world?.id !== next.worldId || incidentsOf(st.world).some((x) => x.id === id));
   return { ...next, id: old.id, ...(known.length ? { incidents: known } : {}), ...(old.sequel ? { sequel: old.sequel } : {}) };
 }
 
@@ -237,7 +238,7 @@ function render() {
 function listSheet() {
   const opt = (w) => h('option', { value: w.id, selected: w.id === st.worldId }, w.title || '（名前のない世界）');
   const known = st.worlds.some((w) => w.id === st.worldId);
-  const world = h('select', { id: 'sc-world' }, !known && st.world ? opt(st.world) : null, worldGroups(st.worlds).map(([label, list]) => h('optgroup', { label }, list.map(opt))));
+  const world = h('select', { id: 'sc-world' }, !known && st.worldId ? opt(st.world ?? { id: st.worldId, title: '（見つからない世界）' }) : null, worldGroups(st.worlds).map(([label, list]) => h('optgroup', { label }, list.map(opt))));
   world.addEventListener('change', async () => { chooseWorld(world.value); await setWorld(world.value); render(); });
   const list = desk.entries();
   const fresh = `new:${st.worldId}`;

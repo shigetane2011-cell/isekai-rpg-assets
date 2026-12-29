@@ -5,8 +5,10 @@ import { gearFacts, silverNote, isGoods } from '../../engine/gear.mjs';
 import { makePastKnowledgeSkill, PAST_KNOWLEDGE_SKILL_ID, originDefOf, capSkills } from './suggest.mjs';
 import { getWorld } from '../catalog.mjs';
 import { h, askChoice } from '../dom.mjs';
-import { POINT_STEPS, ATTR_NAME, DIFF_NAME, state, commit, goPanel, renderPanel, specialWord, stepper, isPlayed } from './main.mjs';
+import { POINT_STEPS, ATTR_NAME, DIFF_NAME, state, commit, hold, goPanel, renderPanel, specialWord, stepper, isPlayed } from './main.mjs';
 import { goIssue, renderSummary } from './summary.mjs';
+import { renderGuide } from './guide.mjs';
+import { renderProposal } from './propose.mjs';
 import { adviceText, adviseSkills, adviseTraits, overCap, valueParts } from './advice.mjs';
 import { search, leadsTo } from './words.mjs';
 import { keep, counter, picker, results, block, fold, itemRow, leftBlock, foldAll, signed } from './picks.mjs';
@@ -217,7 +219,7 @@ export function foreignName(kind, id) {
     looked.add(id);
     Promise.all(state.worldList.map((w) => getWorld(w.id).catch(() => null))).then((list) => {
       for (const w of list) for (const x of Object.values(w?.ruleExtensions ?? {}).flat()) if (x?.id && x.name) foreign.set(x.id, x.name);
-      if (foreign.has(id)) { renderSummary(); renderPanel(); }
+      if (foreign.has(id)) hold(() => { renderSummary(); renderGuide(); renderProposal(); renderPanel(); });
     });
   }
   return name;

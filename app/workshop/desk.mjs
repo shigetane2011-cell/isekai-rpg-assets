@@ -238,7 +238,7 @@ export function makeDesk(cfg) {
 
   // ---------- AIの手直し ----------
 
-  let shown = null; // 描き直すたびに作り直す、いま見せている違いの列
+  let shown = null; // いま見せている違いの列 { of: どの手直しの, list }。描き直すたびに作り直す
   /** いちばん新しい手直しで変わった所。あとで行が増えたり減ったりしていても、いまの場所を指すようにする。 */
   function lastChanges() {
     const r = d.item?.ahead.length ? null : d.item?.past.at(-1);
@@ -250,8 +250,8 @@ export function makeDesk(cfg) {
       const k = pair(a, b).get(Number(i));
       return k === undefined ? null : [key, k, ...more].join('/');
     };
-    shown ??= cfg.changes(r.before, r.after).map((c) => ({ ...c, at: now(c.at) }));
-    return shown;
+    if (shown?.of !== r) shown = { of: r, list: cfg.changes(r.before, r.after).map((c) => ({ ...c, at: now(c.at) })) };
+    return shown.list;
   }
   const marks = () => new Set(lastChanges().filter((c) => c.at && (d.maker || !c.hidden)).map((c) => cfg.blockOf(c.at)));
   /** 手直しで変わった1件ごとの印（'factions/2' など）。 */
