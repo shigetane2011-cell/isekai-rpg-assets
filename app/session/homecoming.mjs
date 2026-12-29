@@ -15,7 +15,7 @@ const byHand = (r) => !!r?.edited && r.edited !== r.wrappedAt;
 /**
  * 終わった冒険1つ分の後始末。env は画面側の値と操作：
  *   store, gm(), data, sid, s(), rules(), log(), growth()（反映済みの成長ポイント。まだなら undefined）, markGrowth(points), markHome(), render()
- *   here()：この冒険の画面をまだ開いているか, away(text)：ほかの画面へ移ったあとで済んだときの知らせ
+ *   here()：この冒険の画面をまだ開いているか, away(text, 失敗か)：ほかの画面へ移ったあとで済んだとき（できなかったとき）の知らせ
  *   押したときの行き先：toSheet(id, tab), newHero(), nextStory(character, record), back()
  */
 export function createHome(env) {
@@ -89,6 +89,7 @@ export function createHome(env) {
     } catch (e) {
       H.wrap = { ...before, error: e.message ?? String(e), stopped: ctl.signal.aborted };
       env.render();
+      if (!env.here()) env.away(`『${s.scenario.title}』を、まとめられませんでした。もう一度開いて、頼み直してください。`, true);
       return;
     }
     await keep(s);
@@ -129,6 +130,7 @@ export function createHome(env) {
       if (!env.here()) env.away(paid ? `「${ch.name || '名前なし'}」の冒険をまとめました。成長ポイントを${w.points}もらいました。` : `「${ch.name || '名前なし'}」の冒険をまとめ直しました。`);
     } catch (e) {
       Object.assign(w, { saving: false, error: `登録票に入れられませんでした。もう一度押してください。（${e.message ?? e.code}）` });
+      if (!env.here()) env.away(`『${s.scenario.title}』のまとめを、登録票に入れられませんでした。もう一度開いて、頼み直してください。`, true);
     }
     env.render();
     if (env.here()) show('#growth-done');
@@ -157,7 +159,7 @@ export function createHome(env) {
 
   const btn = (text, onclick, attrs = {}) => h('button', { type: 'button', class: 'btn', onclick, ...attrs }, text);
   const row = (...xs) => h('div', { class: 'row-actions' }, xs);
-  const back = () => btn('冒険の一覧へ', env.back, { id: 'btn-back' });
+  const back = () => btn('冒険の一覧に戻る', env.back, { id: 'btn-back' });
   /** 登録票に残っているポイント。 */
   const unspent = () => validateCharacter(rulesFor(env.data, env.s().world, null), H.ch, checkAs(H.ch)).breakdown.unspent;
 
@@ -220,7 +222,7 @@ export function createHome(env) {
     if (w?.saving) return h('p', { class: 'hint' }, '登録票に入れています…');
     if (w?.busy) {
       return h('div', { class: 'wrap-up', id: 'wrapping' }, waitLine(w.since, '冒険をまとめています…'),
-        h('p', { class: 'hint' }, '冒険の一覧へ戻っても、まとめは続きます。終わると登録票に入ります。'), row(btn('中止', () => w.ctl.abort()), back()));
+        h('p', { class: 'hint' }, '冒険の一覧に戻っても、まとめは続きます。終わると登録票に入ります。'), row(btn('中止', () => w.ctl.abort()), back()));
     }
     const error = w?.error ? h('p', { class: `status${w.stopped ? '' : ' error'}` }, w.error) : null;
     if (w?.record && !w.kept) return [luggage(), error, row(btn('まとめを登録票に入れる', () => keep(), { class: 'btn primary', id: 'btn-keep' }), back())]; // まとめは返ったが、保存できなかった
@@ -239,7 +241,7 @@ export function createHome(env) {
   function view() {
     if (H.phase === 'busy' || H.phase === 'idle') return h('p', { class: 'hint' }, '持ち物とお金を登録票に戻しています…');
     if (H.phase === 'sample') {
-      return [h('p', {}, '見本の人で遊んだので、持ち物・成長ポイント・記録は残りません。自分の主人公を作ると、次の冒険へ引き継げます。'),
+      return [h('p', {}, '見本のキャラクターで遊んだので、持ち物・成長ポイント・記録は残りません。自分のキャラクターを作ると、次の冒険へ引き継げます。'),
         row(btn('転生ガチャで自分の主人公を作る', env.newHero, { class: 'btn primary', id: 'btn-new-hero' }), back())];
     }
     if (H.phase === 'gone') return [h('p', { class: 'hint' }, '登録票からこのキャラクターが消されているので、持ち物や記録は残せません。'), row(back())];
@@ -251,6 +253,8 @@ export function createHome(env) {
     settle, view, get phase() { return H.phase; },
     /** 登録票への持ち帰りが済み、待っているものも書きかけもない。 */
     get done() { return H.phase === 'done' && !H.wrap?.busy && !this.editing; },
+    /** AIにまとめてもらっている（登録票に入れている）最中か。 */
+    get wrapping() { return !!(H.wrap?.busy || H.wrap?.saving); },
     /** 記録の手直しを始めていて、まだ保存していないか。 */
     get editing() { return !!H.edit && JSON.stringify(H.edit) !== JSON.stringify(draftOf(record() ?? {})); },
     /** 手直しの途中で離れようとしたとき。離れてよければ true。 */

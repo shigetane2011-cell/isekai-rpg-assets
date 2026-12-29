@@ -5,15 +5,17 @@ import { h, $, ensureSeen, inView, askChoice, bringTo, notify, waitLine } from '
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
-import { listScenarios, getScenario, getWorld } from '../catalog.mjs';
+import { listScenarios, getScenario, getWorld, backgrounds } from '../catalog.mjs';
 import { createFor, openCharacter, startCreate, saveSheet, booted } from '../charcreator/main.mjs';
-import { newScenarioFor } from '../workshop/scenario.mjs';
+import { newScenarioFor, openScenario, scenarioState } from '../workshop/scenario.mjs';
+import { openWorld, worldState } from '../workshop/world.mjs';
 import { setHero } from '../hero.mjs';
 import { go, setMark, currentView } from '../nav.mjs';
 import { looksModern } from '../../engine/fate.mjs';
 import { incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { PAGE_ART, endingArt } from '../art.mjs';
 import { validateCharacter, checkAs } from '../../engine/points.mjs';
+import { checkRuleData, checkWorld, checkScenario } from '../../engine/validate.mjs';
 import { rulesFor, initSession, currentLocation, wakeParty } from '../../engine/resolve.mjs';
 import { coins, ledger } from '../../engine/gear.mjs';
 import { createHome } from './homecoming.mjs';
@@ -47,8 +49,11 @@ const st = {
   characters: [],
   pickChar: null,
   pickScenario: null,
+  want: null,          // 本人が選んだシナリオ { id, worldId }。人を替えても、その世界で遊べるなら残す
   touched: false,      // 一覧で、新しい冒険のキャラクターかシナリオを選び始めたか
   allChars: false,     // キャラクターを全員出しているか
+  allScenarios: false, // シナリオを全部出しているか
+  drafts: { scenario: [], world: [] }, // 世界とシナリオの画面にある、保存していない下書きと変更
   need: null,          // 遊びたいシナリオの世界に、まだ誰もいない { world, title }
   readFailed: false,   // 保存したキャラクターか冒険を読めなかった
   lobbyMsg: '',
@@ -67,7 +72,9 @@ const st = {
   liveSince: 0, // 処理を始めた時刻（待っている秒数を出す）
   self: false, // 狭い画面で、自分の欄を下から出しているか
   error: '',
-  home: null, // 終わった冒険の後始末 { key, home }
+  home: null, // 終わった冒険の後始末 { key, trip, home }
+  wraps: new Map(), // 冒険のid → まとめている最中のまま、画面を離れた後始末（st.home と同じ形）
+  receive: null, // 成長ポイントを受け取りに開いた冒険のid。記録がそろったら、終わりの欄まで送る
   sentAt: 0, // 卓で行動を送った時刻
   follow: false, // 行動した後は、最後の記録を画面の上端に寄せて読ませる
   resume: null,
@@ -103,8 +110,7 @@ export async function showPlay() {
     if (st.s || st.table) { st.keepAct = act; const a = $('#act'); if (a && act) a.value = act; return; }
   }
   // 登録票へ持ち帰るところまで済んだ冒険は、ほかの画面から戻ってきたら、一覧から始める
-  const finished = !st.table && st.s?.status === 'ended' && st.home?.home.done;
-  if ((!st.s && !st.table) || finished) { await openLobby(); if (finished) window.scrollTo({ top: 0, behavior: 'instant' }); return; }
+  if ((!st.s && !st.table) || (!st.table && st.s?.status === 'ended' && st.home?.home.done)) { await openLobby(); return; }
   render();
   // 登録票でキャラクターを作って戻ってきたら、加わる欄の候補に出す
   if (st.table && !st.table.mySeat) { await loadCharacters(); render(); }
@@ -123,7 +129,8 @@ export async function playWith({ characterId = null, scenarioId = null, sample =
   if (st.busy || st.live) { notify('いまの行動の結果が出てから、もう一度押してください。'); return; }
   if (!(await openLobby())) return;
   const sc = scenarioId ? await getScenario(scenarioId) : null;
-  let i = st.characters.findIndex((c) => (sample ? c._sample : c.id && c.id === characterId));
+  const hero = characterId ?? sc?.sequel?.pcId; // だれかの続きの話なら、その人で
+  let i = st.characters.findIndex((c) => (sample ? c._sample : c.id && c.id === hero));
   if (i < 0 && sc) { // その舞台で遊べる人を選んでおく。いま選んでいる人が遊べるなら、そのまま
     const fits = [st.pickChar, ...st.characters.keys()].filter((k) => (st.characters[k]?.worldId ?? DEFAULT_WORLD) === sc.worldId);
     i = fits.find((k) => !st.issues.get(k)?.length) ?? fits[0] ?? -1;
@@ -132,9 +139,10 @@ export async function playWith({ characterId = null, scenarioId = null, sample =
       if (world) st.need = { world: withIncidents(world, incidentIdsOf(world, sc)), title: sc.title };
     }
   }
-  st.touched = true;
-  await pickCharacter(i < 0 ? st.pickChar : i, scenarioId);
-  bringTo($('#new-adventure'));
+  Object.assign(st, { touched: true, want: sc ? { id: sc.id, worldId: sc.worldId } : null });
+  await pickCharacter(i < 0 ? st.pickChar : i);
+  // 狭い画面では、選んだ札が並んだ下に始めるボタンがあるので、そこまで送る
+  if (matchMedia('(max-width: 960px)').matches && !st.need) bringTo($('#start-box'), 'end'); else bringTo($('#new-adventure'));
 }
 
 /** 開いている冒険と書きかけの行動文を引き継ぐ（ページの新しい版が届いたとき）。 */
@@ -143,15 +151,20 @@ export function restorePlay(saved) {
   if (saved?.sid) st.resume = saved;
 }
 
-/** 冒険の一覧へ移る。書きかけの記録の手直しがあって、本人が残ると決めたら false。 */
+/** 冒険の一覧へ移る。冒険や卓から戻ったときは、一覧の先頭から見せる。書きかけの記録の手直しがあって、本人が残ると決めたら false。 */
 async function openLobby(msg = '', bad = false) {
-  if (st.home?.home.editing && !(await st.home.home.leave('一覧へ戻る'))) return false;
+  if (st.home?.home.editing && !(await st.home.home.leave('冒険の一覧に戻る'))) return false;
+  const from = st.s || st.table;
   st.table?.close();
-  Object.assign(st, { table: null, sid: null, s: null, log: [], home: null, error: '', live: null, busy: false, unsaved: false, self: false, starting: false, touched: false, need: null, lobbyMsg: msg, lobbyBad: bad });
+  if (st.home?.home.wrapping) st.wraps.set(st.home.key, st.home); // まとめは続ける。開き直したら、同じものを見せる
+  Object.assign(st, { table: null, sid: null, s: null, log: [], home: null, error: '', live: null, busy: false, unsaved: false, self: false, starting: false, touched: false, need: null, receive: null, lobbyMsg: msg, lobbyBad: bad });
+  if (from) st.want = null;
   let failed = false;
   st.sessions = await st.store.sessions.list().catch(() => { failed = true; return []; });
   st.readFailed = !(await loadCharacters()) || failed;
   await pickCharacter(st.pickChar);
+  if (from && currentView() === 'play') window.scrollTo({ top: 0, behavior: 'instant' });
+  else ensureSeen($('.hall > .status'), bad, msg);
   if (!sheetRead) { // 登録票の読み込みが終わったら、「作りかけ」と「保存していない変更」の印を付け直す
     sheetRead = true;
     booted.then(() => st.store.characters.list()).catch(() => {}).then(() => { if (!st.s && !st.table) render(); });
@@ -163,9 +176,11 @@ let sheetRead = false;
 /** 一覧の画面（lobby.mjs）に渡す操作。 */
 const lobbyAct = {
   pickCharacter: (i) => { Object.assign(st, { touched: true, need: null }); pickCharacter(i); },
-  pickScenario: (id) => { Object.assign(st, { touched: true, pickScenario: id }); render(); },
-  showAll: () => { st.allChars = true; render(); },
+  pickScenario: (id) => { Object.assign(st, { touched: true, pickScenario: id, want: { id, worldId: st.characters[st.pickChar]?.worldId ?? DEFAULT_WORLD } }); render(); },
+  showAllChars: () => { st.allChars = true; render(); },
+  showAllScenarios: () => { st.allScenarios = true; render(); },
   open: (x) => (x.table ? enterTable(x.id) : openSession(x.id)),
+  receive: (x) => { st.receive = x.id; return lobbyAct.open(x); },
   removeSession: async (id) => {
     try { await st.store.sessions.remove(id); } catch (e) { openLobby(`削除できませんでした：${e.message ?? e.code ?? e}`, true); return; }
     dropDraft(id);
@@ -177,6 +192,14 @@ const lobbyAct = {
   // 入口
   gacha: async () => { await go('create'); startCreate('gacha'); },
   blank: async () => { await go('create'); startCreate('blank'); },
+  newCharacter: async () => {
+    const how = await askChoice({
+      title: '新しいキャラクターを作る',
+      body: 'ガチャなら、生まれと力をくじで引いてから作ります。白紙なら、すべて自分で決められます。',
+      options: [{ id: 'gacha', label: '転生ガチャで作る', primary: true }, { id: 'blank', label: '白紙から作る' }],
+    });
+    if (how) await lobbyAct[how]();
+  },
   trySample: async () => {
     await pickCharacter(st.characters.findIndex((c) => c._sample));
     st.pickScenario = st.scenarios.find((x) => x.source === 'builtin')?.id ?? st.pickScenario;
@@ -194,6 +217,8 @@ const lobbyAct = {
     await pickCharacter(st.characters.findIndex((c) => c.id === id));
     notify(`「${st.characters[st.pickChar]?.name || '名前なし'}」を保存しました。`);
   },
+  mendScenario: (worldId, key) => openScenario(worldId, key),
+  mendWorld: (id) => openWorld(id),
   createFor: async (world) => { await go('create'); createFor(world); },
   makeScenario: (worldId) => newScenarioFor({ worldId }),
   nextStory: (character, after, worldId) => newScenarioFor({ worldId, character, after }),
@@ -234,16 +259,31 @@ async function loadCharacters() {
   return ok;
 }
 
-/** キャラクターを選ぶ。シナリオは、頼まれたもの、いま選んでいるもの、まだ遊んでいないものの順に選んでおく。 */
-async function pickCharacter(i, scenarioId = null) {
+/** キャラクターを選ぶ。シナリオは、本人が選んだものがその世界で遊べればそのまま、そうでなければ、まだ遊んでいないものを選んでおく。 */
+async function pickCharacter(i) {
   const ch = st.characters[i];
-  const same = st.pickChar === i;
   st.pickChar = i;
-  st.scenarios = ch ? await listScenarios(ch.worldId ?? DEFAULT_WORLD) : [];
-  const has = (id) => st.scenarios.some((x) => x.id === id);
-  st.pickScenario = has(scenarioId) ? scenarioId : same && has(st.pickScenario) ? st.pickScenario : scenarioOrder(st, ch)[0]?.id ?? null;
+  const list = ch ? await scenariosOf(ch.worldId ?? DEFAULT_WORLD) : [];
+  if (st.pickChar !== i) return; // 読んでいる間に、別の人を選んだ
+  st.scenarios = list;
+  st.pickScenario = (list.find((x) => x.id === st.want?.id) ?? scenarioOrder(st, ch)[0])?.id ?? null;
   render();
 }
+
+/** その世界のシナリオ。自作のものには、点検で見つかった問題の数（faults）と、だれの続きの話か（sequel）を添える。 */
+async function scenariosOf(wid) {
+  const world = st.worlds.get(wid);
+  const [rows, mine, ctx] = await Promise.all([listScenarios(wid), st.store.scenarios.list().catch(() => []), ruleCtx()]);
+  if (world?.source === 'mine') world.faults = faults(checkWorld(ctx, world));
+  return rows.map((row) => {
+    const sc = row.source === 'mine' && mine.find((x) => x.id === row.id);
+    return sc ? { ...row, sequel: sc.sequel, faults: faults(checkScenario(ctx, sc, world)) } : row;
+  });
+}
+/** 点検で見つかった問題の数。同じ文の問題は、世界とシナリオの画面と同じように1つに数える。 */
+const faults = ({ problems }) => new Set(problems.filter((x) => !x.blank).map((x) => x.text)).size;
+let ctxOf = null;
+const ruleCtx = () => (ctxOf ??= backgrounds().then((bgs) => checkRuleData(st.data, bgs).ctx));
 
 /** 同じ人の冒険が途中なら、続きをするか、新しく始めるかを選んでもらう。新しく始めてよければ true。 */
 async function mayBegin(ch) {
@@ -541,6 +581,7 @@ function paint(el) {
   }
   if (!st.s) {
     const world = st.worlds?.get(st.characters?.[st.pickChar]?.worldId ?? DEFAULT_WORLD);
+    st.drafts = { scenario: scenarioState().drafts, world: worldState().drafts };
     setHero('play', { art: looksModern(world) ? PAGE_ART.lobbyModern : PAGE_ART.lobby, ...lobbyHead(st) });
     const on = el.contains(document.activeElement) ? document.activeElement.id : '';
     el.replaceChildren(renderLobby(st, lobbyAct));
@@ -691,13 +732,18 @@ function homeNow() {
   // 卓では、別のキャラクターで加わり直したり、抜けて戻ったりするたびに、後始末を新しく始める
   const pid = st.table ? st.s.actor : null;
   const trip = [pid, st.s.left?.[pid], st.s.pc.state.trip].join(':');
-  if (st.home?.key !== key || st.home.trip !== trip) st.home = { key, trip, home: homeFor(key, st.s.seatOf?.[pid]) };
+  if (st.home?.key !== key || st.home.trip !== trip) {
+    const going = st.wraps.get(key); // 離れていた間もまとめが続いていれば、その続きを見せる
+    st.home = going?.trip === trip ? going : { key, trip, home: homeFor(key, st.s.seatOf?.[pid]) };
+    st.wraps.delete(key);
+  }
   // 卓の記録がまだ全部届いていないうちに戻すと、していたことが抜けるので、そろうまで待つ
   const whole = !st.table || (!st.table.loading && st.table.log.length >= (st.table.raw?.logCount ?? 0));
   if (whole && st.home.home.phase === 'idle') {
     queueMicrotask(st.home.home.settle);
-    if (st.table && st.s.status === 'ended') requestAnimationFrame(() => bringTo($('#log .entry.ending'))); // 前の記録を読んでいた人にも、結末から読んでもらう。ひとりのときは、読んでいる描写のすぐ下に結末が続く
+    if (st.table && st.s.status === 'ended' && st.receive !== key) requestAnimationFrame(() => bringTo($('#log .entry.ending'))); // 前の記録を読んでいた人にも、結末から読んでもらう。ひとりのときは、読んでいる描写のすぐ下に結末が続く
   }
+  if (whole && st.receive === key) { st.receive = null; setTimeout(() => bringTo($('.act-box.end'))); }
   return st.home.home;
 }
 
@@ -705,7 +751,8 @@ function homeNow() {
 function homeFor(key, seat) {
   const own = { table: st.table, s: st.s, rules: st.rules, log: st.log };
   const here = () => st.home?.home === home && !!st.s;
-  const now = () => { if (here()) Object.assign(own, { s: st.s, rules: st.rules, log: st.log }); return own; };
+  const now = () => { if (here()) Object.assign(own, { table: st.table, s: st.s, rules: st.rules, log: st.log }); return own; };
+  const lobby = () => !st.s && !st.table;
   const home = createHome({
     store: st.store, data: st.data, sid: key,
     gm: () => st.gm, s: () => now().s, rules: () => now().rules, log: () => now().log,
@@ -715,12 +762,17 @@ function homeFor(key, seat) {
       now().s.growthApplied = points;
       await st.store.sessions.save(key, own.s).catch(() => {}); // 受け取ったことは登録票にも書いてあるので、ここでは失敗してもよい
     },
-    markHome: async () => { if (own.table) { await own.table.markSeat({ home: true }, seat); await loadCharacters(); } }, // 抜けた人がもう一度加わるとき、戻したあとの登録票で加われるように読み直す
+    markHome: async () => {
+      if (own.table) await own.table.markSeat({ home: true }, seat);
+      if (own.table || lobby()) await loadCharacters(); // 抜けた人がもう一度加わるとき、戻したあとの登録票で加われるように読み直す
+      if (lobby()) render();
+    },
     render: () => { if (here()) render(); },
     here,
-    away: async (text) => {
-      notify(text);
-      if (!st.s && !st.table) { await loadCharacters(); render(); }
+    away: async (text, bad = false) => {
+      st.wraps.delete(key);
+      notify(text, bad);
+      if (lobby()) { await loadCharacters(); if (lobby()) render(); }
     },
     toSheet: async (id, tab) => { await go('create'); openCharacter(id, { tab }); },
     newHero: lobbyAct.gacha,

@@ -118,6 +118,15 @@ export async function readWorld(id) {
   if (await desk.open(id)) { render(); bringTo($('#view-world .ws-editor')); }
 }
 
+/** 冒険の一覧から、保存していない変更や直したほうがよい所のある世界を開きに来たとき。 */
+export async function openWorld(id) {
+  chooseWorld(id);
+  await go('world');
+  if (!await desk.open(id)) return;
+  render();
+  bringTo($(d.item.dirty ? '#view-world .ws-editor' : '#w-check'));
+}
+
 // ---------- AIの返答を受け取る ----------
 
 const str = (v) => (v == null ? '' : typeof v === 'string' ? v : Array.isArray(v) ? v.map(str).filter(Boolean).join('、') : typeof v === 'object' ? '' : String(v));

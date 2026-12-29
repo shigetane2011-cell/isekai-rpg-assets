@@ -109,6 +109,15 @@ export async function newScenarioFor({ worldId, character = null, after = null }
   bringTo($('#view-scenario .ws-editor'));
 }
 
+/** 冒険の一覧から、保存していない変更や直したほうがよい所のあるシナリオ（key は、下書きならその目印）を開きに来たとき。 */
+export async function openScenario(worldId, key) {
+  chooseWorld(worldId);
+  await go('scenario');
+  if (!st.ready || !await loadWorld(worldId) || !await desk.open(key)) return;
+  render();
+  bringTo($(d.item.dirty ? '#view-scenario .ws-editor' : '#s-check'));
+}
+
 /** 続きの話のもと。約束と人は、同じ世界の前の冒険すべてから集める。 */
 function followUp(character, after) {
   const past = character ? pastOf(character, { worldId: st.worldId, incidents: after?.incidents }) : null;

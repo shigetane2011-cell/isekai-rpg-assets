@@ -106,7 +106,7 @@ body:not([data-view="create"]) :is(.create-only, #view-create) { display: none !
 .text-link { border: 0; background: none; padding: 2px 0; cursor: pointer; font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .text-link:hover { text-decoration-thickness: 2px; }
 .pill { font-size: 13px; line-height: 1.5; padding: 0 9px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--muted); font-weight: 700; white-space: nowrap; }
-.pill.good { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
+.pill.good { background: color-mix(in srgb, var(--good) 16%, transparent); color: light-dark(#0f5f3c, var(--good)); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
 .sec { padding-block: 28px; display: grid; gap: 16px; }
