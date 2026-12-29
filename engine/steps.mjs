@@ -7,7 +7,7 @@ import {
 import { evalCond } from './cond.mjs';
 import { derivedValues } from './points.mjs';
 import { gain } from './gear.mjs';
-import { install, placeTo, tidyMove, lastPlace, ROLLED } from './improv.mjs';
+import { install, placeTo, tidyMove, ROLLED } from './improv.mjs';
 
 /** 1回の手番で進める段の数（通り抜けるだけの場所は数えない）。複数人の卓では、ほかの人の出番を飛ばさないように短くする。 */
 const MOST = { solo: 5, party: 2 };
@@ -50,7 +50,7 @@ function hops(s, raw, rolled = false) {
   const to = placeTo(s, raw.move) ?? String(raw.move?.to);
   if (exitsOf(s).some((x) => x.to === to && x.open)) return [{ ...raw, move: { ...raw.move, to } }];
   const way = reachable(s).find((x) => x.id === to)?.path;
-  if (!way || (rolled && raw.move.via && [raw.move.avoid ?? []].flat().some((q) => way.slice(0, -1).includes(placeTo(s, { to: q }))) && !lastPlace(s, to))) return [raw];
+  if (!way || (rolled && raw.move.via && [raw.move.avoid ?? []].flat().some((q) => way.slice(0, -1).includes(placeTo(s, { to: q }))))) return [raw];
   const { power, urges, breaksPact, used, satisfies, cast, ...rest } = raw; // 添えた力や、欠点の衝動は、最初の一歩にだけはたらく。着いた先に出てくる人は、最後の一歩で
   return way.map((id, i) => ({ ...rest, ...(i ? {} : { power, urges, breaksPact, used, satisfies }), ...(i < way.length - 1 ? { summary: '', sets: undefined, hop: true } : { cast }), move: { to: id, ...(raw.move.with ? { with: raw.move.with } : {}), ...(raw.move.without && !i ? { without: raw.move.without } : {}) } }));
 }
@@ -144,10 +144,10 @@ const idle = (s, res) => (isParty(s) ? presentNpcs(s).filter(({ rt }) => rt.atti
 /** 判定には失敗したが、決めてあったものを失って、先へ進めるか。致命的失敗では、そこで止まる。 */
 export const paidFor = (adj, res) => !!adj.anyway && res.outcome === 'failure' && res.mainRoll?.critical !== 'failure';
 
-/** 失うものと引きかえに進むとき。うまくいけば開くはずだった道は開いていないので、次の移動に、よけて通る道を足す（着くと冒険が終わる場所を除く）。 */
+/** 失うものと引きかえに進むとき。うまくいけば開くはずだった道は開いていないので、次の移動に、よけて通る道を足す。 */
 export function squeeze(s, next) {
   const to = next.kind === 'move' && !next.made?.place && !next.made?.link ? s.scenario.locations.find((l) => l.id === next.move.to) : null;
-  if (!to || exitsOf(s).find((x) => x.to === to.id)?.open || lastPlace(s, to.id)) return next;
+  if (!to || exitsOf(s).find((x) => x.to === to.id)?.open) return next;
   return { ...next, made: { at: to.id, ...next.made, link: { to: to.id, label: `${to.name}へ` } } };
 }
 
@@ -156,7 +156,7 @@ export function squeeze(s, next) {
  * was と s はこの段の前と後の状態、told はこの段で起きた出来事の文の数、seen はこれまでに行ったことのある場所のid、secret は卓で仲間に隠れてしている行動か、rolled はここまでに判定に成功しているか。
  */
 export function whyStop(rules, was, s, adj, res, next, { told = 0, seen = new Set(), secret = false, rolled = false } = {}) {
-  if (s.ending || s.status !== 'active' || res.rewound || !standing(s.pc)) return 'over';
+  if (s.status !== 'active' || res.rewound || !standing(s.pc)) return 'over';
   if (res.urgeFailed) return 'urge';
   if (!['success', 'hit'].includes(res.outcome) && !paidFor(adj, res)) return 'failed';
   // 敵がいれば1つずつ。ただし、動きを封じるなどして手を出されなかったのなら、その隙に離れるところまでは続けられる
@@ -184,7 +184,7 @@ const LISTS = ['rolls', 'hpChanges', 'mpChanges', 'defeated', 'npcActions', 'all
 /** あとから起きたこと（巡の終わり・描写のあとの出来事）を、段の結果に足す。 */
 export function addResult(res, more) {
   for (const k of LISTS) if (more[k]?.length) res[k] = [...(res[k] ?? []), ...more[k]];
-  if (more.rewound) Object.assign(res, { rewound: more.rewound, rewinder: more.rewinder, moved: null, defeated: [], revealed: [], ending: null });
+  if (more.rewound) Object.assign(res, { rewound: more.rewound, rewinder: more.rewinder, moved: null, defeated: [], revealed: [] });
 }
 
 /** 段ごとの結果を1つにまとめる。段が1つなら、その結果をそのまま返す。 */

@@ -434,10 +434,10 @@ export function checkScenario(ctx, scenario, world) {
   listOf(sc.npcs).forEach((n, i) => { if (npcIds.has(n.id)) bad(`npcs/${i}`, `人物「${n.name ?? ''}」の内部の番号が、ほかの人物とぶつかっています`, `NPC ${n.id}: id 重複`); npcIds.add(n.id); });
 
   // at は直す場所、who は画面での呼び名、w は仕組みの言葉での呼び名
-  const checkCond = (c, at, who, w) => { for (const f of condFlags(c)) if (!flagIds.has(f)) bad(at, `${who}の条件に、このシナリオにない「物語の節目」が使われています`, `${w}: 未定義のフラグ "${f}"`); };
+  const checkCond = (c, at, who, w) => { for (const f of condFlags(c)) if (!flagIds.has(f)) bad(at, `${who}の条件に、このシナリオにない「事実の印」が使われています`, `${w}: 未定義のフラグ "${f}"`); };
   const checkEffects = (effs, at, who, w) => {
     for (const e of listOf(effs)) {
-      if ('setFlag' in e && !flagIds.has(e.setFlag)) bad(at, `${who}で起きることに、このシナリオにない「物語の節目」が使われています`, `${w}: 未定義のフラグ "${e.setFlag}"`);
+      if ('setFlag' in e && !flagIds.has(e.setFlag)) bad(at, `${who}で起きることに、このシナリオにない「事実の印」が使われています`, `${w}: 未定義のフラグ "${e.setFlag}"`);
       if ('moveParty' in e && !locIds.has(e.moveParty)) bad(at, `${who}で移る先の場所がありません`, `${w}: 未定義の場所 "${e.moveParty}"`);
       if ('giveItem' in e && !itemIds.has(e.giveItem)) bad(at, `${who}で渡す品物がありません`, `${w}: 未定義のアイテム "${e.giveItem}"`);
       for (const k of ['spawnNpc', 'npcAttitude', 'npcLeaves']) if (k in e && !npcIds.has(e[k])) bad(at, `${who}に出てくる人物が、このシナリオにいません`, `${w}: 未定義のNPC "${e[k]}"`);
@@ -447,6 +447,7 @@ export function checkScenario(ctx, scenario, world) {
   };
   const checkSkillRef = (s, at, who, w) => { if (s && !extCtx.skillIds.has(s) && !ATTRS.includes(s)) bad(at, `${who}で使う技能が、この世界にありません`, `${w}: 技能 "${s}" が未定義`); };
 
+  if (sc.background !== undefined && typeof sc.background !== 'string') bad('gm', '背景で起きたことの書き方が読めません', 'background（背景で起きたこと）は文');
   if (!locIds.has(sc.start?.locationId)) bad('basic/locationId', '始まりの場所が、このシナリオにありません', `start.locationId "${sc.start?.locationId}" が未定義`);
   listOf(sc.locations).forEach((l, i) => {
     const w = `場所 ${l.id}`;
@@ -459,7 +460,7 @@ export function checkScenario(ctx, scenario, world) {
       const clue = `${who}の手がかり「${short(c.text)}」`;
       checkSkillRef(c.discover?.skill, `${at}/clues/${k}/skill`, clue, `${w} 手がかり ${c.id}`);
       if (c.npc && !npcIds.has(c.npc)) bad(at, `${clue}を知っているはずの人物が、このシナリオにいません`, `${w} 手がかり ${c.id}: npc "${c.npc}" が未定義`);
-      if (c.setsFlag && !flagIds.has(c.setsFlag)) bad(at, `${clue}に、このシナリオにない「物語の節目」が使われています`, `${w} 手がかり ${c.id}: 未定義のフラグ "${c.setsFlag}"`);
+      if (c.setsFlag && !flagIds.has(c.setsFlag)) bad(at, `${clue}に、このシナリオにない「事実の印」が使われています`, `${w} 手がかり ${c.id}: 未定義のフラグ "${c.setsFlag}"`);
     });
     listOf(l.hazards).forEach((hz, k) => {
       const danger = `${who}の危険「${short(hz.text)}」`;
@@ -482,6 +483,8 @@ export function checkScenario(ctx, scenario, world) {
     for (const it of listOf(n.inventory)) if (ctx.items?.get(it)?.signature) bad(at, `${who}の「${ctx.items.get(it).name}」は特徴で持つ品なので、ほかの人には持たせられません`, `${w}: 所持品 "${it}" は特徴で持つ品なので、NPCには持たせられない`);
     if (n.attitude && !ATTITUDES.includes(n.attitude)) bad(`${at}/attitude`, `${who}の、はじめの態度の書き方が読めません`, `${w}: 態度 "${n.attitude}" が不正`);
     if (n.stranger !== undefined && (typeof n.stranger !== 'string' || !n.stranger.trim() || n.stranger.length > 30)) bad(`${at}/stranger`, `${who}の、名乗る前の呼び方が長すぎるか空です（30字まで）`, `${w}: stranger は1〜30字の文`);
+    if (n.ties !== undefined && typeof n.ties !== 'string') bad(`${at}/ties`, `${who}の、ほかの人との関係の書き方が読めません`, `${w}: ties（ほかの人との関係）は文`);
+    if (n.stays !== undefined && typeof n.stays !== 'boolean') bad(at, `${who}が、その場所を離れないかどうかの書き方が読めません`, `${w}: stays は true / false`);
     if (n.face && !ctx.faceIds?.has(n.face)) bad(`${at}/face`, `${who}の顔の絵が見つかりません`, `${w}: 顔 "${n.face}" が data/backgrounds.json の faces にない`);
     if (n.follow && !condFlags(n.follow).length) bad(at, `${who}が一行について歩く条件が書かれていません`, `${w}: follow（一行について歩く条件）にフラグがない`);
     checkCond(n.follow, at, `${who}が一行について歩くとき`, w);
@@ -514,12 +517,12 @@ export function checkScenario(ctx, scenario, world) {
     if (t.with !== undefined && !npcIds.has(t.with)) bad(at, `${who}に出てくる人がいません`, `${w}: trigger.with "${t.with}" が未定義`);
     checkEffects(ev.effects, at, who, w);
   });
-  if (!listOf(sc.endings).length) bad('endings', '結末が1つもありません', '結末（endings）が1つもない');
+  // 結末は、前の形のシナリオにだけある（遊びでは使わない）。書いてあれば、条件だけ点検する
   listOf(sc.endings).forEach((en, i) => checkCond(en.condition, `endings/${i}`, `結末「${en.title || `${i + 1}番目`}」`, `結末 ${en.id}`));
   if (sc.pvp?.nonLethal !== undefined && typeof sc.pvp.nonLethal !== 'boolean') bad('basic', '参加者どうしの争いで、死なせるかどうかの書き方が読めません', 'pvp.nonLethal は true / false');
   if (sc.pvp?.mode === 'zones') {
     if (!listOf(sc.pvp.zones).length) bad('basic/zones', '参加者どうしが争える場所が、1つも選ばれていません', 'pvp.zones: 争ってよい場所が1つもない');
     for (const z of listOf(sc.pvp.zones)) if (!locIds.has(z)) bad('basic/zones', '参加者どうしが争える場所に、このシナリオにない場所が混じっています', `pvp.zones: 場所 "${z}" が未定義`);
   }
-  return { errors, problems, notes: [`場所 ${locIds.size} / NPC ${npcIds.size} / フラグ ${flagIds.size} / 出来事 ${listOf(sc.events).length} / 結末 ${listOf(sc.endings).length}`] };
+  return { errors, problems, notes: [`場所 ${locIds.size} / NPC ${npcIds.size} / フラグ ${flagIds.size} / 出来事 ${listOf(sc.events).length}${listOf(sc.endings).length ? ` / 結末 ${sc.endings.length}（前の形。遊びでは使わない）` : ''}`] };
 }

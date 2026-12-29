@@ -142,17 +142,20 @@ export function writeArea(sid, hint, send, rows = 2) {
 /** 畳んでいる間に出す「続きを読む ↓」。foldBox が文を決めて出し入れする。 */
 export const moreButton = () => h('button', { type: 'button', class: 'act-more', hidden: true, onclick: readOn });
 
-/** GMが申し出た結末の札。受けるか、続けるかを選べる。続けて行動を書いてもよい（そのときは、続けることになる）。 */
+/** 冒険をここで終えるかを確かめる。終えるなら true。 */
+export async function askEnd(s, title = '') {
+  const all = partyOf(s).length > 1;
+  const yes = await askChoice({ title: 'ここで終えますか', body: `${title ? `「${title}」という題で、` : ''}${all ? 'みんなの' : 'この'}冒険が終わります。最後の場面は、これまでに起きたことからGMが書きます。あとから続きに戻ることはできません。`, options: [{ id: 'end', label: 'ここで終える', primary: true }], cancel: title ? 'まだ決めない' : 'まだ続ける' });
+  return yes === 'end';
+}
+
+/** GMが申し出た、終わりの札。受けるか、続けるかを選べる。続けて行動を書いてもよい（そのときは、続けることになる）。 */
 export function closingCard(s, { take, pass, busy = false }) {
   if (!s.closing || s.status !== 'active') return null;
-  const all = partyOf(s).length > 1;
-  const end = async () => {
-    const yes = await askChoice({ title: 'ここで終えますか', body: `結末「${s.closing.title}」で、${all ? 'みんなの' : 'この'}冒険が終わります。あとから続きに戻ることはできません。`, options: [{ id: 'end', label: 'この結末で終える', primary: true }], cancel: 'まだ決めない' });
-    if (yes) take();
-  };
+  const end = async () => { if (await askEnd(s, s.closing.title)) take(); };
   return h('div', { class: 'offer closing' },
-    h('p', {}, '話が一区切りつきました。ここで終えるなら、結末は', h('b', {}, `「${s.closing.title}」`), 'です。'),
-    h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn primary', disabled: busy, onclick: end }, 'この結末で終える'),
+    h('p', {}, '話が一区切りつきました。ここで終えると、GMがこれまでに起きたことから、最後の場面「', h('b', {}, s.closing.title), '」を書きます。'),
+    h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn primary', disabled: busy, onclick: end }, 'ここで終える'),
       h('button', { type: 'button', class: 'btn', disabled: busy, onclick: pass }, 'まだ続ける')));
 }
 

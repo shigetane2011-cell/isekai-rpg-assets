@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "id": "example_minimal",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "title": "（形式見本）物置小屋の鼠",
   "worldId": "astra",
   "summary": "シナリオ形式と検証スクリプトの動作確認用の最小サンプル。実際に遊ぶためのものではない。",
@@ -16,7 +16,13 @@
   "pvp": {
     "mode": "off"
   },
-  "gmGuide": "軽い調子で。鼠は臆病で、追い詰められない限り逃げる。",
+  "background": "五日前の大雨で川べりの巣が流され、大鼠が一匹、床下の穴から物置小屋に入りこんだ。小屋の奥で子を産んだばかりで、よそへは移れない。マーサは鼠が一匹だと思っている。干し草は、あと十日ほどで食い荒らされる。",
+  "start": {
+    "locationId": "farmyard",
+    "time": "昼",
+    "introduction": "農家の庭先で、マーサという腰の曲がったおばあさんが、物置小屋の扉を棒で押さえている。中で何かが走る音がする。「大きな鼠がいるんだよ。冬の干し草が、みんなやられちまう」。小屋の扉には錠がかかっている。"
+  },
+  "gmGuide": "のんびりした調子で。",
   "ruleExtensions": {
     "skills": [],
     "traits": [],
@@ -31,30 +37,19 @@
   },
   "flags": [
     {
-      "id": "rat_driven_off",
-      "type": "boolean",
-      "initial": false,
-      "description": "鼠を追い払った"
-    },
-    {
       "id": "barn_unlocked",
       "type": "boolean",
       "initial": false,
-      "description": "小屋の扉が開いた"
+      "description": "物置小屋に入れるようになった"
     }
   ],
-  "start": {
-    "locationId": "farmyard",
-    "time": "昼",
-    "introduction": "農家の老婆が、物置小屋に大鼠が棲みついたと困っている。"
-  },
   "locations": [
     {
       "id": "farmyard",
       "name": "農家の庭",
       "background": "village",
       "public": "鶏が歩き回る庭。奥に古い物置小屋があり、扉には錠がかかっている。",
-      "secret": "老婆は鍵を前掛けのポケットに入れている。頼めばくれる。",
+      "secret": "小屋の裏の壁の下に、鼠のかじった穴がある。人ひとりが、はって通れるくらいの広さ。庭の先は川べりで、流された巣の跡が残っている。",
       "npcs": [
         "old_woman"
       ],
@@ -75,7 +70,8 @@
           "condition": {
             "flag": "barn_unlocked",
             "eq": true
-          }
+          },
+          "hidden": false
         }
       ]
     },
@@ -84,15 +80,28 @@
       "name": "物置小屋",
       "background": "dungeon",
       "public": "薄暗く、干し草と麻袋が積まれている。何かが走る音がする。",
-      "secret": "大鼠は麻袋の陰に隠れている。",
+      "secret": "大鼠は奥の麻袋の陰にいて、うしろに生まれたばかりの子が五匹いる。",
       "npcs": [
         "giant_rat"
+      ],
+      "clues": [
+        {
+          "id": "squeaks",
+          "text": "麻袋の奥から、小さい鳴き声がいくつもする",
+          "discover": {
+            "skill": "per",
+            "modifier": 0
+          }
+        }
       ],
       "hazards": [
         {
           "id": "rotten_floor",
           "text": "床板が一部腐っている",
-          "kinds": ["footing", "fall"],
+          "kinds": [
+            "footing",
+            "fall"
+          ],
           "check": {
             "skill": "acrobatics",
             "modifier": 2
@@ -120,11 +129,13 @@
       "name": "マーサ婆さん",
       "face": "elder",
       "kind": "npc",
-      "public": "腰の曲がった気さくな老婆。",
-      "secret": "鍵を持っている。鼠が怖くて小屋に近づけない。",
-      "motivation": "小屋の干し草を守りたい",
+      "public": "腰の曲がった、気さくなおばあさん。",
+      "ties": "一人で農家をやっている。村の人とは仲がよく、頼めば手を貸してもらえる。鼠が怖くて、小屋には近づけない。",
+      "motivation": "冬の干し草を守りたい。鼠を殺したいわけではない。",
+      "secret": "小屋の鍵は前掛けのポケットに入れている。礼は、焼き菓子と銀貨10枚までなら出すつもりでいる。",
       "knows": [
-        "鼠は夜になると庭に出てくる"
+        "鼠は夜になると庭に出てくること",
+        "五日前の大雨で、川べりが崩れたこと"
       ],
       "attitude": "favorable",
       "inventory": [
@@ -136,9 +147,10 @@
       "name": "大鼠",
       "kind": "monster",
       "public": "犬ほどもある灰色の鼠。",
-      "secret": "火を極端に怖がる。",
-      "motivation": "巣を守る。追い詰められると噛みつく。",
-      "attitude": "hostile",
+      "ties": "うしろの子を守っている。人に恨みはない。",
+      "motivation": "子が動けるようになるまで、ここにいたい。",
+      "secret": "火を極端に怖がる。子に近づく者には噛みつくが、離れれば追わない。子を安全な所へ移してやれば、ついて出ていく。",
+      "attitude": "unfriendly",
       "statblock": {
         "hp": 6,
         "dr": 0,
@@ -163,39 +175,6 @@
         "tags": [
           "animal"
         ]
-      }
-    }
-  ],
-  "items": [],
-  "events": [
-    {
-      "id": "rat_flees",
-      "trigger": {
-        "type": "npcDefeated",
-        "npc": "giant_rat"
-      },
-      "once": true,
-      "gmText": "鼠は壁の穴から逃げ出し、二度と戻らない。",
-      "effects": [
-        {
-          "setFlag": "rat_driven_off",
-          "value": true
-        }
-      ]
-    }
-  ],
-  "endings": [
-    {
-      "id": "solved",
-      "title": "小屋の平和",
-      "condition": {
-        "flag": "rat_driven_off",
-        "eq": true
-      },
-      "text": "老婆は礼に焼き菓子と銀貨10枚をくれた。",
-      "rewards": {
-        "money": 10,
-        "growthHint": 1
       }
     }
   ]

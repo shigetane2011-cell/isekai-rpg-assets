@@ -199,7 +199,7 @@ const STEPS = {
     const eff = s.status === 'active' ? applyNarrationEffects(rules, s, effects.filter(fits)) : { applied: [], dropped: [] };
     for (const e of eff.applied) if (('giveItem' in e || 'money' in e) && !e.to) e.to = s.actor;
     const last = raw.filter((p) => p.res).at(-1)?.res;
-    const later = last ? runEvents(rules, s, { ...last, moved: null, defeated: [], tamed: [], ending: null }, rng) : [];
+    const later = last ? runEvents(rules, s, { ...last, moved: null, defeated: [], tamed: [] }, rng) : [];
     if (later.length) s.pendingGmTexts = [...s.pendingGmTexts, ...later];
 
     const ended = settleClash(s, raw);
@@ -208,7 +208,6 @@ const STEPS = {
       type: 'clash', no, turn, by, narration, parts: known(narration)(told), effects: eff, ended, location: s.location, mixed,
       seals: Object.fromEntries(Object.entries(seals).map(([id, x]) => [id, { ...x, ...(acts[id]?.salt ? { salt: acts[id].salt, reroll: acts[id].reroll, hold: acts[id].hold } : {}), ...(seeds[id] ? { seed: seeds[id] } : {}) }])),
     }];
-    if (s.ending && !log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });
     return { s, entries };
   },
 };

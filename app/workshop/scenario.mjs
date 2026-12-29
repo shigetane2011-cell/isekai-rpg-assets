@@ -1,4 +1,4 @@
-// シナリオの画面：世界の上で遊ぶ1回分の冒険を作る・直す。はじめは参加者の見え方で開き、制作者に切り替えると秘密と結末が見える。
+// シナリオの画面：世界の上で遊ぶ1回分の冒険を作る・直す。はじめは参加者の見え方で開き、制作者に切り替えると、背景や人の秘密が見える。
 import { h, $, bringTo, twoStepButton } from '../dom.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
@@ -277,7 +277,7 @@ function newSheet() {
         button: (text) => (text || any() ? 'この内容で作る' : 'おまかせで作る'),
         after: [elementPicks(form, w), incidentPicker(w, form.incidents, { onChange: (ids) => { form.incidents = ids; render(); } }), h('div', { class: 'three-col' },
           option('players', '人数', [['1-1', '1人'], ['1-4', '1〜4人'], ['2-4', '2〜4人']]), option('size', '長さ', [['short', '短め（場所3〜4つ）'], ['normal', '普通（場所4〜6つ）']]), option('pvp', '参加者どうしの争い', PVP))],
-        hint: '場所・人物・手がかり・結末まで、AIがまとめて書きます。中身は伏せておくので、自分でも遊べます。',
+        hint: '背景で起きたこと、始まりの状況、人物と敵、場所の位置関係を、AIがまとめて書きます。筋書きと結末は決めず、冒険の中でできていきます。中身は伏せておくので、自分でも遊べます。',
         run: (text, signal, gm) => writeNew(form, text, signal, gm),
       })));
 }
@@ -355,7 +355,7 @@ function scenarioSheet() {
       locked ? null : desk.reviseBox(st.gm, '例：最後の場所にもう一人、交渉で味方にできる人物を足して'),
       desk.changesView()),
     h('div', { class: 'sec' },
-      roleBox({ id: 's-role', maker: d.maker, seen: desk.peeked(), hides: '場所の秘密、人物の思惑、手がかり、結末', onSwitch: desk.setMaker, inside: d.maker ? inner(sc, locked || busy) : null }),
+      roleBox({ id: 's-role', maker: d.maker, seen: desk.peeked(), hides: '背景で起きたこと、場所の秘密、人物の関係と思惑、手がかり', onSwitch: desk.setMaker, inside: d.maker ? inner(sc, locked || busy) : null }),
       locked ? null : desk.checkBlock()),
     desk.bar());
 }
@@ -395,9 +395,9 @@ const fightText = (sc) => {
 
 // ---------- 制作者だけが見る中身 ----------
 
-/** 節目の呼び名。「（やり方は問わない）」のような補足は外す。 */
-const flagName = (sc, id) => sc.flags.find((f) => f.id === id)?.description?.replace(/（[^）]*）$/, '') || 'この話にない節目';
-/** 条件を、節目の呼び名を使った文の列にする。全部そろうと満たされる。 */
+/** 事実の印の呼び名。「（やり方は問わない）」のような補足は外す。 */
+const flagName = (sc, id) => sc.flags?.find((f) => f.id === id)?.description?.replace(/（[^）]*）$/, '') || 'この話にない印';
+/** 条件を、事実の印の呼び名を使った文の列にする。全部そろうと満たされる。 */
 function conds(sc, c) {
   if (!c) return [];
   if (c.all) return c.all.flatMap((x) => conds(sc, x));
@@ -414,24 +414,23 @@ function inner(sc, fixed) {
   const group = (key, title, list, hint, cards) => (list.length ? h('section', { class: 'gm-group', id: `sb-${key}` }, h('h3', {}, title, h('span', { class: 'count num' }, list.length)), hint ? h('p', { class: 'hint' }, hint) : null, cards) : null);
   const card = (key, i, title, read, edit) => desk.part(`${key}/${i}`, title || '（名前なし）', read, edit, { tag: 'h4' });
   const items = sc.ruleExtensions?.equipment ?? [];
-  const groups = [['locations', '場所', sc.locations.length], ['npcs', '人物と魔物', sc.npcs.length], ['flags', '物語の節目', sc.flags.length], ['events', '出来事', sc.events.length], ['endings', '結末', sc.endings.length], ['rules', 'この話だけの品物', items.length]].filter(([, , n]) => n);
+  const { flags = [], events = [], endings = [] } = sc;
+  const groups = [['npcs', '人物と魔物', sc.npcs.length], ['locations', '場所', sc.locations.length], ['flags', '事実の印', flags.length], ['events', '仕掛け', events.length], ['endings', '前の形の結末', endings.length], ['rules', 'この話だけの品物', items.length]].filter(([, , n]) => n);
   return h('div', { class: 'gm-inner' },
     h('nav', { class: 'toc', 'aria-label': '伏せてある中身の項目' }, groups.map(([key, title, n]) => h('button', { type: 'button', class: 'filter', onclick: () => bringTo($(`#sb-${key}`)) }, title, h('span', { class: 'num' }, ` ${n}`)))),
-    desk.part('gm', 'GMへの指示', () => h('p', {}, sc.gmGuide || 'まだ書かれていません。'), () => F.area(sc, 'gmGuide', 'GMへの指示', 'gm')),
-    group('locations', '場所', sc.locations, null, sc.locations.map((l, i) => card('locations', i, l.name, () => placeText(sc, l, { npc, loc }), () => placeFields(l, i)))),
+    desk.part('gm', '背景で起きたこと', () => [(sc.background || 'まだ書かれていません。').split(/\n+/).map((x) => h('p', {}, x)), readText('描き方の控え', sc.gmGuide)],
+      () => [F.maybe(sc, 'background', '背景で起きたこと', 'gm', { rows: 6, max: 4000, hint: '冒険が始まる前に、だれが何をして、いまどうなっているか。この先の筋書きは書きません。' }), F.maybe(sc, 'gmGuide', '描き方の控え（なくてもよい）', 'gm', { rows: 3, hint: '話の調子や、この話ならではの決まり。' })]),
     group('npcs', '人物と魔物', sc.npcs, null, sc.npcs.map((n, i) => card('npcs', i, n.name, () => npcText(n), () => npcFields(n, i)))),
-    group('flags', '物語の節目', sc.flags, 'どこまで進んだかを、GMが覚えておくための印です。', desk.part('flags', '節目の一覧', () => h('ul', { class: 'plain' }, sc.flags.map((f) => h('li', {}, f.description || '（説明なし）', f.eventOnly ? h('span', { class: 'meta' }, '　決まった出来事でだけ変わります') : null))), () => sc.flags.map((f, i) => F.text(f, 'description', `節目 ${i + 1}`, `flags/${i}`)), { tag: 'h4' })),
-    group('events', '出来事', sc.events, null, sc.events.map((e, i) => card('events', i, whenText(sc, e, { npc, loc }), () => h('p', {}, e.gmText), () => F.area(e, 'gmText', '起きること（GMが描写の材料にする文）', `events/${i}`)))),
-    group('endings', '結末', sc.endings, null, sc.endings.map((e, i) => card('endings', i, e.title, () => [h('p', {}, e.text), whenEnds(sc, e)], () => [F.text(e, 'title', '結末の名前', `endings/${i}`), F.area(e, 'text', '結末の文（参加者が最後に読む文）', `endings/${i}`), whenEnds(sc, e), e.condition ? h('p', { class: 'hint' }, '条件を変えるときは、AIに頼んでください。') : null]))),
+    group('locations', '場所', sc.locations, null, sc.locations.map((l, i) => card('locations', i, l.name, () => placeText(sc, l, { npc, loc }), () => placeFields(l, i)))),
+    group('flags', '事実の印', flags, '閉じた門が開いた、のような、道や仕掛けに関わる事実の印です。', desk.part('flags', '印の一覧', () => h('ul', { class: 'plain' }, flags.map((f) => h('li', {}, f.description || '（説明なし）', f.eventOnly ? h('span', { class: 'meta' }, '　決まった出来事でだけ変わります') : null))), () => flags.map((f, i) => F.text(f, 'description', `印 ${i + 1}`, `flags/${i}`)), { tag: 'h4' })),
+    group('events', '仕掛け', events, 'こうなったら、こうなる、と決まっていることです。', events.map((e, i) => card('events', i, whenText(sc, e, { npc, loc }), () => h('p', {}, e.gmText), () => F.area(e, 'gmText', '起きること（GMが描写の材料にする文）', `events/${i}`)))),
+    endings.length ? h('section', { class: 'gm-group', id: 'sb-endings' }, h('h3', {}, '前の形の結末', h('span', { class: 'count num' }, endings.length)), h('p', { class: 'hint' }, '前の形で書いた結末です。いまは使いません。最後の場面は、冒険で起きたことからGMが書きます。'), h('ul', { class: 'plain' }, endings.map((e) => h('li', {}, h('b', {}, e.title || '（名前なし）'), `：${e.text ?? ''}`)))) : null,
     group('rules', 'この話だけの品物', items, null, desk.part('rules', '品物の一覧', () => readCards(items.map((x) => ({ name: x.name, lines: [x.notes ?? x.description, x.price > 0 ? h('span', { class: 'meta' }, gearLine(st.world, x)) : null] }))), () => h('div', { class: 'list-edit' }, items.map((x, i) => h('div', { class: 'row-edit' }, gearRow(F, x, `rules/equipment/${i}`, { world: st.world, rules })))), { tag: 'h4' })),
     jsonEditor(sc, {
       label: 'シナリオのデータを直接書き換える（上級者向け）',
       onApply: fixed ? null : (obj) => { d.item.data = keep(adopt(obj, sc.worldId), { ...sc, incidents: obj.incidents }); desk.changed(); },
     }));
 }
-
-/** この結末になる条件。 */
-const whenEnds = (sc, e) => (e.condition ? h('div', { class: 'read' }, h('h4', {}, 'この結末になる条件（全部そろったとき）'), h('ul', { class: 'plain' }, conds(sc, e.condition).map((x) => h('li', {}, x)))) : null);
 
 const whenText = (sc, e, { npc, loc }) => {
   const t = e.trigger ?? {};
@@ -441,7 +440,7 @@ const whenText = (sc, e, { npc, loc }) => {
 const placeText = (sc, l, { npc, loc }) => [
   h('p', {}, l.public),
   readText('秘密', l.secret),
-  l.clues?.length ? h('div', { class: 'read' }, h('h4', {}, '手がかり'), h('ul', { class: 'plain' }, l.clues.map((c) => h('li', {}, c.text, h('span', { class: 'meta' }, `　${c.discover?.skill ? `${skillName(c.discover.skill)}${mod(c.discover.modifier)}で見つかる` : '調べれば見つかる'}${c.setsFlag ? `。見つけると、節目「${flagName(sc, c.setsFlag)}」に印がつく` : ''}`))))) : null,
+  l.clues?.length ? h('div', { class: 'read' }, h('h4', {}, '手がかり'), h('ul', { class: 'plain' }, l.clues.map((c) => h('li', {}, c.text, h('span', { class: 'meta' }, `　${c.discover?.skill ? `${skillName(c.discover.skill)}${mod(c.discover.modifier)}で見つかる` : '調べれば見つかる'}${c.setsFlag ? `。見つけると、「${flagName(sc, c.setsFlag)}」に印がつく` : ''}`))))) : null,
   l.hazards?.length ? h('div', { class: 'read' }, h('h4', {}, '危険'), h('ul', { class: 'plain' }, l.hazards.map((x) => h('li', {}, x.text, x.check?.skill ? h('span', { class: 'meta' }, `　${skillName(x.check.skill)}${mod(x.check.modifier)}で切り抜ける`) : null)))) : null,
   readText('いる人', (l.npcs ?? []).map(npc).join('、')),
   l.exits?.length ? h('div', { class: 'read' }, h('h4', {}, '出口'), h('ul', { class: 'plain' }, l.exits.map((x) => h('li', {}, `${x.label} → ${loc(x.to)}`, x.condition ? h('span', { class: 'meta' }, `　通れる条件：${conds(sc, x.condition).join('、')}`) : null)))) : null,
@@ -475,7 +474,7 @@ const npcText = (n) => {
   const sb = n.statblock;
   return [
     h('p', { class: 'meta' }, [n.kind === 'monster' ? '魔物' : '人物', `はじめの態度：${attitude(n.attitude)}`, sb ? `HP${sb.hp}・回避${sb.dodge}${sb.dr ? `・防護点${sb.dr}` : ''}` : null, sb?.attacks?.length ? sb.attacks.map((a) => `${a.name}（命中${a.skill}・ダメージ${a.damage}）`).join('、') : null].filter(Boolean).join(' ／ ')),
-    faceImg(n), n.public ? h('p', {}, n.public) : null, readText('名乗る前の呼び方', n.stranger), readText('秘密', n.secret), readText('動機', n.motivation),
+    faceImg(n), n.public ? h('p', {}, n.public) : null, readText('名乗る前の呼び方', n.stranger), readText('ほかの人との関係', n.ties), readText('動機', n.motivation), readText('秘密', n.secret), n.knows?.length ? readText('知っていること', n.knows.join('／')) : null, n.stays ? h('p', { class: 'meta' }, 'この場所を離れません。') : null,
   ];
 };
 const npcFields = (n, i) => {
@@ -486,6 +485,6 @@ const npcFields = (n, i) => {
     h('div', { class: 'two-col' }, F.text(n, 'name', '名前', at), F.maybe(n, 'stranger', '名乗る前の呼び方（なくてもよい）', at, { max: 30, placeholder: '例：剣を背負った若い男', hint: '名前が出るまで、画面ではこう呼びます。最初から知っている人なら空のまま。' })),
     h('div', { class: 'two-col' }, F.choose(n, 'kind', '人か魔物か', at, withNow([['npc', '人物'], ['monster', '魔物']], n.kind, '選んでください'), (x) => { face.hidden = x.value === 'monster'; return x.value; }), F.choose(n, 'attitude', 'はじめの態度', at, withNow(ATTITUDES, n.attitude ?? 'neutral', '選んでください'))),
     face,
-    F.area(n, 'public', '見た目や評判（参加者に見せる）', at), F.area(n, 'secret', '秘密', at), F.area(n, 'motivation', '動機', at),
+    F.area(n, 'public', '見た目や評判（参加者に見せる）', at), F.maybe(n, 'ties', 'ほかの人との関係', at, { rows: 2, placeholder: '例：拓真の祖母。関口は毎朝パンを買いに来る客' }), F.area(n, 'motivation', '動機（何がしたいか）', at), F.area(n, 'secret', '秘密', at),
   ];
 };

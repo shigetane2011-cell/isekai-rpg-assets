@@ -16,6 +16,7 @@ const byHand = (r) => !!r?.edited && r.edited !== r.wrappedAt;
  * 終わった冒険1つ分の後始末。env は画面側の値と操作：
  *   store, gm(), data, sid, s(), rules(), log(), growth()（反映済みの成長ポイント。まだなら undefined）, markGrowth(points), markHome(), render()
  *   here()：この冒険の画面をまだ開いているか, away(text, 失敗か)：ほかの画面へ移ったあとで済んだとき（できなかったとき）の知らせ
+ *   writeEnding()：最後の場面がまだないときに、書いてもらう操作（書けないときは null）
  *   押したときの行き先：toSheet(id, tab), newHero(), nextStory(character, record), back()
  */
 export function createHome(env) {
@@ -29,6 +30,8 @@ export function createHome(env) {
   const now = () => { const s = env.s(); const log = env.log(); return { s, log, me: isParty(s) ? s.actor : null }; };
   /** 機械が書ける分の記録。 */
   const draft = ({ s, log, me }, ch) => draftRecord(s, log, { sid: env.sid, me, ch, at: log.at(-1)?.at ?? new Date().toISOString() });
+  /** 最後の場面が、登録票の記録を作ったあとで書かれたか（頼み直したとき・前の版で終わった冒険を書き直したとき）。 */
+  const late = (s, had) => !!had && !!s.ending?.told && !had.scene && !(isParty(s) && s.left?.[s.actor] !== undefined);
   const findCh = async (id) => (await env.store.characters.list()).find((c) => c.id === id) ?? null;
 
   /** 登録票に戻す。何度呼んでも、同じ冒険からは1回しか入らない。 */
@@ -52,8 +55,11 @@ export function createHome(env) {
       else if (again) { // 抜けたときにまとめてもらってある。続きの分は、もう一度まとめてもらうまで more を付けておく
         const { ending, place, route } = draft(at, ch);
         ch = keepRecord(ch, { ...had, ending, place, route, more: true, gains: [...(had.gains ?? []), ...back.changes] });
+      } else if (late(s, had)) { // 終わり方だけが、あとから決まった
+        const { ending, ...rest } = draft(at, ch);
+        ch = keepRecord(ch, had.auto ? { ...rest, ending, gains: had.gains ?? [] } : { ...had, ending, scene: true, more: 'ending' });
       }
-      if (back || (!had && !ch.forgotten?.includes(env.sid))) await env.store.characters.save(ch);
+      if (back || late(s, had) || (!had && !ch.forgotten?.includes(env.sid))) await env.store.characters.save(ch);
       H.ch = ch;
       await env.markHome?.();
       H.phase = 'done';
@@ -62,6 +68,9 @@ export function createHome(env) {
     }
     env.render();
   }
+
+  /** 最後の場面があとから書かれていれば、登録票の記録にも入れる。 */
+  const renew = () => { if (H.phase !== 'done' || H.wrap?.busy || H.wrap?.saving || !late(env.s(), record())) return; H.phase = 'idle'; settle(); };
 
   /** AIに、成長ポイントと記録をまとめてもらい、登録票に入れる。 */
   async function wrapUp() {
@@ -229,12 +238,15 @@ export function createHome(env) {
     if (points !== undefined && !r?.auto && !r?.more) {
       return [growthLine(points, w), error, w?.ask ? askSwap(w) : null, H.edit ? null : nextSteps(points, w, !w?.ask), w?.ask ? null : keptRecord(), r ? null : luggage()]; // 記録があれば、持ち帰った物はそこに出ている
     }
+    const write = env.s().ending?.pending ? env.writeEnding?.() : null;
     return [
       points !== undefined ? growthLine(points, w) : null, luggage(),
       env.gm()?.available ? [
-        h('p', {}, r?.more ? 'いまの記録は、途中で別れたときのものです。もう一度まとめてもらうと、戻ってからの出来事と結末も入ります。'
+        h('p', {}, write ? '最後の場面が、まだ書かれていません。先に書いてもらうと、成長ポイントと記録に、終わり方も入ります。'
+          : r?.more === 'ending' ? 'いまの記録は、最後の場面ができる前にまとめたものです。もう一度まとめてもらうと、書かれた結末に合わせて直ります。'
+          : r?.more ? 'いまの記録は、途中で別れたときのものです。もう一度まとめてもらうと、戻ってからの出来事と結末も入ります。'
           : `GMに冒険をまとめてもらうと、${points === undefined ? '成長ポイントがもらえ、' : ''}出来事・人との関係・残った約束が次の冒険へ引き継がれます。`),
-        error, row(btn('この冒険をまとめてもらう', wrapUp, { class: 'btn primary', id: 'btn-wrap' }), back())]
+        error, row(write ? btn('最後の場面を書いてもらう', write, { class: 'btn primary', id: 'btn-write-ending' }) : null, btn('この冒険をまとめてもらう', wrapUp, { class: `btn${write ? '' : ' primary'}`, id: 'btn-wrap' }), back())]
         : [h('p', { class: 'hint' }, `いまはGMのAIを使えないので、まとめてもらえません。${env.gm()?.reason ?? ''}あとでこの冒険を開き直しても、まとめてもらえます。`), row(btn('登録票を開く', () => env.toSheet(H.ch.id, 'records'), { id: 'btn-to-sheet' }), back())]];
   }
 
@@ -250,7 +262,7 @@ export function createHome(env) {
   }
 
   return {
-    settle, view, get phase() { return H.phase; },
+    settle, renew, view, get phase() { return H.phase; },
     /** 登録票への持ち帰りが済み、待っているものも書きかけもない。 */
     get done() { return H.phase === 'done' && !H.wrap?.busy && !this.editing; },
     /** AIにまとめてもらっている（登録票に入れている）最中か。 */

@@ -8,6 +8,7 @@ import { coins, moneyWent } from '../../engine/gear.mjs';
 import { wornText, partyOf } from '../../engine/resolve.mjs';
 import { stepsOf } from '../../engine/steps.mjs';
 import { nameNow } from '../../engine/chronicle.mjs';
+import { sceneOf } from '../../engine/improv.mjs';
 import { rollList } from './rolls.mjs';
 import { openingLines } from './opening.mjs';
 import { attitudeName } from './outcome.mjs';
@@ -104,7 +105,7 @@ const entryCache = new WeakMap();
 export function renderEntry(e) {
   const hit = entryCache.get(e);
   const key = `${view.me}:${secretFrom(e)}`;
-  if (hit && hit.key === key && !e.untold) return hit.el; // 頼み直せるかは変わるので、描写の届いていないものは作り直す
+  if (hit && hit.key === key && !e.untold && e.type !== 'ending') return hit.el; // 頼み直せるかは変わるので、描写の届いていないものと結末は作り直す
   const el = buildEntry(e);
   entryCache.set(e, { key, el });
   return el;
@@ -134,8 +135,11 @@ function buildEntry(e) {
   if (e.type === 'recap') return h('article', { class: 'entry recap' }, h('h3', {}, `これまでの話（「${e.title}」のあと）`), paragraphs(e.narration));
   if (e.type === 'system') return h('article', { class: 'entry system' }, paragraphs(e.narration));
   if (e.type === 'ending') {
-    const art = endingArt(view.s.world);
-    return h('article', { class: 'entry ending' }, h('div', { class: 'ending-art', style: `background-image:url("${wide(art)}");background-position:${focus(art)}` }), h('h3', {}, `結末：${e.title}`), paragraphs(e.narration));
+    const scene = sceneOf(view.s);
+    const ask = (text, primary) => (view.onEnding ? h('div', { class: 'row-actions' }, h('button', { type: 'button', class: `btn${primary ? '' : ' small'}`, id: 'btn-ending', onclick: () => view.onEnding() }, text)) : null);
+    return h('article', { class: 'entry ending' }, endingBody(e),
+      scene === 'wait' ? h('div', { class: 'untold' }, h('p', {}, '最後の場面は、まだ書かれていません。GMが、これまでに起きたことから書きます。'), e.untold ? h('p', { class: 'hint' }, e.untold) : null, ask('最後の場面を書いてもらう', true)) : null,
+      scene === 'fixed' && view.onEnding ? h('div', { class: 'untold' }, h('p', { class: 'hint' }, 'この結末は、シナリオにはじめから用意してあった文です。したことと食い違っていたら、起きたことから書き直してもらえます。登録票の記録も、合わせて直ります。'), e.untold ? h('p', { class: 'hint' }, e.untold) : null, ask('結末を書き直してもらう')) : null);
   }
   if (e.type === 'pass') {
     return h('article', { class: 'entry system' }, h('p', {}, e.narration),
@@ -158,6 +162,12 @@ function buildEntry(e) {
     records(e) ? h('details', { class: 'record' }, h('summary', {}, '判定の記録'),
       h('ul', { class: 'plain' }, plain(e, e.resultText).split(' ／ ').map((t) => h('li', {}, t))),
       e.outcome ? null : changesLine(e.effects)) : null);
+}
+
+/** 結末の中身：絵、題、最後の場面。記録と、書いてもらっている途中の表示で共通。 */
+export function endingBody(e) {
+  const art = endingArt(view.s.world);
+  return [h('div', { class: 'ending-art', style: `background-image:url("${wide(art)}");background-position:${focus(art)}` }), h('h3', {}, e.title ? `結末：${e.title}` : '結末'), paragraphs(e.narration)];
 }
 
 /** 行動1回の中身：裁定、サイコロ、結論と変わったこと、場所の札、描写。記録と、解決の途中の表示で共通。 */

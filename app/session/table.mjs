@@ -14,8 +14,8 @@ import { makerSeen } from '../adapters/store.mjs';
 import { clashNeeds, stepClash, judgeClash, dropMoves, sealOf, pvpLabel, wasLabel, STEP_LABEL } from './clash.mjs';
 import { createHere } from './here.mjs';
 import { stepsOf } from '../../engine/steps.mjs';
-import { takeOffer, passOffer } from '../../engine/improv.mjs';
-import { playTurn, tellAgain, summarize } from './turn.mjs';
+import { takeOffer, passOffer, endHere, sceneOf } from '../../engine/improv.mjs';
+import { playTurn, tellAgain, tellEnding, endEntry, summarize } from './turn.mjs';
 import { outcomeOf, wakeLine, firstMet, veil } from './outcome.mjs';
 import { resultLines } from './prompts.mjs';
 
@@ -140,8 +140,8 @@ export function openTable({ store, data, gm, sid, onChange, onLive, onClose = ()
     changed();
   });
 
-  /** 変わっていない記録は同じものを使い続ける（画面の描き直しを減らし、開いた欄を閉じさせない）。あとから変わるのは、明かした行動と、頼み直した描写。 */
-  const keepSame = (old, next) => next.map((e, i) => (old[i] && ['at', 'visibility', 'narration', 'untold'].every((k) => old[i][k] === e[k]) ? old[i] : structuredClone(e)));
+  /** 変わっていない記録は同じものを使い続ける（画面の描き直しを減らし、開いた欄を閉じさせない）。あとから変わるのは、明かした行動、頼み直した描写、結末。 */
+  const keepSame = (old, next) => next.map((e, i) => (old[i] && ['at', 'visibility', 'narration', 'untold', 'title', 'waiting'].every((k) => old[i][k] === e[k]) ? old[i] : structuredClone(e)));
 
   function derive() {
     t.gone = confirmed && !t.card;
@@ -306,7 +306,8 @@ export function openTable({ store, data, gm, sid, onChange, onLive, onClose = ()
         // あらすじは、同じロックを持っている間にまとめる
         if (then) {
           const s = setActor(structuredClone(cur.state), out.s.actor ?? cur.state.members[0]);
-          if (await then(s, cur.log)) await commit({ s, entries: [] });
+          const more = await then(s, cur.log, signal);
+          if (more) await commit(more === true ? { s, entries: [] } : more);
         }
       }
     } catch (e) {
@@ -508,6 +509,17 @@ export function openTable({ store, data, gm, sid, onChange, onLive, onClose = ()
     changed();
   }
 
+  /** 最後の場面を頼む。届かなければ、その訳を結末の記録に残す（あとで頼み直せる）。 */
+  function lastScene(s, log, signal) {
+    const i = log.findLastIndex((e) => e.type === 'ending');
+    const { untold: _u, waiting: _w, ...entry } = log[i];
+    t.busy.live = true;
+    t.live = { ...entry, ending: true, retell: i, title: sceneOf(s) === 'fixed' ? '' : entry.title, narration: '', phase: 'GMが最後の場面を書いています…' };
+    changed();
+    return tellEnding({ rules: t.rules, data, gm, s, log, signal, onProgress: (x) => goOn(null, x) })
+      .catch((e) => ({ s, log: log.slice(0, i), from: i, entries: [{ ...log[i], untold: `まだ届いていません。${e.message}` }, ...log.slice(i + 1)] }));
+  }
+
   return Object.assign(t, {
     pending, othersWork, resolve,
     me: T.me,
@@ -547,7 +559,6 @@ export function openTable({ store, data, gm, sid, onChange, onLive, onClose = ()
           type: 'pass', pid: id, who: name, ...(own ? {} : { by: t.myPid }), narration: own ? `${name}は様子を見た。` : `${name}の手番を飛ばした（${myName()}が進めた）。`,
           ...veil(s, cur.log)({ rolls: res.rolls, resultText: resultLines(t.rules, s, {}, { ...res, rolls: [] }).join(' ／ '), outcome: outcomeOf(t.rules, was, s, {}, res) }),
         }];
-        if (s.ending && !cur.log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });
         return { s, entries };
       });
     },
@@ -633,12 +644,16 @@ export function openTable({ store, data, gm, sid, onChange, onLive, onClose = ()
       return { s, entries: [{ type: 'system', narration: all ? line : `${names}は息を吹き返し、目を開けた。体はすっかり冷えている。` }] };
     }),
 
-    /** GMが申し出た結末を受ける（yes）・断る。受けると、みんなの冒険が終わる。 */
-    finish: (yes) => withTurn(yes ? '結末へ進んでいます' : '続きに進んでいます', (cur) => {
+    /** 終わりの申し出を断る。 */
+    goOnward: () => withTurn('続きに進んでいます', (cur) => (passOffer(cur.state) ? { s: cur.state, entries: [] } : null)),
+    /** みんなの冒険を終える。own は、申し出がなくても、立てた人が終えると決めたとき。最後の場面は、終わったことを先に保存してから、同じ端末がそのままGMに頼む。 */
+    finish: (own = false) => withTurn('最後の場面を書いてもらっています', (cur) => {
       const s = cur.state;
-      if (s.clash || !(yes ? takeOffer(s) : passOffer(s))) return null;
-      return { s, entries: yes ? [{ type: 'ending', title: s.ending.title, narration: s.ending.text }] : [] };
-    }),
+      if (s.clash || (own && hasHostile(s)) || !(own ? endHere(s) : takeOffer(s))) return null;
+      return { s, entries: [endEntry(s)] };
+    }, { then: (s, log, signal) => (gm.available ? lastScene(s, log, signal) : null) }),
+    /** まだ書かれていない最後の場面を頼む・前の版で終わった冒険の結末を書き直してもらう。 */
+    writeEnding: () => withTurn('最後の場面を書いてもらっています', (cur, signal) => (['wait', 'fixed'].includes(sceneOf(cur.state)) ? lastScene(cur.state, cur.log, signal) : null)),
 
     /** 自分だけが知る行動を、みんなに明かす。 */
     reveal: (i) => withTurn('明かしています', (cur) => {

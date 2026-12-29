@@ -87,6 +87,13 @@ function sentences(text) {
   return cur.trim() ? [...out, cur] : out;
 }
 
+/** 文の終わりのほうを、文の切れ目で n 字まで。 */
+function lastPart(text, n) {
+  const out = [];
+  for (const x of String(text ?? '').split(/\n+/).flatMap(sentences).map((y) => y.trim()).filter(Boolean).reverse()) { if (out.join('').length + x.length > n && out.length) break; out.unshift(x); }
+  return out.join('').slice(0, n);
+}
+
 /** 最後の描写の、終わりの1文。冒険の一覧で、どこまで進んだかを思い出すのに使う。ひそかな行動の分は、卓の札に出さないので数えない。 */
 export function lastLine(log) {
   const e = log.findLast((x) => x.narration?.trim() && x.visibility !== 'actor' && x.type !== 'recap');
@@ -158,7 +165,7 @@ export function draftRecord(s, log, { sid, me = null, at, ch = null }) {
   });
   const mates = s.members ? matesOf(s, me).map((id) => ({ name: s.pcs[id].name || '名前なし', relation: before.get(s.pcs[id].name)?.relation || '一緒に冒険した仲間', change: '', fixed: true })) : [];
   const parted = !!me && s.left?.[me] !== undefined;
-  const end = parted ? `${name || '主人公'}は、途中で一行と別れた。` : cut(named(s.ending?.text, name), 300);
+  const end = parted ? `${name || '主人公'}は、途中で一行と別れた。` : s.ending?.told ? lastPart(named(s.ending.text, name), 300) : cut(named(s.ending?.text, name), 300);
   const told = toldTo(s, me);
   const secrets = me ? lines((s.secretNotes ?? []).filter((n) => n.pid === me).map((n) => n.text)) : [];
   return {
@@ -170,6 +177,7 @@ export function draftRecord(s, log, { sid, me = null, at, ch = null }) {
     route: routeOf(parted ? { ...s, location: null } : s, mine, !!s.joined?.[me]),
     people: [...mates, ...people].slice(0, LIMIT.people),
     threads: [], facts: [], ...(secrets.length ? { secrets } : {}),
+    ...(s.ending?.told && !parted ? { scene: true } : {}), // 起きたことから書いた最後の場面が、入っている
   };
 }
 
@@ -339,6 +347,6 @@ export function takeNews(ch, saved) {
 }
 /** 手元で手直しした記録に、そのあと冒険から戻って変わった分（結末・足どり・持ち物の変化）を合わせる。文は手直しのほうを残す。 */
 function rebase(mine, saved) {
-  const { ending, route, gains, more, place } = saved;
-  return { ...mine, ending, route, ...(gains ? { gains } : {}), ...(more ? { more, ...(mine.more ? {} : { place }) } : {}) }; // 戻ってからの続きを知らない記録だけ、いた場所を新しくする
+  const { ending, route, gains, more, place, scene } = saved;
+  return { ...mine, ending, route, ...(scene ? { scene } : {}), ...(gains ? { gains } : {}), ...(more ? { more, ...(mine.more ? {} : { place }) } : {}) }; // 戻ってからの続きを知らない記録だけ、いた場所を新しくする
 }

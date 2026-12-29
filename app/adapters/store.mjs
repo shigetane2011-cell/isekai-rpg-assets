@@ -45,7 +45,7 @@ function summaryOf(id, st) {
   const here = st.scenario?.locations?.find((l) => l.id === st.location);
   return {
     id, scenarioId: st.scenarioId ?? st.scenario?.id ?? null, scenarioTitle: st.scenario?.title ?? '', pcId: st.pc?.id ?? null, pcName: st.pc?.name ?? '',
-    status: st.status, ending: st.ending?.title ?? null, updatedAt: st.updatedAt ?? '',
+    status: st.status, ending: st.ending?.title ?? null, unwritten: !!st.ending?.pending, updatedAt: st.updatedAt ?? '',
     place: here?.name ?? '', art: here?.background ?? null, time: [st.day > 1 ? `${st.day}日目の` : '', st.time ?? ''].join(''), last: st.lastLine ?? '',
   };
 }

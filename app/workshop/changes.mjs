@@ -61,16 +61,16 @@ export function scenarioChanges(a, b, names) {
   const out = [];
   const open = (s) => ({ title: s.title, summary: s.summary, introduction: s.start?.introduction, time: s.start?.time, players: s.players ? `${s.players.min}〜${s.players.max}人` : '', fight: names.fight(s.pvp?.mode) });
   texts(out, 'basic', [['title', '題名'], ['summary', '紹介'], ['introduction', '導入'], ['time', '始まりの時刻'], ['players', '遊べる人数'], ['fight', '参加者どうしの争い']], open(a), open(b));
-  texts(out, 'gm', [['gmGuide', 'GMへの指示']], a, b, true);
+  texts(out, 'gm', [['background', '背景で起きたこと'], ['gmGuide', '描き方の控え']], a, b, true);
   const found = (x) => (x.discover ? `（${names.skill(x.discover.skill)}）` : '');
   rows(out, 'locations', '場所', a.locations, b.locations, { hidden: true, text: (l) => line(l.public, l.secret && `秘密：${l.secret}`, ...listOf(l.clues).map((c) => `手がかり：${c.text}${found(c)}`), ...listOf(l.hazards).map((z) => `危険：${z.text}`)) });
-  rows(out, 'npcs', '人物', a.npcs, b.npcs, { hidden: true, text: (n) => line(n.stranger && `名乗る前の呼び方：${n.stranger}`, n.public, n.secret && `秘密：${n.secret}`, n.motivation && `動機：${n.motivation}`, n.face && `顔の絵：${names.face(n.face)}`, `はじめの態度：${names.attitude(n.attitude)}`) });
-  rows(out, 'events', '出来事', a.events, b.events, { hidden: true, name: (e) => line(e.gmText).slice(0, 16), text: (e) => line(e.gmText) });
-  rows(out, 'endings', '結末', a.endings, b.endings, { hidden: true, name: (e) => e.title, text: (e) => line(e.text) });
+  rows(out, 'npcs', '人物', a.npcs, b.npcs, { hidden: true, text: (n) => line(n.stranger && `名乗る前の呼び方：${n.stranger}`, n.public, n.ties && `人との関係：${n.ties}`, n.secret && `秘密：${n.secret}`, n.motivation && `動機：${n.motivation}`, n.face && `顔の絵：${names.face(n.face)}`, `はじめの態度：${names.attitude(n.attitude)}`) });
+  rows(out, 'events', '仕掛け', a.events, b.events, { hidden: true, name: (e) => line(e.gmText).slice(0, 16), text: (e) => line(e.gmText) });
+  rows(out, 'endings', '前の形の結末', a.endings, b.endings, { hidden: true, name: (e) => e.title, text: (e) => line(e.text) });
   const rest = (s) => {
-    const { title: _t, summary: _s, start, players: _p, gmGuide: _g, locations: _l, npcs: _n, events: _e, endings: _en, pvp, ...x } = s;
+    const { title: _t, summary: _s, start, players: _p, background: _b, gmGuide: _g, locations: _l, npcs: _n, events: _e, endings: _en, pvp, ...x } = s;
     return JSON.stringify([x, { ...pvp, mode: '' }, start?.locationId]);
   };
-  if (rest(a) !== rest(b)) out.push({ at: 'flags', label: '話の仕組み（節目・道具・争える場所など）', kind: 'edit', before: '', after: '', hidden: true });
+  if (rest(a) !== rest(b)) out.push({ at: 'flags', label: '話の仕組み（事実の印・道具・争える場所など）', kind: 'edit', before: '', after: '', hidden: true });
   return out;
 }

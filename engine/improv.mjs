@@ -1,5 +1,5 @@
 // 即興：プレイヤーの行動に合わせて、GMがその場で作り足した場所・人・品・分かったことを、シナリオの写し（s.scenario）に足すための部品。
-// シナリオは骨格で、守るのは、世界の決まり・PCに見せた事実・話の節目。そこへ至る道や人は、ここで作り足し、変えてよい。
+// シナリオで決まっているのは、背景で起きたこと・始まりの状況・人物と敵・位置関係だけ。そこから先に要る道や人は、ここで作り足し、変えてよい。
 // GMが決めるのは名前と中身だけで、id・強さの数値・上限はここで決める。足した物は、用意してあった物と同じように扱われる（移動・判定・記録・画面の処理は変わらない）。
 // 画面にも保存先にも触れない。
 import { findGear, gain } from './gear.mjs';
@@ -27,7 +27,7 @@ export const FACES = {
 /** その世界に合う顔。現代の世界に門番や貴族は、昔の世界に会社員は出さない。 */
 export const facesOf = (world) => Object.entries(FACES).filter(([id, look]) => (looksModern(world) ? !['innkeeper', 'merchant', 'guard', 'noble'].includes(id) : !look.startsWith('現代')));
 /** 結末を申し出てよくなるまでの行動の数と、断られてから次に申し出るまでの数。 */
-const OFFER = { first: 6, again: 5 };
+const OFFER = { first: 5, again: 5 };
 
 /** GMの書いた文を整える。文字か数でなければ、書いていないものとみなす。 */
 const text = (x, n) => (['string', 'number'].includes(typeof x) ? String(x) : '').replace(/【GMのみ】|^#+\s*/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -125,7 +125,7 @@ function draftPlace(s, raw, from, canGo) {
   if (!name) return { why: '作り足す場所に、名前（place の name）がない' };
   if (!text(raw.public, 300)) return { why: `「${name}」に、着いたときに見えるもの（place の public）がない` };
   const id = nextId('place', s.scenario.locations);
-  const near = [...new Set([raw.near ?? []].flat().map((q) => placeTo(s, { to: typeof q === 'string' ? q : '' })))].filter((to) => to && to !== from && canGo(to) && !lastPlace(s, to) && leads(s, to, from)).slice(0, 2);
+  const near = [...new Set([raw.near ?? []].flat().map((q) => placeTo(s, { to: typeof q === 'string' ? q : '' })))].filter((to) => to && to !== from && canGo(to) && leads(s, to, from)).slice(0, 2);
   const scene = scenesOf(s).includes(raw.background) ? raw.background : placeOf(s, from)?.background;
   return {
     place: {
@@ -135,21 +135,6 @@ function draftPlace(s, raw, from, canGo) {
     },
     label: text(raw.label, 30) || `${name}へ`,
   };
-}
-
-/** いま着くと、それだけで結末の条件がそろう場所か。ここへは、用意された道でだけ着く（途中で「家に帰る」と書いただけで、冒険が終わらないように）。 */
-export function lastPlace(s, id) {
-  const events = s.scenario.events ?? [];
-  const flags = { ...s.flags };
-  const set = (ev) => { let any = false; for (const e of ev.effects ?? []) if (e.setFlag && flags[e.setFlag] !== (e.value ?? true)) { flags[e.setFlag] = e.value ?? true; any = true; } return any; };
-  const fresh = events.filter((ev) => ev.once === false || !(s.firedEvents ?? []).includes(ev.id));
-  if (!fresh.filter((ev) => ev.trigger?.type === 'enterLocation' && ev.trigger.location === id).map(set).some(Boolean)) return false;
-  const done = new Set();
-  for (let more = true; more;) { // 着いて変わったフラグから、続けて起きる出来事まで
-    more = false;
-    for (const ev of fresh) if (!done.has(ev.id) && ev.trigger?.type === 'flag' && evalCond(ev.trigger.condition, flags)) { done.add(ev.id); more = set(ev) || more; }
-  }
-  return (s.scenario.endings ?? []).some((e) => e.condition && evalCond(e.condition, flags));
 }
 
 /**
@@ -163,7 +148,7 @@ export function placeTo(s, move) {
   if (!move?.place) { const all = move?.to ? list(move.to) : []; return (near(all) ?? all[0])?.id ?? null; }
   const all = list(move.place.name ?? move.place);
   const open = all.find((l) => (placeOf(s, s.location)?.exits ?? []).some((x) => x.to === l.id && evalCond(x.condition, s.flags)));
-  return (all.find((l) => l.id === s.location) ?? open ?? near(all.filter((l) => !lastPlace(s, l.id))) ?? all.find((l) => !l.made && !lastPlace(s, l.id)))?.id ?? null;
+  return (all.find((l) => l.id === s.location) ?? open ?? near(all) ?? all.find((l) => !l.made))?.id ?? null;
 }
 
 /** GMが書いた移動の指定（move）の形をそろえる。文字だけのもの、列になったものも受ける。 */
@@ -206,10 +191,9 @@ export function improvise(s, raw, { rolled = false, canGo = () => false, tally =
     if (known && known.id !== s.location) {
       to = known.id;
       if (!canGo(to) && (raw.move.via || raw.move.place)) {
-        if (lastPlace(s, to)) problems.push(`「${known.name}」は話の終わりの場所で、用意された道でだけ着く。途中で立ち寄るなら、別の名前の新しい場所として作る`);
-        else if (rolled) made.link = { to, label: text(raw.move.via, 30) || `${known.name}へ` };
+        if (rolled) made.link = { to, label: text(raw.move.via, 30) || `${known.name}へ` };
         else problems.push(`「${known.name}」へは、まだ通れない。別のやり方で行くなら、先に判定のある段（check など）を置き、その続きの move に via を書く`);
-      } else if (rolled && raw.move.avoid && text(raw.move.via, 30) && !(placeOf(s, s.location)?.exits ?? []).some((x) => x.to === to && evalCond(x.condition, s.flags)) && !lastPlace(s, to)) made.link = { to, label: text(raw.move.via, 30) }; // 途中の場所を、わざとよけて行く
+      } else if (rolled && raw.move.avoid && text(raw.move.via, 30) && !(placeOf(s, s.location)?.exits ?? []).some((x) => x.to === to && evalCond(x.condition, s.flags))) made.link = { to, label: text(raw.move.via, 30) }; // 途中の場所を、わざとよけて行く
     } else if (known) problems.push(`いまいる場所が「${known.name}」である`);
     else if (asked && (countMade(s.scenario.locations) >= LIMIT.place.all || tally.place >= LIMIT.place.once)) problems.push(tally.place ? '1回の行動で作れる場所は1つまで。続きは次の行動に回す' : 'この冒険で作り足せる場所は、もういっぱい。すでにある場所のどれかで話を進める');
     else if (asked) {
@@ -420,10 +404,10 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
   if ('offerEnding' in e) {
     if (busy) return { why: '戦いの最中には終われない' };
     if (!mayOffer(s)) return { why: '結末を申し出るには早い' };
-    const offer = { title: text(e.offerEnding?.title, 30), text: String(e.offerEnding?.text ?? '').replace(/【GMのみ】/g, '').trim().slice(0, 600) };
-    if (!offer.title || !offer.text) return { why: '結末の題と文がない' };
-    s.closing = offer;
-    return { applied: { offerEnding: offer.title } };
+    const title = text(e.offerEnding?.title ?? e.offerEnding, 30); // 最後の場面は、受けたあとに書く（それまでに起きたことを、全部入れるため）
+    if (!title) return { why: '結末の題がない' };
+    s.closing = { title };
+    return { applied: { offerEnding: title } };
   }
   return { why: '使えない効果' };
 }
@@ -431,18 +415,30 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
 /** PCがいま目指していること。卓では、その人の分だけ。 */
 export const aimOf = (s, id = s.actor) => s.plan?.aims?.[id ?? 'pc'] ?? null;
 
-// ---------- 用意していない結末 ----------
+// ---------- 冒険の終わり ----------
+// いつ終わるかは、条件では決めない。GMが「一区切りついた」と申し出て受けるか、遊ぶ人が自分で終える。
+// どちらも、最後の場面はまだ書かれていない（pending）。書くのは app/session/turn.mjs の tellEnding。
 
-/** いま、GMが結末を申し出てよいか。始まってすぐと、断られた直後は受けない。 */
+/** いま、GMが終わりを申し出てよいか。始まってすぐと、断られた直後は受けない。 */
 export const mayOffer = (s) => s.status === 'active' && !s.closing && (s.turns ?? 0) >= OFFER.first && (s.turns ?? 0) >= (s.closingAfter ?? 0);
-/** 申し出た結末を受ける。 */
+/** 申し出を受けて、冒険を終える。 */
 export function takeOffer(s) {
-  if (!s.closing) return false;
-  s.ending = { id: 'made', title: s.closing.title, text: s.closing.text, rewards: {} };
+  if (!s.closing || s.status !== 'active') return false;
+  s.ending = { id: 'made', title: s.closing.title, pending: true };
   s.status = 'ended';
   delete s.closing;
   return true;
 }
+/** 遊ぶ人が、ここで終えると決めた。題は、最後の場面と一緒にGMが付ける。 */
+export function endHere(s) {
+  if (s.status !== 'active' || s.clash) return false;
+  s.ending = { id: 'own', title: '', pending: true };
+  s.status = 'ended';
+  delete s.closing;
+  return true;
+}
+/** 最後の場面の具合。wait＝まだ書かれていない、told＝起きたことから書いてある、fixed＝前の版で、シナリオに用意してあった文のまま終わった。 */
+export const sceneOf = (s) => (!s.ending ? null : s.ending.pending ? 'wait' : s.ending.told || s.ending.id === 'made' ? 'told' : 'fixed');
 /** 申し出を断る。続けて行動したときも、断ったことになる。 */
 export function passOffer(s) {
   if (!s.closing) return false;

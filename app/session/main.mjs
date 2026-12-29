@@ -16,20 +16,20 @@ import { incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { PAGE_ART, endingArt } from '../art.mjs';
 import { validateCharacter, checkAs } from '../../engine/points.mjs';
 import { checkRuleData, checkWorld, checkScenario } from '../../engine/validate.mjs';
-import { rulesFor, initSession, currentLocation, wakeParty } from '../../engine/resolve.mjs';
-import { takeOffer, passOffer } from '../../engine/improv.mjs';
+import { rulesFor, initSession, currentLocation, wakeParty, hasHostile } from '../../engine/resolve.mjs';
+import { takeOffer, passOffer, endHere, sceneOf } from '../../engine/improv.mjs';
 import { coins, ledger } from '../../engine/gear.mjs';
 import { createHome } from './homecoming.mjs';
 import { pastOf, worldNews, lineOf, lastLine } from '../../engine/chronicle.mjs';
-import { playTurn, tellAgain, summarize } from './turn.mjs';
+import { playTurn, tellAgain, tellEnding, endEntry, summarize } from './turn.mjs';
 import { wakeLine, foesLeft, firstMet } from './outcome.mjs';
 import { openTable, createTable, writeError } from './table.mjs';
 import { renderLobby, lobbyHead, goingOn, scenarioOrder } from './lobby.mjs';
 import { renderRoom, backToTable } from './room.mjs';
 import { partyPanel, othersLive, tableInput, tableTop, uiOf, nowOf, watchPage, newsText, mayMove } from './party.mjs';
 import { duelHinted } from './clash-view.mjs';
-import { useView, bubble, clashBody, actBody, renderEntry } from './view.mjs';
-import { actBox, closingCard, watchBox, fitBox, foldBox, letGo, refocus, showEnd, writeIn, noteDraft, keepDraft, dropDraft, giveBack, recover } from './actbox.mjs';
+import { useView, bubble, clashBody, actBody, endingBody, renderEntry } from './view.mjs';
+import { actBox, closingCard, askEnd, watchBox, fitBox, foldBox, letGo, refocus, showEnd, writeIn, noteDraft, keepDraft, dropDraft, giveBack, recover } from './actbox.mjs';
 import { logItems, logTop, soFar } from './log.mjs';
 import { sideTop, selfPane, scenePane, worldPane } from './side.mjs';
 
@@ -668,8 +668,16 @@ function paint(el) {
   const art = (st.s.status === 'down' && PAGE_ART.down) || (st.s.status === 'ended' && endingArt(st.s.world)) || loc.background || PAGE_ART.road;
   setHero('play', { art, title: loc.name, lead: [st.s.scenario.title, [st.s.day > 1 ? `${st.s.day}日目の` : '', st.s.time].join('')].filter(Boolean).join('　'), scene: true });
   useView({ s: st.s, log: st.log, rules: st.rules, me: st.table?.myPid ?? null, onReveal: (i) => st.table?.reveal(i), onDuel: startDuel, onAudit: (e) => st.table.audit(e),
-    onTell: st.busy ? null : st.table ? () => st.table.tell() : tellMore, firstRoll: st.log.find((e) => e.rolls?.length)?.i });
+    onTell: st.busy ? null : st.table ? () => st.table.tell() : tellMore, onEnding: endingAsk(), firstRoll: st.log.find((e) => e.rolls?.length)?.i });
   el.replaceChildren(h('div', { class: 'play' }, renderMain(), renderSide()));
+}
+
+/** 最後の場面を頼む（頼み直す）操作。いま頼めなければ null。 */
+function endingAsk() {
+  const { table } = st;
+  if (!['wait', 'fixed'].includes(sceneOf(st.s)) || st.busy || !st.gm?.available) return null;
+  if (!table) return st.unsaved ? null : lastScene;
+  return table.mySeat && !table.busy && !table.othersWork() ? () => table.writeEnding() : null;
 }
 
 /** 最後の記録の頭を、画面の上に寄せる。 */
@@ -688,6 +696,7 @@ function renderLive() {
   if (L.clash) {
     return h('article', { class: 'entry live clash', 'aria-live': 'polite' }, L.parts ? clashBody(L) : null, L.phase ? h('p', { class: 'phase' }, L.phase) : null);
   }
+  if (L.ending) return h('article', { class: 'entry live ending', 'aria-live': 'polite' }, endingBody(L), h('div', { class: 'phase' }, waitLine(st.liveSince || Date.now(), L.phase)));
   return h('article', { class: 'entry live', 'aria-live': 'polite' },
     bubble(L),
     actBody(L),
@@ -729,10 +738,14 @@ function renderMain() {
   const s = st.s;
   let input = null;
   const table = st.table;
-  if (s.status === 'ended' && st.busy) input = h('div', { class: 'act-box end' }, h('p', { class: 'hint' }, '冒険の結果をまとめています…')); // 結果が保存されるまで、登録票へは何も戻さない
+  const writing = s.status === 'ended' && (st.busy || (!!s.ending?.pending && !!(table?.busy || table?.othersWork())));
+  if (writing) { // 結果が保存されるまで、登録票へは何も戻さない
+    input = h('div', { class: 'act-box end' }, h('p', { class: 'hint' }, '最後の場面ができると、持ち物・お金・記録が登録票に戻ります。'),
+      st.live?.ending ? h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn', onclick: () => (table ? table.abort() : st.ctl?.abort()) }, '中止')) : null);
+  }
   else if (table && !table.myPid && table.leftPid) input = [partedBox(), s.status === 'ended' ? null : tableInput(table, tableCtx(), actForm)];
   else if (table && s.status !== 'ended') input = tableInput(table, tableCtx(), actForm);
-  else if (table && !table.myPid) input = h('div', { class: 'act-box end' }, h('p', {}, `冒険は終わった。結末「${s.ending?.title ?? ''}」`));
+  else if (table && !table.myPid) input = h('div', { class: 'act-box end' }, h('p', {}, `冒険は終わった。${s.ending?.title ? `結末「${s.ending.title}」` : ''}`));
   else if (s.status === 'active') input = actForm();
   else if (s.status === 'down') {
     const { gone, stay } = foesLeft(s, st.log);
@@ -760,7 +773,7 @@ function actForm({ send = submit, ...rest } = {}) {
     s: st.s, rules: st.rules, sid: st.table?.sid ?? st.sid, log: st.log, me: st.table?.myPid ?? null, busy: st.busy, error: st.error,
     blocked: off, off: off ? `いまはGMのAIを使えません。${st.gm?.reason ?? ''}` : null,
     send, stop: () => (st.table ? st.table.abort() : st.ctl?.abort()), openSelf: () => showSelf(true),
-    note: st.table ? null : closingCard(st.s, { take: () => close(true), pass: () => close(false), busy: st.busy }), ...rest,
+    note: st.table ? null : closingCard(st.s, { take: () => finish(takeOffer), pass: goOnward, busy: st.busy }), ...rest,
   });
 }
 
@@ -779,8 +792,22 @@ function renderSide() {
       h('div', { class: 'sec' },
         h('div', { class: 'row-actions' },
           h('button', { type: 'button', class: 'btn small', 'aria-haspopup': 'dialog', onclick: () => soFar(s, st.log, me) }, 'これまでのあらすじ'),
-          h('button', { type: 'button', class: 'btn small', disabled: st.busy, onclick: () => openLobby() }, '冒険の一覧に戻る')))));
+          h('button', { type: 'button', class: 'btn small', disabled: st.busy, onclick: () => openLobby() }, '冒険の一覧に戻る'),
+          endButton()),
+        s.status === 'active' && hasHostile(s) && !table ? h('p', { class: 'hint' }, '戦いの最中は、冒険を終えられません。') : null)));
   return [st.self ? h('div', { class: 'self-back', onclick: () => showSelf(false) }) : null, side];
+}
+
+/** 話の途中でも、自分で区切りをつけて終えるボタン。卓では、立てた人だけが押せる。 */
+function endButton() {
+  const { s, table } = st;
+  if (s.status !== 'active' || (table && !(table.isHost() && table.myPid))) return null;
+  const off = st.busy || hasHostile(s) || (table ? !!table.busy || !!table.raw.clash || !!table.othersWork() : st.unsaved || !st.gm?.available);
+  return h('button', { type: 'button', class: 'btn small', id: 'btn-end-here', disabled: off, onclick: async () => {
+    if (!(await askEnd(st.s))) return;
+    if (st.self) showSelf(false);
+    if (st.table) st.table.finish(true); else finish(endHere);
+  } }, 'ここで冒険を終える');
 }
 
 /** 横の欄で選んだ行き先や力を、行動の欄に書く。欄が隠れていれば出す。 */
@@ -827,6 +854,7 @@ function homeNow() {
   }
   // 卓の記録がまだ全部届いていないうちに戻すと、していたことが抜けるので、そろうまで待つ
   const whole = !st.table || (!st.table.loading && st.table.log.length >= (st.table.raw?.logCount ?? 0));
+  if (whole) queueMicrotask(st.home.home.renew);
   if (whole && st.home.home.phase === 'idle') {
     queueMicrotask(st.home.home.settle);
     if (st.table && st.s.status === 'ended' && st.receive !== key) requestAnimationFrame(() => bringTo($('#log .entry.ending'))); // 前の記録を読んでいた人にも、結末から読んでもらう。ひとりのときは、読んでいる描写のすぐ下に結末が続く
@@ -862,6 +890,7 @@ function homeFor(key, seat) {
       notify(text, bad);
       if (lobby()) { await loadCharacters(); if (lobby()) render(); }
     },
+    writeEnding: () => (here() ? endingAsk() : null),
     toSheet: async (id, tab) => { await go('create'); openCharacter(id, { tab }); },
     newHero: lobbyAct.gacha,
     nextStory: (character, record) => lobbyAct.nextStory(character, record, record.worldId ?? character.worldId),
@@ -974,16 +1003,46 @@ async function tellMore() {
   ensureSeen($('.act-box .status.error'), true);
 }
 
-/** GMが申し出た結末を受ける・断る。 */
-async function close(yes) {
+/** 終わりの申し出を断って、続ける。 */
+async function goOnward() {
   const s = st.s;
-  if (st.busy || !(yes ? takeOffer(s) : passOffer(s))) return;
-  const start = st.log.length;
-  if (yes) { pushLog({ type: 'ending', title: s.ending.title, narration: s.ending.text }); st.follow = true; }
+  if (st.busy || !passOffer(s)) return;
   render();
-  if (yes) showLast(); else $('#act')?.focus({ preventScroll: true });
-  await persist(start);
+  $('#act')?.focus({ preventScroll: true });
+  await persist(st.log.length);
   if (st.unsaved && st.s === s) render(); // 保存できなかったことを、欄に出す
+}
+
+/** 冒険を終える。end は、申し出を受ける takeOffer か、自分で終える endHere。終わったことを先に保存してから、最後の場面を頼む。 */
+async function finish(end) {
+  if (st.busy || (end === endHere && hasHostile(st.s)) || !end(st.s)) return;
+  const start = pushLog(endEntry(st.s));
+  await lastScene(start);
+}
+
+/** 最後の場面を、起きたことからGMに書いてもらう。頼み直しと、前の版で終わった冒険の書き直しも同じ。from は、先に保存しておく記録の始まり。 */
+async function lastScene(from = null) {
+  const at = st.log.findLastIndex((e) => e.type === 'ending');
+  const { waiting: _w, untold: _u, narration: _n, ...entry } = st.log[at];
+  const { rules, sid } = st;
+  const ctl = begin({ ...entry, ending: true, retell: at, title: sceneOf(st.s) === 'fixed' ? '' : entry.title, narration: '', phase: 'GMが最後の場面を書いています…' });
+  bringTo($('#log .entry.live'));
+  if (from !== null) await persist(from);
+  let back = at;
+  try {
+    const out = await tellEnding({ rules, data: st.data, gm: st.gm, s: st.s, log: st.log, signal: ctl.signal, onProgress: progress });
+    st.s = out.s;
+    st.log = out.log;
+    back = out.from;
+    for (const e of out.entries) pushLog(e);
+  } catch (e) {
+    st.log[at] = { ...st.log[at], untold: `まだ届いていません。${e.message}` };
+  }
+  Object.assign(st, { ctl: null, live: null });
+  if (st.sid === sid) await persist(back);
+  st.busy = false;
+  render();
+  if (st.log[at]?.untold) bringTo($('#log .entry.ending'));
 }
 
 async function wakeUp() {

@@ -67,10 +67,10 @@ export function makeFields(ns, onChange) {
       const id = fieldId(ns, `${at}/${key}`);
       return wrap(id, label, wire(h('input', { id, value: obj[key] ?? '', placeholder, maxlength: max, autocomplete: 'off' }), obj, key), hint);
     },
-    /** 書かなくてもよい1行。空にしたら、欄ごと消す。 */
-    maybe(obj, key, label, at, options) {
-      const el = F.text(obj, key, label, at, options);
-      el.querySelector('input').addEventListener('input', () => { if (!obj[key].trim()) { delete obj[key]; onChange(); } });
+    /** 書かなくてもよい欄（rows を渡せば、何行も書ける）。空にしたら、欄ごと消す。 */
+    maybe(obj, key, label, at, options = {}) {
+      const el = F[options.rows ? 'area' : 'text'](obj, key, label, at, options);
+      el.querySelector('input, textarea').addEventListener('input', () => { if (!obj[key].trim()) { delete obj[key]; onChange(); } });
       return el;
     },
     area(obj, key, label, at, { placeholder = '', max = 2000, rows = 2, hint } = {}) {

@@ -1,4 +1,4 @@
-// セッションの解決エンジン。AIの裁定（ai-gm.md の形式）を受け取り、ダイス・ダメージ・移動・出来事・結末を確定させる。
+// セッションの解決エンジン。AIの裁定（ai-gm.md の形式）を受け取り、ダイス・ダメージ・移動・出来事を確定させる。
 // AIは数値を決めない。ここで決まった結果だけが状態を変える。ブラウザ・Node 両対応の純粋なES module。
 import { packPast, lineOf } from './chronicle.mjs';
 import { check, rollDice, defaultRng } from './dice.mjs';
@@ -212,7 +212,7 @@ export function pcTargets(s, adj) {
 }
 
 export const blankResult = (kind) => ({ kind, rolls: [], hpChanges: [], mpChanges: [], defeated: [], npcActions: [], allyActions: [], revealed: [], moved: null,
-  outcome: null, notes: [], urgeFailed: null, events: [], hazards: [], ending: null, pcDown: null, downs: [],
+  outcome: null, notes: [], urgeFailed: null, events: [], hazards: [], pcDown: null, downs: [],
   power: null, boost: null, mainRoll: null, opposedRoll: null, rewound: null, reroll: null, before: null });
 
 /** 行動せずに手番を終える（様子を見る・飛ばす）。巡の最後の人なら敵の手番まで進める。 */
@@ -245,9 +245,10 @@ export function leaveParty(rules, s, id, rng = defaultRng) {
   return res;
 }
 
-/** 倒すことが結末や先の展開につながっていて、まだ倒していない相手か。いなくなると、話が終わらなくなる。 */
+/** その場所を離れない相手（シナリオの stays）か。書かれていなければ、倒すと道が開く・何かが起きると決まっていて、まだ倒していない相手を、そう扱う。 */
 export function neededFoe(s, id) {
   const sc = s.scenario;
+  if (npcDef(s, id)?.stays) return true;
   const flags = (sc.events ?? []).filter((e) => e.trigger?.type === 'npcDefeated' && e.trigger.npc === id && !s.firedEvents.includes(e.id))
     .flatMap((e) => (e.effects ?? []).map((x) => x.setFlag)).filter((f) => f && !s.flags[f]);
   if (!flags.length) return false;
@@ -255,7 +256,7 @@ export function neededFoe(s, id) {
   return flags.some((f) => used.includes(`"flag":"${f}"`));
 }
 
-/** 倒れたPCを起こす。敵は去る。話に要る相手だけは、はじめの態度に戻ってその場に残る。ids を省くと倒れている全員。 */
+/** 倒れたPCを起こす。敵は去る。その場所を離れない相手だけは、はじめの態度に戻って残る。ids を省くと倒れている全員。 */
 export function wakeParty(s, ids = null) {
   for (const { id, pc } of partyOf(s)) {
     if (standing(pc) || (ids && !ids.includes(id))) continue;
@@ -609,9 +610,9 @@ function inspect(rules, s, raw, rolled) {
   } else if (kind === 'refuse') {
     adj.reason = String(raw.reason ?? '').slice(0, 300);
   }
-  // うまくいけば成り立つフラグ。もう立っているものは入れない。出来事で変わるはずのものは、用意と違うやり方（how）が書いてあり、判定に成功したときだけ、1つまで
+  // うまくいけば変わるフラグ。もう立っているものは入れない。出来事で変わるはずのものは、用意と違うやり方（how）が書いてあり、判定に成功したときだけ、1つまで
   const sets = [];
-  const arrive = new Set((s.scenario.events ?? []).filter((ev) => ev.trigger?.type === 'enterLocation').flatMap((ev) => (ev.effects ?? []).map((e) => e.setFlag).filter(Boolean))); // 着いたこと自体が節目のものは、実際に着いたときだけ
+  const arrive = new Set((s.scenario.events ?? []).filter((ev) => ev.trigger?.type === 'enterLocation').flatMap((ev) => (ev.effects ?? []).map((e) => e.setFlag).filter(Boolean))); // 着いたこと自体を表すものは、実際に着いたときだけ
   for (const x of s.clash || ['ooc', 'refuse', 'rest'].includes(kind) ? [] : [raw.sets].flat()) {
     const id = x?.setFlag ?? x?.flag ?? x;
     const f = (s.scenario.flags ?? []).find((y) => y.id === id && (y.type ?? 'boolean') === 'boolean');
@@ -1368,7 +1369,7 @@ function rewindIfDown(rules, s, res) {
   addMark(pc, rw.eff.backlash);
   res.rewound = rw.def.name;
   if (isParty(s)) res.rewinder = who.id;
-  Object.assign(res, { moved: null, defeated: [], revealed: [], ending: null });
+  Object.assign(res, { moved: null, defeated: [], revealed: [] });
 }
 
 /** 転生技能の反動。ok は行動の判定に成功したか。 */
@@ -2049,8 +2050,9 @@ function afterShot(rules, s, w, a, res) {
 }
 
 /**
- * 出来事と結末を処理する。行動の解決と、AIの描写の効果の適用の両方の後に呼ぶ。
- * 発火した出来事の gmText を返す（AIに描写させる）。
+ * 出来事を処理する。行動の解決と、AIの描写の効果の適用の両方の後に呼ぶ。
+ * PCの目の前で起きた分の gmText を返す（AIに描写させる）。離れた所で起きた分は s.offstage に控えるだけで、PCへは知らせない（あとでそこへ行ったときに、跡として出す）。
+ * 冒険の終わりは、ここでは決めない（GMが申し出るか、遊ぶ人が決める。improv.mjs の takeOffer・endHere）。
  */
 export function runEvents(rules, s, res, rng = defaultRng) {
   const texts = [];
@@ -2066,7 +2068,7 @@ export function runEvents(rules, s, res, rng = defaultRng) {
       else if (t.type === 'npcDefeated') hit = res.defeated.includes(t.npc) || !!res.tamed?.includes(t.npc);
       else if (t.type === 'flag') hit = evalCond(t.condition, s.flags);
       else if (t.type === 'round') hit = (isParty(s) ? s.round : s.turns ?? s.round) >= (t.round ?? Infinity); // 1人用では、続けてした行動もまとめて1回と数える
-      // 用意と別のやり方で成り立った節目は、その出来事も起きたことにする（あとでもう一度起きないように）
+      // 用意と別のやり方で変わったフラグは、その出来事も起きたことにする（あとでもう一度起きないように）
       const way = !hit && t.type !== 'enterLocation' ? res.ways?.find((id) => (ev.effects ?? []).some((e) => e.setFlag === id && e.value !== false)) : null;
       if (way) {
         hit = true;
@@ -2076,27 +2078,20 @@ export function runEvents(rules, s, res, rng = defaultRng) {
       }
       const beside = t.with ? s.npcs[t.with] ?? {} : null; // その人のそばで起きる場面
       const missing = hit && !way && !!beside && beside.status !== 'active'; // その人が、もういない
-      const away = hit && !way && ((t.at && s.location !== t.at) || (beside && !missing && beside.location !== s.location)); // その場にいなければ、離れた所で起きたことになる
+      const away = hit && !way && ((t.at && s.location !== t.at) || (beside && !missing && beside.location !== s.location)); // その場にいなければ、PCの知らない所で起きたことになる
       if (!hit) continue;
       s.firedEvents.push(ev.id);
       for (const k of ['already', 'kept', 'lost', 'parted']) delete res[k];
       applyScenarioEffects(rules, s, (ev.effects ?? []).filter((e) => !(away || missing) || !['giveItem', 'takeItem', 'damage', 'money', 'moveParty'].some((k) => k in e)), res, rng);
-      if (ev.gmText) texts.push(`${ev.gmText}${res.already ? `（「${res.already.join('」「')}」は、もう受け取っている。渡す場面はくり返さない）` : ''}${res.kept ? `（${res.kept.join('と')}は、もうPCについて来ているので、去らない）` : ''}${res.lost ? `（${res.lost.join('と')}は、もう死んでいる。この場面には出てこない）` : ''}${res.parted ? `（${res.parted.join('と')}は、さっきまでPCと一緒にいた。離ればなれになる所を書く）` : ''}${way ? '（PCが別のやり方で成り立たせた。場面の中身は、PCのしたことに合わせて変える）' : ''}${missing ? `（${npcDef(s, t.with)?.name}は、${beside.dead ? 'もう死んでいる' : beside.status === 'defeated' ? '倒れている' : 'もういない'}。その人の出てくるところは除き、残りだけを、いまの状態に合わせて書く。渡すはずの物は、渡っていない）` : ''}${away ? `（${s.scenario.locations.find((l) => l.id === (t.at ?? beside.location))?.name ?? '離れた所'}で起きた。PCはその場にいないので、音・電話・人の知らせなど、いまいる所に届く形で伝える。PCに渡すはずの物は、渡っていない）` : ''}`);
+      const at = s.scenario.locations.find((l) => l.id === (t.at ?? beside?.location));
+      if (ev.gmText && away) s.offstage = [...(s.offstage ?? []), { at: at?.id ?? null, place: at?.name ?? '離れた所', text: ev.gmText, when: clockOf(s) }].slice(-8);
+      else if (ev.gmText) texts.push(`${ev.gmText}${res.already ? `（「${res.already.join('」「')}」は、もう受け取っている。渡す場面はくり返さない）` : ''}${res.kept ? `（${res.kept.join('と')}は、もうPCについて来ているので、去らない）` : ''}${res.lost ? `（${res.lost.join('と')}は、もう死んでいる。この場面には出てこない）` : ''}${res.parted ? `（${res.parted.join('と')}は、さっきまでPCと一緒にいた。離ればなれになる所を書く）` : ''}${way ? '（PCが別のやり方で同じことをした。場面の中身は、PCのしたことに合わせて変える）' : ''}${missing ? `（${npcDef(s, t.with)?.name}は、${beside.dead ? 'もう死んでいる' : beside.status === 'defeated' ? '倒れている' : 'もういない'}。その人の出てくるところは除き、残りだけを、いまの状態に合わせて書く。渡すはずの物は、渡っていない）` : ''}`);
       for (const k of ['already', 'kept', 'lost', 'parted']) delete res[k];
       res.events.push(ev.id);
       fired = true;
     }
   }
   rewindIfDown(rules, s, res);
-  if (!s.ending && !res.rewound) {
-    const en = (s.scenario.endings ?? []).find((e) => e.condition && evalCond(e.condition, s.flags));
-    if (en) {
-      s.ending = { id: en.id, title: en.title, text: en.text, rewards: en.rewards ?? {} };
-      s.status = 'ended';
-      if (en.rewards?.money) for (const { pc } of partyOf(s)) { pc.money = (pc.money ?? 0) + en.rewards.money; touch(s, pc, { by: 'gain' }); }
-      res.ending = s.ending;
-    }
-  }
   return texts;
 }
 
@@ -2257,7 +2252,7 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
       const rt = s.npcs[id];
       const at = e.to && !e.dead ? placeTo(s, { to: e.to }) : null; // 行き先が書いてあれば、そこへ移っただけ
       if (!present.has(id) && !(at && rt?.status === 'active')) { drop('この場にいないNPC'); continue; } // 離れた所にいる人も、居場所だけは動かせる
-      if (e.dead && !earned && neededFoe(s, id)) { drop('話の節目になる相手は、判定に勝たなければ倒せない'); continue; }
+      if (e.dead && !earned && neededFoe(s, id)) { drop('手ごわい相手は、判定に勝たなければ倒せない'); continue; }
       if (rt.follows) delete rt.follows; // 話の中で連れになった人は、ここで別れる。シナリオに同行の条件がある人は、また会えばついてくる
       if (e.dead) Object.assign(rt, { status: 'defeated', dead: true, hp: 0 });
       else if (at) rt.location = at;

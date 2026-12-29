@@ -133,7 +133,7 @@ export function tableInput(t, ctx, actForm) {
   return withTalk(t, ctx, form);
 }
 
-const ending = (t) => closingCard(t.s, { take: () => t.finish(true), pass: () => t.finish(false), busy: !!t.busy });
+const ending = (t) => closingCard(t.s, { take: () => t.finish(), pass: () => t.goOnward(), busy: !!t.busy });
 const chipOf = (t, ctx) => selfChip(t.rules, t.s.pc, ctx.openSelf);
 
 /** 欄の頭：いまの状況の1行、行動・相談の切り替え、止まっている人の番を進めるボタン。 */

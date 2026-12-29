@@ -41,7 +41,7 @@ const mySeat = (st, card) => Object.entries(card.people ?? {}).find(([, p]) => p
 /** 自分の冒険（ひとり旅と、自分の席のある卓）を、同じ形にそろえて新しい順に。 */
 function myAdventures(st) {
   const solo = st.sessions.map((x) => ({
-    id: x.id, table: false, pcId: x.pcId, who: x.pcName || '名前なし', title: x.scenarioTitle, scenarioId: x.scenarioId, status: x.status, ending: x.ending,
+    id: x.id, table: false, pcId: x.pcId, who: x.pcName || '名前なし', title: x.scenarioTitle, scenarioId: x.scenarioId, status: x.status, ending: x.ending, unwritten: x.unwritten,
     place: x.place, time: x.time, art: x.art, last: x.last, at: x.updatedAt, turn: false,
     sample: x.pcId === null, orphan: !!x.pcId && !st.readFailed && !st.characters.some((c) => c.id === x.pcId),
   }));
@@ -160,7 +160,7 @@ function owedItem(st, act, x, main) {
     h('div', { class: 'resume-text' },
       h('h3', {}, x.who, h('span', {}, `『${x.title}』`)),
       h('p', { class: 'meta' }, facts(x.parted ? '途中で抜けた冒険' : x.ending ? `結末「${x.ending}」` : '終わった冒険', when(x.at))),
-      h('p', {}, busy ? segs(WRAPPING, '終わると、成長ポイントと記録が登録票に入ります。') : segs('成長ポイントを、', 'まだ受け取っていません。'))),
+      h('p', {}, busy ? segs(WRAPPING, '終わると、成長ポイントと記録が登録票に入ります。') : x.unwritten ? segs('最後の場面が、', 'まだ書かれていません。', '開くと、GMに書いてもらえます。') : segs('成長ポイントを、', 'まだ受け取っていません。'))),
     btn(busy ? '開く' : '開いて受け取る', () => act.receive(x), { class: blue(main && !busy), 'aria-label': `${x.who}の『${x.title}』を${busy ? '開く' : '開いて受け取る'}` }));
 }
 
