@@ -240,8 +240,9 @@ function changes(rules, was, s, eff, told, here = was) {
     }
     for (const [item, n] of a) {
       const left = b.get(item) ?? 0;
-      if (left < n && !told.includes(gear(item))) { const lost = eff?.applied.find((x) => x.takeItem === item); add(`${to}${gear(item)}${lost?.used ? 'がなくなった' : lost ? 'を失った' : 'が減った'}${left ? `（残り${left}）` : ''}`, lost && !lost.used ? 'bad' : ''); }
+      if (left < n && !told.includes(gear(item))) { const lost = eff?.applied.find((x) => x.takeItem === item); add(`${to}${gear(item)}${lost?.used ? (left ? 'を使った' : 'がなくなった') : lost ? 'を失った' : 'が減った'}${left ? `（残り${left}）` : ''}`, lost && !lost.used ? 'bad' : ''); }
     }
+    for (const x of eff?.applied ?? []) if (x.rest && (!party || (x.to ?? s.actor) === id)) add(`${to}${x.was}を使った（残りは${x.rest}）`);
     for (const k of old.keepsakes ?? []) if (!(pc.keepsakes ?? []).some((x) => x.name === k.name && x.scenarioId === k.scenarioId)) add(`${to}${k.name}を手放した`);
     const money = (pc.money ?? 0) - (old.money ?? 0);
     const bills = (eff?.applied ?? []).filter((x) => 'money' in x && x.for && (!party || (x.to ?? s.actor) === id)); // 何の代金かが分かるものは、分けて書く

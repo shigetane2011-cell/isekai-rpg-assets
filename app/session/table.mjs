@@ -526,6 +526,8 @@ export function openTable({ store, data, gm, sid, onChange, onLive, onClose = ()
     pending, othersWork, resolve,
     me: T.me,
     isHost: () => !!t.seats[t.card?.host]?.by?.includes(T.me.id), // 立てた人が抜けて、別の席で戻っても変わらない
+    /** 冒険をここで終えると決められるか。立てた人が決める。その人がもう一行にいなければ、残っている人のだれでも。 */
+    mayEnd: () => !!t.myPid && (t.isHost() || !Object.values(t.seats).some((x) => !x.left && x.by?.some((id) => t.seats[t.card?.host]?.by?.includes(id)))),
     canAct: (id) => !!t.s && canAct(t.rules, t.s, id),
     waiting: () => (t.s?.status === 'active' ? waitingFor(t.rules, t.s) : []),
     inFight: () => !!t.s && hasHostile(t.s),
@@ -651,7 +653,7 @@ export function openTable({ store, data, gm, sid, onChange, onLive, onClose = ()
     /** みんなの冒険を終える。own は、申し出がなくても、立てた人が終えると決めたとき。最後の場面は、終わったことを先に保存してから、同じ端末がそのままGMに頼む。 */
     finish: (own = false) => withTurn('最後の場面を書いてもらっています', (cur) => {
       const s = cur.state;
-      if (s.clash || (own && hasHostile(s)) || !(own ? endHere(s) : takeOffer(s))) return null;
+      if (s.clash || (own && s.status !== 'down' && hasHostile(s)) || !(own ? endHere(s) : takeOffer(s))) return null;
       return { s, entries: [endEntry(s)] };
     }, { then: (s, log, signal) => (gm.available ? lastScene(s, log, signal) : null) }),
     /** まだ書かれていない最後の場面を頼む・前の版で終わった冒険の結末を書き直してもらう。 */

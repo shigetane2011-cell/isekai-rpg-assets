@@ -5,7 +5,7 @@ import { check, rollDice, defaultRng } from './dice.mjs';
 import { buildRules, derivedValues, skillValue, skillDef, grantedTraits, chosenParry, traitCost } from './points.mjs';
 import { worldExtension } from './validate.mjs';
 import { looksModern } from './fate.mjs';
-import { improvise, install, named, applyImprov, personOf, placeTo, ROLLED, IMPROV_KEYS } from './improv.mjs';
+import { improvise, install, named, applyImprov, personOf, placeTo, stay, nextMorning, ROLLED, IMPROV_KEYS } from './improv.mjs';
 import { evalCond } from './cond.mjs';
 import {
   ownedEffect, checkBonus, checkParts, resistParts, usesLeft, markUsed, powersOf, whyNot, pay, addMark, rollMod, markLine, tickMarks, passNight, betterRoll, resistBonus,
@@ -509,7 +509,7 @@ function inspect(rules, s, raw, rolled) {
       else if (cared?.[adj.check.skill]) problems.push(`${care.once === 'night' ? '医術での治療は、一晩休むまで、もう効かない' : 'いまの傷の手当ては、もう済んでいる'}`);
       else adj.check.patient = who ?? npc;
     }
-    if (c.clue && [...cluesHere(s), ...cluesToldOf(s)].some((x) => x.id === c.clue) && !s.revealedClues.includes(c.clue)) adj.check.clue = String(c.clue);
+    if (c.clue && [...cluesHere(s), ...cluesToldOf(s)].some((x) => x.id === c.clue) && (!s.revealedClues.includes(c.clue) || (s.clueOwner?.[c.clue] && s.clueOwner[c.clue] !== s.actor))) adj.check.clue = String(c.clue);
     const stake = Math.min(stakeMax(pc), Math.round(Number(c.stake)) || 0);
     if (stake > 0 && !s.clash) adj.check.stake = stake;
     if (kind === 'contest') {
@@ -1515,7 +1515,7 @@ function resolveKind(rules, s, adj, ctx) {
       res.notes.push(`温かい食事ができた（次に一晩休むとき、HPの回復${signed(meal.hp)}）`);
     }
     if (res.outcome === 'success' && c.clue) {
-      s.revealedClues.push(c.clue);
+      if (!s.revealedClues.includes(c.clue)) s.revealedClues.push(c.clue);
       res.revealed.push(c.clue);
       const clue = s.scenario.locations.flatMap((l) => l.clues ?? []).find((x) => x.id === c.clue);
       if (clue?.setsFlag) s.flags[clue.setsFlag] = true;
@@ -1652,7 +1652,7 @@ function resolveKind(rules, s, adj, ctx) {
       res.outcome = 'success';
       if (night) {
         for (const rt of Object.values(s.npcs)) delete rt.cared;
-        Object.assign(s, { day: (s.day ?? 1) + 1, time: '朝' });
+        nextMorning(s);
       }
     }
   } else if (adj.kind === 'use_item') {
@@ -1820,7 +1820,8 @@ export function release(s, ids) {
 /** 場所を移る。配下にした魔物、ついて歩いている人、今回だけ一緒に行く人（along）も移る。behind は、ここに置いていく人。つながれていたのも、これで終わり。 */
 export function moveTo(s, id, along = [], behind = []) {
   for (const { id: who, def, rt } of presentNpcs(s)) {
-    if (behind.includes(who) || !(rt.tamed || follows(s, def) || along.includes(who))) continue;
+    if (behind.includes(who)) { stay(s, who); continue; }
+    if (!((rt.tamed && rt.follows !== false) || (!rt.tamed && follows(s, def)) || along.includes(who))) continue;
     if (rt.follows === false) delete rt.follows; // 待たせていた人を、連れて出た
     rt.location = id;
   }
@@ -2241,6 +2242,13 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
       }
       if (def?.cursed) { drop('呪われた品は、離れない'); continue; }
       if (moved(s.pc).items.includes(id)) { drop('この行動の結果に、もう入っている'); continue; }
+      const rest = typeof e.rest === 'string' ? e.rest.trim().slice(0, 24) : '';
+      if (rest && def?.made && s.pc.equipment.some((x) => x.id === id)) { // 話の中で手に入れた品を、一部だけ使った。品はそのまま、呼び名だけを変える
+        const was = def.name;
+        for (const x of [def, ...(s.scenario.ruleExtensions?.equipment ?? []).filter((y) => y.id === id)]) x.name = rest;
+        applied.push({ takeItem: id, rest, was });
+        continue;
+      }
       if (def?.signature) { // 失くすのは、行動がうまくいかなかったときだけ。うまくいったのに取り上げることはできない
         if (['success', 'hit'].includes(s.lastOutcome)) { drop('ゆかりの品は、行動に失敗したときにしか失わない'); continue; }
         if (!loseRelic(rules, s.pc, id)) { drop('持っていない'); continue; }

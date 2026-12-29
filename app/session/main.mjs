@@ -496,6 +496,7 @@ async function startDuel(text = '') {
 
 /** 卓の部品に渡す、画面側の値と操作。 */
 const tableCtx = () => ({
+  endButton,
   gm: st.gm,
   characters: st.characters, issues: st.issues,
   joinPick: st.joinPick, // 選んだキャラクターのid（見本は '見本'）
@@ -760,6 +761,7 @@ function renderMain() {
       h('p', { class: 'hint' }, `次に気がつくのは、しばらくたってからです。${gone ? `${gone}は、そのころにはもういません。` : ''}${stay ? `${stay}は、まだそこにいます。` : ''}`),
       h('div', { class: 'row-actions' },
         h('button', { type: 'button', class: 'btn primary', onclick: wakeUp }, s.pc.state.conditions?.includes('dead') ? '運命をやり直す（HP1で蘇る）' : 'HP1で目を覚ます'),
+        endButton('down'),
         h('button', { type: 'button', class: 'btn', onclick: () => openLobby() }, '冒険の一覧に戻る')));
   } else if (s.status === 'ended') {
     input = renderEnd();
@@ -804,12 +806,12 @@ function renderSide() {
   return [st.self ? h('div', { class: 'self-back', onclick: () => showSelf(false) }) : null, side];
 }
 
-/** 話の途中でも、自分で区切りをつけて終えるボタン。卓では、立てた人だけが押せる。 */
-function endButton() {
+/** 話の途中でも、自分で区切りをつけて終えるボタン。卓では、立てた人だけが押せる（その人が抜けていれば、残っている人）。when は出す所：横の欄（active）か、倒れたときの欄（down）。 */
+function endButton(when = 'active') {
   const { s, table } = st;
-  if (s.status !== 'active' || (table && !(table.isHost() && table.myPid))) return null;
-  const off = st.busy || hasHostile(s) || (table ? !!table.busy || !!table.raw.clash || !!table.othersWork() : st.unsaved || !st.gm?.available);
-  return h('button', { type: 'button', class: 'btn small', id: 'btn-end-here', disabled: off, onclick: async () => {
+  if (s.status !== when || (table && !table.mayEnd())) return null;
+  const off = st.busy || (when === 'active' && hasHostile(s)) || (table ? !!table.busy || !!table.raw.clash || !!table.othersWork() : st.unsaved || !st.gm?.available);
+  return h('button', { type: 'button', class: when === 'down' ? 'btn' : 'btn small', id: 'btn-end-here', disabled: off, onclick: async () => {
     if (!(await askEnd(st.s))) return;
     if (st.self) showSelf(false);
     if (st.table) st.table.finish(true); else finish(endHere);
@@ -1022,7 +1024,7 @@ async function goOnward() {
 
 /** 冒険を終える。end は、申し出を受ける takeOffer か、自分で終える endHere。終わったことを先に保存してから、最後の場面を頼む。 */
 async function finish(end) {
-  if (st.busy || (end === endHere && hasHostile(st.s)) || !end(st.s)) return;
+  if (st.busy || (end === endHere && st.s.status !== 'down' && hasHostile(st.s)) || !end(st.s)) return;
   const start = pushLog(endEntry(st.s));
   await lastScene(start);
 }

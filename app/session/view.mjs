@@ -253,6 +253,7 @@ function effectText(e) {
   if ('handItem' in e) return `${view.rules.equipment.get(e.handItem)?.name ?? e.handItem}を${view.s.pcs?.[e.to]?.name ?? e.to}に渡した`;
   if ('handMoney' in e) return `${coins(view.s.world, e.handMoney)}を${view.s.pcs?.[e.to]?.name ?? e.to}に渡した`;
   if (e.memento) return `${e.takeItem}を手放した`;
+  if (e.rest) return `${e.was}を使った（残りは${e.rest}）`;
   if ('takeItem' in e) return `${view.rules.equipment.get(e.takeItem)?.name ?? e.takeItem}${e.used ? 'がなくなった' : 'を失った'}`;
   const npc = (id) => view.s.scenario.npcs.find((n) => n.id === id);
   if ('npcAttitude' in e) return e.afar ? '' : `${npcName(e.npcAttitude)}の態度：${attitudeName(npc(e.npcAttitude), e.value)}`;

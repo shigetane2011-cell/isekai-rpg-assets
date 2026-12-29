@@ -174,11 +174,18 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   if (isParty(s) && adj.visibility === 'actor') {
     entries[0].visibility = 'actor';
     s.secretNotes = [...(s.secretNotes ?? []), { pid: who.pid, text: stepsOf(adj).map((x, i) => `${x.summary}（${OUTCOME[(res.steps?.[i]?.res ?? res).outcome] ?? '—'}）`).join('、') }].slice(-20);
-    const found = [...res.revealed, ...eff.applied.map((x) => x.revealClue).filter(Boolean)];
-    if (found.length) s.clueOwner = { ...(s.clueOwner ?? {}), ...Object.fromEntries(found.map((id) => [id, who.pid])) };
   }
+  ownClues(s, was, [...res.revealed, ...eff.applied.map((x) => x.revealClue).filter(Boolean)], entries[0].visibility === 'actor' ? who.pid : null);
   addMeets(entries[0], log, [...states, s]);
   return { s, acted: true, entries };
+}
+
+/** ひそかな行動で初めて分かったことは、その人だけのもの。みんなの前で分かったことは、もうだれのものでもない。was は行動の前の状態、pid はひそかに動いた人（みんなの前なら null）。 */
+function ownClues(s, was, found, pid) {
+  if (!isParty(s) || !found.length) return;
+  const own = { ...(s.clueOwner ?? {}) };
+  for (const id of found) if (!pid) delete own[id]; else if (!was.revealedClues.includes(id)) own[id] = pid;
+  s.clueOwner = own;
 }
 
 /** 結果のうち、描写に要るものだけ。行動の前の状態などは大きいので落とす。 */
@@ -236,9 +243,7 @@ export async function tellAgain({ rules, data, gm, s, log, signal, onProgress = 
   s.pendingGmTexts = (s.pendingGmTexts ?? []).slice(gmTexts.length); // 渡した出来事だけを片づける。届かなかったあとに起きた分は、次の描写へ残す
   const eff = settle(rules, s, res, told.effects, adj);
   const { untold: _u, meets: _m, ...entry } = log[i];
-  // ひそかな行動の描写で見つけた手がかりは、その人だけのもの
-  const found = entry.visibility === 'actor' ? eff.applied.map((x) => x.revealClue).filter(Boolean) : [];
-  if (found.length) s.clueOwner = { ...(s.clueOwner ?? {}), ...Object.fromEntries(found.map((id) => [id, pid])) };
+  ownClues(s, was, eff.applied.map((x) => x.revealClue).filter(Boolean), entry.visibility === 'actor' ? pid : null);
   const more = veil(s, [...log.slice(0, i + 1), { narration: told.narration }], pid)(changesAfter(rules, was, s, eff));
   const entries = [{ ...entry, narration: told.narration, effects: eff, outcome: { ...entry.outcome, ...(more.length ? { after: more } : {}) } }, ...log.slice(i + 1)];
   addMeets(entries[0], log.slice(0, i), [was, s]);

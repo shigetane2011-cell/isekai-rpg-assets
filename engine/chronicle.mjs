@@ -124,7 +124,7 @@ export const nameNow = (def, log, me = null) => (!def?.stranger || nameKnown(def
 const nameKnown = (def, log, me) => { const text = knownTo(log, me).map((e) => [e.action, e.resultText, e.narration].filter(Boolean).join(' ')).join('\n'); return callings(def.name, true).some((x) => heard(text, x)); };
 /** その名前が、人の名前として文に出ているか（「カツラ・ミオギ」の「カツラ」が、「カツラ家」としか出ていないときは数えない）。 */
 function heard(text, x) {
-  for (let i = text.indexOf(x); i >= 0; i = text.indexOf(x, i + 1)) if (!/^(家|領|村|町|国|一族|商会|屋敷)/.test(text.slice(i + x.length, i + x.length + 2))) return true;
+  for (let i = text.indexOf(x); i >= 0; i = text.indexOf(x, i + 1)) if (!/^(家(?![老令臣])|領(?!主)|村(?!長)|町(?!長)|国(?!王)|一族|商会|屋敷)/.test(text.slice(i + x.length, i + x.length + 2))) return true; // 「グレタ村長代理」は、人の名前
   return false;
 }
 

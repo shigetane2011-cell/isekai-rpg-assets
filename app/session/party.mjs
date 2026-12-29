@@ -107,7 +107,7 @@ export function tableInput(t, ctx, actForm) {
   }
   if (s.status === 'down') {
     return box('down', { text: '一行の全員が倒れた。' }, error,
-      h('div', { class: 'row-actions' }, btn('全員がHP1で目を覚ます', () => t.wake(id), 'btn primary', !!t.busy)));
+      h('div', { class: 'row-actions' }, btn('全員がHP1で目を覚ます', () => t.wake(id), 'btn primary', !!t.busy), ctx.endButton('down')));
   }
   const now = nowOf(t);
   if (t.raw.clash) return withTalk(t, ctx, clashPanel(t, { ...ctx, chip: chipOf(t, ctx) }, boxHead(t, ctx, now)));

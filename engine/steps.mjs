@@ -49,7 +49,7 @@ function hops(s, raw, rolled = false) {
   if (raw?.kind !== 'move' || s.clash) return [raw];
   const to = placeTo(s, raw.move) ?? String(raw.move?.to);
   if (exitsOf(s).some((x) => x.to === to && x.open)) return [{ ...raw, move: { ...raw.move, to } }];
-  const way = reachable(s).find((x) => x.id === to)?.path;
+  const way = reachable(s, Infinity).find((x) => x.id === to)?.path; // 来た道がつながっていれば、いくら遠くても帰れる
   if (!way || (rolled && raw.move.via && [raw.move.avoid ?? []].flat().some((q) => way.slice(0, -1).includes(placeTo(s, { to: q }))))) return [raw];
   const { power, urges, breaksPact, used, satisfies, cast, ...rest } = raw; // 添えた力や、欠点の衝動は、最初の一歩にだけはたらく。着いた先に出てくる人は、最後の一歩で
   return way.map((id, i) => ({ ...rest, ...(i ? {} : { power, urges, breaksPact, used, satisfies }), ...(i < way.length - 1 ? { summary: '', sets: undefined, hop: true } : { cast }), move: { to: id, ...(raw.move.with ? { with: raw.move.with } : {}), ...(raw.move.without && !i ? { without: raw.move.without } : {}) } }));

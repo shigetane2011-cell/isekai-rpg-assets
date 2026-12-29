@@ -51,7 +51,7 @@ const desk = makeDesk({
   tags: () => (desk.peeked() && !d.maker ? h('span', { class: 'pill' }, '中身を見たことがあります') : null),
   wanted: () => null,
   check: (item) => checkScenario(st.ctx, { ...item.data, id: item.data.id || 'draft' }, st.world), // idは保存するときに決める
-  adopt: (raw, item) => keep({ ...adopt(raw, item.data.worldId), ...unsaid(raw, item.data) }, item.data),
+  adopt: (raw, item) => { const said = structuredClone(raw); return keep(unsaid(said, adopt(raw, item.data.worldId), item.data), item.data); },
   revise: (item, text, errors) => prompt({ pitch: text, current: item.data, errors }, incidentIdsOf(st.world, item.data), item.data),
   changes: (a, b) => scenarioChanges(a, b, { skill: skillName, attitude, face: (id) => (st.bgs.faces ?? []).find((f) => f.id === id)?.label ?? '知らない絵', fight: (mode) => PVP.find(([k]) => k === mode)?.[1] ?? '' }),
   blockOf: (at) => at.split('/').slice(0, ['locations', 'npcs', 'events'].includes(at.split('/')[0]) ? 2 : 1).join('/'),
@@ -194,13 +194,25 @@ function adopt({ sequel: _s, ...raw } = {}, worldId) {
   // 文の欄に、数や一覧が入っていることがある。文に直せないものは、欄ごと落とす
   const words = (o, keys) => keys.filter((k) => o[k] !== undefined).forEach((k) => { const v = [o[k]].flat().filter((x) => ['string', 'number'].includes(typeof x)).join('\n'); if (v) o[k] = v; else delete o[k]; });
   words(raw, ['title', 'summary', 'background', 'gmGuide']);
-  for (const l of rows(raw.locations)) words(l, ['name', 'public', 'secret']);
+  // 列の欄に、1つの値だけが入っていることもある
+  const list = (o, k, ok) => { if (o?.[k] !== undefined) o[k] = [o[k]].flat().filter(ok); };
+  const [obj, str] = [(x) => x && typeof x === 'object' && !Array.isArray(x), (x) => typeof x === 'string' && x.trim()];
+  for (const l of rows(raw.locations)) {
+    words(l, ['name', 'public', 'secret']);
+    list(l, 'npcs', str);
+    for (const k of ['clues', 'exits', 'hazards']) list(l, k, obj);
+    for (const h of l.hazards ?? []) list(h, 'onFail', obj);
+  }
+  for (const e of rows(raw.events)) list(e, 'effects', obj);
   for (const n of rows(raw.npcs)) {
     words(n, ['name', 'public', 'secret', 'ties', 'motivation']);
     if (n.face !== undefined && (n.kind === 'monster' || !(st.bgs.faces ?? []).some((f) => f.id === n.face))) delete n.face; // 手持ちにない顔は、使えないので落とす
     const called = typeof n.stranger === 'string' ? n.stranger.trim().slice(0, 30) : '';
     if (called) n.stranger = called; else delete n.stranger;
-    if (n.knows !== undefined) n.knows = [n.knows].flat().filter((x) => typeof x === 'string' && x.trim());
+    n.name ??= n.stranger;
+    if (!n.name) delete n.name;
+    for (const k of ['knows', 'inventory']) list(n, k, str);
+    list(n.statblock, 'attacks', obj);
   }
   return {
     formatVersion: 1, version: '0.1.0', rulesVersion: st.data.core.rulesVersion, ...raw, worldId,
@@ -208,8 +220,16 @@ function adopt({ sequel: _s, ...raw } = {}, worldId) {
     start: raw.start && typeof raw.start === 'object' ? raw.start : {},
   };
 }
-/** 手直しの返事に、印・出来事・結末の欄そのものがなければ、書き落としとみなして、元のものを残す（消すときは、空の列で返ってくる）。 */
-const unsaid = (raw, old) => Object.fromEntries(['flags', 'events', 'endings'].filter((k) => raw?.[k] === undefined && old[k]?.length).map((k) => [k, old[k]]));
+/** 手直しの返事に、欄そのものがなければ、書き落としとみなして、元のものを残す（消すときは、空の列か空の文で返ってくる）。人物の内情も、同じ番号の人どうしで補う。next は、返事を読みとったもの。 */
+function unsaid(raw, next, old) {
+  const lost = (k) => raw?.[k] === undefined && (Array.isArray(old[k]) ? old[k].length : old[k]);
+  const kept = Object.fromEntries(['flags', 'events', 'endings', 'background', 'gmGuide', 'ruleExtensions'].filter(lost).map((k) => [k, old[k]]));
+  const npcs = next.npcs.map((n) => {
+    const [was, said] = [old.npcs?.find((x) => x.id === n.id), raw.npcs.find((x) => x?.id === n.id)];
+    return was ? { ...n, ...Object.fromEntries(['ties', 'motivation', 'secret', 'stranger', 'knows'].filter((k) => said?.[k] === undefined && was[k] !== undefined).map((k) => [k, was[k]])) } : n;
+  });
+  return { ...next, ...kept, npcs };
+}
 /** 書き直した中身に、話の土台（id・起きている異変・だれの続きか）を元のまま付ける。世界からなくなった異変は外す（待つ間に別の世界へ移っていたら、確かめようがないので残す）。 */
 function keep({ incidents: _i, ...next }, old) {
   const known = (old.incidents ?? []).filter((id) => st.world?.id !== next.worldId || incidentsOf(st.world).some((x) => x.id === id));

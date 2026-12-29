@@ -316,6 +316,8 @@ function checkExtensions(base, ext, label, errors) {
 }
 
 const listOf = (v) => (Array.isArray(v) ? v : []);
+/** 書いていないか、中身が全部その種類の列なら true。 */
+const listed = (v, type) => v === undefined || (Array.isArray(v) && v.every((x) => x && typeof x === type));
 
 /** 追加した技能や品物の点検の文を、遊ぶ人の言葉にする。3つめは、直す欄の名前（画面で直せるものだけ）。 */
 const EXT_REASON = [
@@ -454,6 +456,7 @@ export function checkScenario(ctx, scenario, world) {
     const at = `locations/${i}`;
     const who = `場所「${l.name || `${i + 1}番目`}」`;
     if (!l.name || !l.public) bad(`${at}/${l.name ? 'public' : 'name'}`, `${who}に、${l.name ? '見た目の説明' : '名前'}がありません`, `${w}: name / public がない`);
+    for (const [k, name] of [['npcs', 'いる人'], ['clues', '手がかり'], ['exits', '出口'], ['hazards', '危険']]) if (!listed(l[k], k === 'npcs' ? 'string' : 'object')) bad(at, `${who}の${name}の書き方が読めません`, `${w}: ${k} は${k === 'npcs' ? 'id' : '{…}'}の列`);
     if (l.background && !ctx.bgIds.has(l.background)) bad(`${at}/background`, `${who}の絵が見つかりません`, `${w}: 背景 "${l.background}" が data/backgrounds.json にない`);
     for (const n of listOf(l.npcs)) if (!npcIds.has(n)) bad(at, `${who}にいるはずの人物が、このシナリオにいません`, `${w}: NPC "${n}" が未定義`);
     listOf(l.clues).forEach((c, k) => {
@@ -478,6 +481,9 @@ export function checkScenario(ctx, scenario, world) {
     const w = `NPC ${n.id}`;
     const at = `npcs/${i}`;
     const who = `人物「${n.name || `${i + 1}番目`}」`;
+    if (!n.name || typeof n.name !== 'string') bad(`${at}/name`, `${who}に、名前がありません`, `${w}: name がない`);
+    if (!listed(n.inventory, 'string')) bad(at, `${who}の持ち物の書き方が読めません`, `${w}: inventory はidの列`);
+    if (!listed(n.statblock?.attacks, 'object')) bad(at, `${who}の攻撃の書き方が読めません`, `${w}: statblock.attacks は{…}の列`);
     if (!['npc', 'monster'].includes(n.kind)) bad(`${at}/kind`, `${who}が、人か魔物か決まっていません`, `${w}: kind は npc / monster`);
     if (n.knows !== undefined && !(Array.isArray(n.knows) && n.knows.every((x) => typeof x === 'string'))) bad(at, `${who}の「知っていること」の書き方が読めません`, `${w}: knows は文の列`);
     for (const it of listOf(n.inventory)) if (!itemIds.has(it)) bad(at, `${who}の持ち物に、この世界にない品が混じっています`, `${w}: 所持品 "${it}" が未定義`);

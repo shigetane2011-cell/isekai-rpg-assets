@@ -5,6 +5,7 @@
 import { findGear, gain } from './gear.mjs';
 import { evalCond } from './cond.mjs';
 import { looksModern } from './fate.mjs';
+import { passNight, renewGmUses } from './powers.mjs';
 
 /** 作り足せる数。all は1つの冒険、once は1回の行動（裁定では続きの段まで、描写では効果の全部）ごと。 */
 export const LIMIT = { place: { all: 14, once: 1 }, npc: { all: 18, once: 3 }, item: { all: 8, once: 2 }, learn: { all: 80, once: 2 }, now: { once: 4 }, look: { once: 2 } };
@@ -68,6 +69,19 @@ export function isNamed(n) {
   const plain = n.name.replace(/[\sA-Za-zＡ-Ｚ0-9０-９①-⑳甲乙丙]+$/, '') || n.name;
   return ![plain, plain.replace(/(さん|さま|様|くん|君|ちゃん)$/, '')].some((x) => CALLED.some((re) => re.test(x)));
 }
+/** 行き止まりから、来た道を戻れるか。戻る道が書かれていないだけの所（前の形のシナリオの自宅など）では、入ってきた道を逆にたどる。まだ閉じている出口が1つでもあれば、わざと出られなくしてある所なので、戻さない。 */
+function joined(s, a, b) {
+  const ways = s.scenario.locations.flatMap((l) => (l.exits ?? []).map((x) => ({ from: l.id, to: x.to, open: evalCond(x.condition, s.flags) })));
+  const spread = (from) => { const seen = new Set(from); for (const at of seen) for (const w of ways) if (w.from === at && w.open) seen.add(w.to); return seen; };
+  let seen = spread([a]);
+  while (!seen.has(b)) {
+    if (ways.some((w) => !w.open && seen.has(w.from))) return false;
+    const next = spread([...seen, ...ways.filter((w) => w.open && seen.has(w.to)).map((w) => w.from)]);
+    if (next.size === seen.size) return false;
+    seen = next;
+  }
+  return true;
+}
 /** 出口を1つ通るだけで行き来できる場所か。 */
 const beside = (s, a, b) => a === b || !!placeOf(s, a)?.exits?.some((x) => x.to === b);
 /**
@@ -76,7 +90,7 @@ const beside = (s, a, b) => a === b || !!placeOf(s, a)?.exits?.some((x) => x.to 
  * 名前で見分けられる人が死んでいれば、それも本人とみなして、出てこられないと断る（同じ名前の別人として、生き返らせない）。
  */
 const picks = (list, n) => (list ?? []).some((q) => q === n.id || same(q, n.name) || (n.stranger && same(q, n.stranger)));
-const comesAlong = (n, rt, s, move) => !picks(move?.without, n) && (!!rt.tamed || picks(move?.with, n) || (rt.follows ?? (!!n.follow && evalCond(n.follow, s.flags))));
+const comesAlong = (n, rt, s, move) => !picks(move?.without, n) && ((rt.tamed && rt.follows !== false) || picks(move?.with, n) || (rt.follows ?? (!!n.follow && evalCond(n.follow, s.flags))));
 function castOf(s, x, at, move = null) {
   if (typeof x === 'string' || x?.npc || x?.id) return personOf(s, x?.npc ?? x?.id ?? x);
   const list = called(s, text(x?.name, 60));
@@ -191,8 +205,9 @@ export function improvise(s, raw, { rolled = false, canGo = () => false, tally =
     const asked = !known && (to === 'new' || !!raw.move.place);
     if (known && known.id !== s.location) {
       to = known.id;
-      if (!canGo(to) && (raw.move.via || raw.move.place)) {
-        if (rolled || !placeOf(s, s.location)?.exits?.length) made.link = { to, label: text(raw.move.via, 30) || `${known.name}へ` };
+      const back = !canGo(to) && joined(s, s.location, to);
+      if (!canGo(to) && (back || raw.move.via || raw.move.place)) {
+        if (rolled || back || !placeOf(s, s.location)?.exits?.length) made.link = { to, label: text(raw.move.via, 30) || `${known.name}へ` };
         else problems.push(`「${known.name}」へは、まだ通れない。別のやり方で行くなら、先に判定のある段（check など）を置き、その続きの move に via を書く`);
       } else if (rolled && raw.move.avoid && text(raw.move.via, 30) && !(placeOf(s, s.location)?.exits ?? []).some((x) => x.to === to && evalCond(x.condition, s.flags))) made.link = { to, label: text(raw.move.via, 30) }; // 途中の場所を、わざとよけて行く
     } else if (known) problems.push(`いまいる場所が「${known.name}」である`);
@@ -263,10 +278,10 @@ function bring(s, id, where) {
   s.npcs[id] = { ...old, location: where, status: 'active' };
 }
 
-/** その場で待たせる。シナリオに書いてある同行の条件がそろっている人には、ついてこない印を付ける。 */
-function stay(s, id) {
+/** その場に残す・待たせる。次にそこを通っても、黙ってはついてこない（また連れて行くには、move の with か npcFollows に書く）。配下と、シナリオに書いてある同行の条件がそろっている人には、ついてこない印を付ける。 */
+export function stay(s, id) {
   const { follow } = s.scenario.npcs.find((n) => n.id === id) ?? {};
-  if (follow && evalCond(follow, s.flags)) s.npcs[id].follows = false; else delete s.npcs[id].follows;
+  if (s.npcs[id].tamed || (follow && evalCond(follow, s.flags))) s.npcs[id].follows = false; else delete s.npcs[id].follows;
 }
 
 // ---------- 描写といっしょに起きる変化 ----------
@@ -287,6 +302,12 @@ function laterThan(old, now) {
 }
 /** 「2日目の夜」のような、いまの時刻。 */
 const clockText = (s) => `${(s.day ?? 1) > 1 ? `${s.day}日目の` : ''}${s.time || ''}`;
+const WEEK = '日月火水木金土';
+/** 次の日の朝にする。時刻に曜日が書いてあれば、曜日も進める（「月曜日の夜」の次は「火曜日の朝」）。 */
+export function nextMorning(s) {
+  const [, day, tail] = /([日月火水木金土])(曜日?)/.exec(s.time ?? '') ?? [];
+  return Object.assign(s, { day: (s.day ?? 1) + 1, time: day ? `${WEEK[(WEEK.indexOf(day) + 1) % 7]}${tail}の朝` : TIMES[0] });
+}
 
 /**
  * 描写の効果のうち、即興で起きたことを検証して適用する。{ applied } か { why }。
@@ -300,7 +321,10 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     if (!t) return { why: '分かったことが空' };
     const all = sc.locations.flatMap((l) => l.clues ?? []);
     const old = all.find((c) => same(c.text, t));
-    if (old && s.revealedClues.includes(old.id)) return { why: 'もう分かっている' };
+    if (old && s.revealedClues.includes(old.id)) {
+      if (secret || !s.clueOwner?.[old.id]) return { why: 'もう分かっている' };
+      return { applied: { revealClue: old.id } }; // 1人だけが知っていたことが、みんなの前で分かった（だれのものかは turn.mjs が外す）
+    }
     if (over(turn, 'learn') || countMade(all) >= LIMIT.learn.all) return { why: '一度に分かることが多すぎる' };
     const id = old?.id ?? nextId('clue', all);
     if (!old) (here.clues ??= []).push({ id, text: t, made: true, when: clockText(s) });
@@ -338,8 +362,8 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     const rt = s.npcs[def?.id];
     if (rt && e.value === false) { stay(s, def.id); return { applied: { npcFollows: def.id, value: false } }; }
     if (rt?.location !== s.location || rt.status !== 'active') return { why: 'この場にいないNPC' };
-    if (!['favorable', 'friendly'].includes(rt.attitude)) return { why: '好意的でない相手は、ついてこない' };
-    if (def.follow && evalCond(def.follow, s.flags)) delete rt.follows; else rt.follows = true; // シナリオに同行の条件があって、そろっているなら、それに任せる
+    if (!rt.tamed && !['favorable', 'friendly'].includes(rt.attitude)) return { why: '好意的でない相手は、ついてこない' };
+    if (rt.tamed || (def.follow && evalCond(def.follow, s.flags))) delete rt.follows; else rt.follows = true; // シナリオに同行の条件があって、そろっているなら、それに任せる
     return { applied: { npcFollows: def.id, value: true } };
   }
   if ('npcNow' in e) {
@@ -386,14 +410,15 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     return { applied: { held: how } };
   }
   if ('time' in e && e.time === '翌朝') {
-    if (hourOf(s.time) < TIMES.indexOf('夜')) return { why: '翌朝へ進められるのは、夜のうちだけ' };
-    Object.assign(s, { day: (s.day ?? 1) + 1, time: TIMES[0] });
+    if (hourOf(s.time) < TIMES.indexOf('昼')) return { why: 'いまがもう朝なので、進めない' }; // 休んで迎えた朝を、もう1日進めてしまわないように
+    nextMorning(s);
+    for (const { pc } of s.members ? s.members.map((id) => ({ pc: s.pcs[id] })) : [{ pc: s.pc }]) { passNight(rules, pc); renewGmUses(rules, pc, ['day']); } // 眠っていないので、傷や力は戻らない
     return { applied: { time: clockText(s) } };
   }
   if ('time' in e) {
     const to = TIMES.indexOf(e.time);
     if (to < 0) return { why: '時刻の書き方が違う' };
-    if (to <= hourOf(s.time)) return { why: '時刻は戻せない。翌朝になるのは、休んだときだけ' };
+    if (to <= hourOf(s.time)) return { why: '時刻は戻せない。夜が明けたのなら「翌朝」と書く' };
     s.time = laterThan(s.time, e.time);
     return { applied: { time: e.time } };
   }
@@ -411,6 +436,7 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
   }
   if ('offerEnding' in e) {
     if (busy) return { why: '戦いの最中には終われない' };
+    if (secret) return { why: 'ひそかな行動の番には、みんなの冒険の終わりを申し出ない' };
     if (!mayOffer(s)) return { why: '結末を申し出るには早い' };
     const title = text(e.offerEnding?.title ?? e.offerEnding, 30); // 最後の場面は、受けたあとに書く（それまでに起きたことを、全部入れるため）
     if (!title) return { why: '結末の題がない' };
@@ -437,9 +463,9 @@ export function takeOffer(s) {
   delete s.closing;
   return true;
 }
-/** 遊ぶ人が、ここで終えると決めた。題は、最後の場面と一緒にGMが付ける。 */
+/** 遊ぶ人が、ここで終えると決めた。題は、最後の場面と一緒にGMが付ける。倒れた・死んだところで終わりにしてもよい。 */
 export function endHere(s) {
-  if (s.status !== 'active' || s.clash) return false;
+  if (!['active', 'down'].includes(s.status) || s.clash) return false;
   s.ending = { id: 'own', title: '', pending: true };
   s.status = 'ended';
   delete s.closing;
