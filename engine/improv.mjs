@@ -266,16 +266,16 @@ export function install(s, made) {
     sc.npcs.push(structuredClone(def));
     s.npcs[def.id] = { hp: hpOf(def), attitude: def.attitude, location: at, status: 'active', lookAt: at };
   }
-  for (const id of made.comes ?? []) bring(s, id, at, true);
+  for (const id of made.comes ?? []) bring(s, id, at);
   return s;
 }
 
-/** 用意のある人を、そこへ来させる。called は、PCの行動で来たか（描写の中で来ただけの人は、自分の用事かもしれないので、連れには戻さない。連れだった印は残る）。 */
-export function bring(s, id, where, called = false) {
+/** 用意のある人を、そこへ来させる。別れた連れは、来ただけでは連れに戻さない（自分の用事かもしれない）。前は連れだった印を残すので、また連れて出るときは、move の with か npcFollows で戻る。 */
+export function bring(s, id, where) {
   const def = s.scenario.npcs.find((n) => n.id === id);
   const { went: _w, left: _l, unseen: _u, ...old } = s.npcs[id] ?? { hp: hpOf(def), attitude: def.attitude ?? 'neutral' };
   s.npcs[id] = { ...old, location: where, status: 'active' };
-  if (bound(s, id) || (called && ['favorable', 'friendly'].includes(old.attitude))) rejoin(s, id);
+  if (bound(s, id)) rejoin(s, id);
 }
 
 /** 配下か、シナリオに書いてある同行の条件がそろっている人か。印がなくても、ついて歩く。 */

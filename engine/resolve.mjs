@@ -2287,15 +2287,20 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
       const rt = s.npcs[id];
       const at = e.to && !e.dead ? placeTo(s, { to: e.to }) : null; // 行き先が書いてあれば、そこへ移っただけ
       const went = !e.dead && typeof e.to === 'string' ? e.to.trim().slice(0, 30) : ''; // 作っていない場所の名前なら、控えに残すだけ
-      const far = !sight.has(id);
+      const far = !sight.has(id) && !(e.dead && earned && present.has(id)); // 判定に勝って倒した相手は、そのあと夜を明かしていても、目の前で倒している
       if (!present.has(id) && !(went && ['active', 'gone'].includes(rt?.status))) { drop('この場にいないNPC'); continue; } // 離れた所にいる人も、居場所だけは動かせる
       if (far && e.dead) { drop('PCの見ていない所では、死なせられない'); continue; }
-      if (at && rt.status === 'active' && rt.location === at) { drop('もう、そこにいる'); continue; }
+      if (at && rt.status === 'active' && rt.location === at) {
+        if (at !== s.location || !follows(s, npcDef(s, id))) { drop('もう、そこにいる'); continue; }
+        stay(s, id); // 一緒に来た連れと、着いた所で別れる（家まで送り届けた、など）
+        applied.push({ npcFollows: id, value: false });
+        continue;
+      }
       if (far && went && !at) { // 書きちがいで、人が消えてしまわないように
         if (npcDef(s, id).stays) { drop('その場所を離れない相手'); continue; }
         if (e.away !== true) { drop('その名前の場所は、まだない。「他の場所」にある所なら、そのidで書く。PCの行けない遠くへ行ったなら "away":true を足す'); continue; }
       }
-      if (!present.has(id) && at === s.location) { // 一行のいる所へ来た
+      if (at === s.location) { // 一行のいる所へ来た
         bring(s, id, at);
         applied.push({ npcComes: id });
         for (const n of presentNpcs(s)) { present.set(n.id, n); sight.add(n.id); }
@@ -2321,7 +2326,7 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
       moneyLeft[lane] -= Math.abs(v);
       taker(e).money = (taker(e).money ?? 0) + v;
       applied.push({ money: v, ...(why ? { for: why } : {}), ...to(e) });
-      if (cut > 0) drop(v < 0 ? `払ったのは${-v}枚だけ（${cut}枚は、所持金か1回の上限を超えた）` : `受け取ったのは${v}枚だけ（1回の上限）。${lane === 'in' ? 'もらうはずの残りは、借りにするか、次の番に書く。預けた・貸した自分のお金なら、残りに "back":true を付けて書く' : '残りは、次の番に書く'}`);
+      if (cut > 0) drop(v < 0 ? `払ったのは${-v}枚だけ（${cut}枚は、所持金か1回の上限を超えた）。残りは、つけにするか、払えなかったことにする` : `受け取ったのは${v}枚だけ（1回の上限）。${lane === 'in' ? '残りは、相手の手持ちが足りなかったことにして、品か借りにする（続けて書き足さない）。預けた・貸した自分のお金だったなら、残りに "back":true を付けて書く' : '残りは、次の番に書く'}`);
     } else {
       drop('使えない効果');
     }
