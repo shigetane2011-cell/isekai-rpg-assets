@@ -131,7 +131,7 @@
 .gauge-top { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; }
 .gauge-top .num { font-size: 21px; }
 .states { gap: 6px; font-size: 14px; }
-.states li { padding: 5px 12px; border-radius: 6px; background: var(--paper); }
+.states li { padding: 5px 12px; border-radius: 6px; background: var(--paper); word-break: auto-phrase; }
 .states .bad { background: var(--bad-soft); color: var(--bad); }
 .states .good { color: var(--good); }
 .all-self, .world-notes { font-size: 15px; }

@@ -85,7 +85,6 @@ details.json + .btn { margin-top: 14px; justify-self: start; }
 #basics > .sec { padding-top: 0; }
 #basics-line { cursor: pointer; font-weight: 700; padding: 4px 0 18px; }
 :is(#world-seen, #world-empty):empty { display: none; }
-#world-seen .text-link { margin-left: 6px; }
 #world-empty .btn { margin-left: 10px; }
 
 /* 記入欄のタブ。送っても、画面の帯のすぐ下に残す */
