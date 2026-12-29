@@ -1,20 +1,28 @@
 // 冒険が終わったあと。持ち物・お金・失くした品・解けた呪いを登録票に戻し、冒険の記録と成長ポイントを残す。
 // 持ち物と、機械が書ける分の記録は、終わった時点で自動で登録票に入れる。AIにまとめてもらうのは、押されたときだけ。
-import { h, waitLine } from '../dom.mjs';
+// まとめが返ったら、成長ポイントと記録をその場で登録票に入れる。本人が手直しした記録と、消した記録だけは、入れ替えてよいかを聞く。
+import { h, $, waitLine, askLeave, bringTo, inView } from '../dom.mjs';
 import { rulesFor, isParty } from '../../engine/resolve.mjs';
 import { bringHome, receiveGrowth } from '../../engine/gear.mjs';
 import { validateCharacter, checkAs } from '../../engine/points.mjs';
-import { draftRecord, cleanRecord, keepRecord, closeThreads, lineOf } from '../../engine/chronicle.mjs';
+import { draftRecord, cleanRecord, keepRecord, closeThreads, reopenThreads, lineOf } from '../../engine/chronicle.mjs';
 import { recordView, recordEditor, draftOf, applyDraft } from '../chronicle.mjs';
 import { buildWrapPrompt, growthBonus, oldThreads } from './prompts.mjs';
+
+/** 本人が手直しした記録か。まとめたときのままなら、edited と wrappedAt が同じになる。 */
+const byHand = (r) => !!r?.edited && r.edited !== r.wrappedAt;
 
 /**
  * 終わった冒険1つ分の後始末。env は画面側の値と操作：
  *   store, gm(), data, sid, s(), rules(), log(), growth()（反映済みの成長ポイント。まだなら undefined）, markGrowth(points), markHome(), render()
+ *   here()：この冒険の画面をまだ開いているか, away(text)：ほかの画面へ移ったあとで済んだときの知らせ
+ *   押したときの行き先：toSheet(id, tab), newHero(), nextStory(character, record), back()
  */
 export function createHome(env) {
-  const H = { phase: 'idle', ch: null, error: '', wrap: null };
+  // wrap：まとめ { busy, since, ctl } → { record, points, bonus, reason, closed } → 入れ終えたら kept（この回でポイントをもらえば paid、入れ替えを聞いていれば ask）が付く。edit：手直し中の文
+  const H = { phase: 'idle', ch: null, error: '', wrap: null, edit: null, editError: '', open: false };
   const record = () => H.ch?.chronicle?.find((r) => r.sid === env.sid) ?? null;
+  const paidOut = () => env.growth() ?? H.ch?.history?.find((x) => x.sid === env.sid)?.points;
   const itemName = (id) => env.rules().equipment.get(id)?.name ?? env.s().scenario.items?.find((x) => x.id === id)?.name ?? id;
   const gone = () => !!H.ch?.forgotten?.includes(env.sid);
   /** いまの冒険の中身。卓では待っているあいだに入れ替わるので、始めに1度だけ取って使う。 */
@@ -55,111 +63,195 @@ export function createHome(env) {
     env.render();
   }
 
-  /** AIに、成長ポイントと記録をまとめてもらう。 */
+  /** AIに、成長ポイントと記録をまとめてもらい、登録票に入れる。 */
   async function wrapUp() {
     const at = now();
     const { s, log } = at;
     const before = H.wrap?.record ? H.wrap : null;
-    H.wrap = { busy: true, since: Date.now() };
+    const ctl = new AbortController();
+    H.wrap = { busy: true, since: Date.now(), ctl };
     env.render();
     try {
       H.ch = (await findCh(s.pc.id)) ?? H.ch; // 登録票のほうで手直しされているかもしれない
+      const from = reopenThreads(H.ch, before?.closed); // まとめ直すときは、さっき片づいたことにした約束も、もう一度見てもらう
       const had = record();
-      const base = { ...draft(at, H.ch), ...(had ? { gains: had.gains } : {}) };
-      const old = oldThreads(s, H.ch);
-      const raw = await env.gm().json(buildWrapPrompt(env.rules(), s, log, base, H.ch), { tier: 'default' });
+      const base = { ...draft(at, from), ...(had ? { gains: had.gains } : {}) };
+      const old = oldThreads(s, from);
+      const raw = await env.gm().json(buildWrapPrompt(env.rules(), s, log, base, from), { tier: 'default', signal: ctl.signal });
       if (!raw || typeof raw !== 'object') throw new Error('返ってきた内容を読み取れませんでした。もう一度押してください。');
       const bonus = growthBonus(env.rules(), s.pc);
       const max = env.rules().core.growth.perSessionMax;
       H.wrap = {
         points: Math.max(0, Math.min(max, Math.round(Number(raw.points) || 0))) + bonus, bonus, reason: String(raw.reason ?? '').slice(0, 300),
-        record: cleanRecord(raw, base), draft: null,
+        record: cleanRecord(raw, base), reopen: before?.closed,
         closed: (Array.isArray(raw.closed) ? raw.closed : []).map((n) => old[Number(n) - 1]?.text).filter(Boolean),
       };
     } catch (e) {
-      H.wrap = before ? { ...before, error: e.message ?? String(e) } : { error: e.message ?? String(e) };
+      H.wrap = { ...before, error: e.message ?? String(e), stopped: ctl.signal.aborted };
+      env.render();
+      return;
     }
-    env.render();
+    await keep(s);
   }
 
-  /** まとめた内容を登録票に残す。pointsOnly なら、手直しした記録はそのままにして、成長ポイントだけを受け取る。 */
-  async function keep(pointsOnly = false) {
+  /**
+   * まとめを登録票に入れる。成長ポイントは、1つの冒険から1回だけ。
+   * 本人が手直しした記録・消した記録があるときは、記録は入れずに残しておき（w.ask）、swap で選んでもらう。
+   */
+  async function keep(s = env.s(), swap = false) {
     const w = H.wrap;
     if (w.saving) return;
     Object.assign(w, { saving: true, error: '' });
     env.render();
-    const s = env.s();
     try {
       let ch = await findCh(s.pc.id);
-      if (!ch) throw new Error('登録票に元のキャラクターが見つかりません');
+      if (!ch) throw new Error('登録票に元のキャラクターが見つかりません。');
+      const had = ch.chronicle?.find((r) => r.sid === env.sid);
       const paid = env.growth() === undefined && !(ch.history ?? []).some((x) => x.sid === env.sid);
       if (paid) {
         w.repaid = receiveGrowth(ch, w.points);
-        ch.history = [...(ch.history ?? []), { sid: env.sid, scenario: s.scenario.title, ending: s.ending?.title, points: w.points, at: new Date().toISOString() }];
+        ch.history = [...(ch.history ?? []), { sid: env.sid, scenario: s.scenario.title, ending: s.ending?.title, points: w.points, reason: w.reason, at: new Date().toISOString() }];
       }
-      ch = closeThreads(ch, w.closed);
-      if (!pointsOnly) {
-        const text = w.draft ? applyDraft(w.record, w.draft) : w.record;
-        if (ch.forgotten) ch.forgotten = ch.forgotten.filter((x) => x !== env.sid);
-        if (!ch.forgotten?.length) delete ch.forgotten;
-        ch = keepRecord(ch, { ...text, edited: new Date().toISOString() });
+      ch = closeThreads(reopenThreads(ch, w.reopen), w.closed);
+      const ask = !swap && (byHand(had) || !!ch.forgotten?.includes(env.sid));
+      if (!ask) {
+        const { forgotten, ...rest } = ch;
+        const left = (forgotten ?? []).filter((x) => x !== env.sid);
+        const at = new Date().toISOString();
+        ch = keepRecord({ ...rest, ...(left.length ? { forgotten: left } : {}) }, { ...w.record, edited: at, wrappedAt: at });
       }
       await env.store.characters.save(ch);
       H.ch = ch;
+      delete w.reopen;
+      Object.assign(w, { saving: false, kept: true, ask, paid });
+      H.open = true;
       if (paid) await env.markGrowth(w.points);
-      H.wrap = { kept: true, repaid: w.repaid };
+      if (!env.here()) env.away(paid ? `「${ch.name || '名前なし'}」の冒険をまとめました。成長ポイントを${w.points}もらいました。` : `「${ch.name || '名前なし'}」の冒険をまとめ直しました。`);
     } catch (e) {
-      Object.assign(w, { saving: false, error: `残せませんでした：${e.message ?? e.code}` });
+      Object.assign(w, { saving: false, error: `登録票に入れられませんでした。もう一度押してください。（${e.message ?? e.code}）` });
     }
     env.render();
+    if (env.here()) show('#growth-done');
   }
+
+  /** 手直しした記録を登録票に入れる。できなければ false。 */
+  async function saveEdit() {
+    try {
+      const ch = await findCh(H.ch.id);
+      const r = ch?.chronicle?.find((x) => x.sid === env.sid);
+      if (!r) throw new Error('登録票に、この冒険の記録が見つかりません。');
+      const next = keepRecord(ch, { ...applyDraft(r, H.edit), edited: new Date().toISOString() });
+      await env.store.characters.save(next);
+      Object.assign(H, { ch: next, edit: null, editError: '', open: true });
+      return true;
+    } catch (e) {
+      H.editError = `保存できませんでした。もう一度押してください。（${e.message ?? e.code}）`;
+      return false;
+    } finally { env.render(); show('#kept-record'); }
+  }
+
+  /** 押した結果の頭が画面の外なら、見える所まで送る。 */
+  const show = (sel) => { const el = $(`.act-box.end ${sel}`); if (el && !inView(el)) bringTo(el); };
 
   // ---------- 画面 ----------
 
   const btn = (text, onclick, attrs = {}) => h('button', { type: 'button', class: 'btn', onclick, ...attrs }, text);
+  const row = (...xs) => h('div', { class: 'row-actions' }, xs);
+  const back = () => btn('冒険の一覧へ', env.back, { id: 'btn-back' });
+  /** 登録票に残っているポイント。 */
+  const unspent = () => validateCharacter(rulesFor(env.data, env.s().world, null), H.ch, checkAs(H.ch)).breakdown.unspent;
 
   function luggage() {
-    if (H.phase === 'busy' || H.phase === 'idle') return h('p', { class: 'hint' }, '持ち物とお金を登録票に戻しています…');
-    if (H.phase === 'sample') return h('p', { class: 'hint' }, '見本のキャラクターで遊んだので、持ち物・成長ポイント・記録は残りません。登録票で自分のキャラクターを作ると、次の冒険へ引き継げます。');
-    if (H.phase === 'gone') return h('p', { class: 'hint' }, '登録票からこのキャラクターが消されているので、持ち物や記録は残せません。');
-    if (H.phase === 'error') return h('div', {}, h('p', { class: 'status error' }, `持ち物を登録票に戻せませんでした：${H.error}`), h('div', { class: 'row-actions' }, btn('もう一度試す', settle)));
     const gains = record()?.gains ?? [];
     return h('p', { id: 'brought-home' }, gains.length ? `持ち物とお金を登録票に入れました。${gains.join('。')}。` : gone() ? '持ち物とお金は、もう登録票に入れてあります。' : '持ち物とお金は、出発したときのままです。');
   }
 
-  function wrapView() {
-    if (H.phase !== 'done') return null;
-    const w = H.wrap;
-    const points = env.growth() ?? H.ch?.history?.find((x) => x.sid === env.sid)?.points;
-    const r = record();
-    if (w?.busy) return waitLine(w.since, '冒険をまとめています…');
-    if (w?.record) {
-      return h('div', { class: 'wrap-up' },
-        points === undefined ? [h('p', {}, h('b', {}, `成長ポイント ${w.points}`), w.bonus ? `（経験加速の+${w.bonus}を含む）` : ''), h('p', { class: 'hint' }, w.reason)] : null,
-        r?.edited && points === undefined ? h('p', { class: 'hint' }, 'この冒険の記録は、もう手直ししてあります。下の記録に置き換えるか、いまの記録を残してポイントだけを受け取るかを選んでください。') : null,
-        h('h3', {}, '冒険の記録'),
-        w.draft ? recordEditor(w.draft, 'wrap') : recordView(w.record),
-        w.closed?.length ? h('p', {}, `片づいた約束や謎：${w.closed.join('、')}`) : null,
-        h('p', { class: 'hint' }, '次の冒険では、GMがこの記録を読んで続きを進めます。'),
-        w.error ? h('p', { class: 'status error' }, w.error) : null,
-        h('div', { class: 'row-actions' },
-          btn(w.saving ? '残しています…' : r?.edited && points === undefined ? 'この記録に置き換えて、ポイントを受け取る' : '登録票に残す', () => keep(), { class: 'btn primary', id: 'btn-keep', disabled: !!w.saving }),
-          r?.edited && points === undefined ? btn('いまの記録を残して、ポイントだけ受け取る', () => keep(true), { id: 'btn-keep-points', disabled: !!w.saving }) : null,
-          w.draft ? btn('手直しをやめる', () => { w.draft = null; env.render(); }, { id: 'btn-wrap-back' })
-            : [btn('記録を手直しする', () => { w.draft = draftOf(w.record); env.render(); }, { id: 'btn-wrap-edit' }), btn('まとめ直してもらう', wrapUp, { disabled: !!w.saving })]));
-    }
-    const done = points !== undefined && !r?.auto && !r?.more;
-    const left = H.ch?.pointsDebt;
-    return h('div', { class: 'wrap-up' },
-      points !== undefined ? h('p', { id: 'growth-done' }, `成長ポイントを${points}もらいました。${w?.repaid ? `呪いが解けて欠点がなくなったので、その欠点で受け取っていたポイントを、これからの成長ポイントで返していきます。今回は${w.repaid === points ? `${points}すべて` : w.repaid}がそこへ回りました${left ? `（あと${left}）` : '（これで返し終わりました）'}。` : ''}`) : null,
-      done ? [h('p', {}, r ? '冒険の記録を登録票に残しました。' : 'この冒険の記録は、登録票から消してあります。'), r ? h('details', {}, h('summary', {}, '記録を読む'), recordView(r)) : null]
-        : [h('p', { class: 'hint' }, r?.more ? 'いまの記録は、途中で別れたときのものです。もう一度まとめてもらうと、戻ってからの出来事と結末も入ります。' : points === undefined ? 'GMに冒険をまとめてもらうと、成長ポイントがもらえ、出来事・人との関係・残った約束が次の冒険へ引き継がれます。' : 'GMに冒険をまとめてもらうと、出来事・人との関係・残った約束が次の冒険へ引き継がれます。'),
-          w?.error ? h('p', { class: 'status error' }, w.error) : null,
-          env.gm()?.available ? h('div', { class: 'row-actions' }, btn('この冒険をまとめてもらう', wrapUp, { class: 'btn primary', id: 'btn-wrap' }))
-            : h('p', { class: 'hint' }, `いまはGMのAIを使えないので、まとめてもらえません。${env.gm()?.reason ?? ''}あとでこの冒険を開き直しても、まとめてもらえます。`)]);
+  /** もらった成長ポイント。 */
+  function growthLine(points, w) {
+    const debt = H.ch?.pointsDebt;
+    const reason = H.ch?.history?.find((x) => x.sid === env.sid)?.reason; // まとめ直しても、もらったときの理由のまま
+    return h('div', { id: 'growth-done' },
+      h('p', { class: 'growth' }, '成長ポイントを', h('b', { class: 'num' }, points), 'もらいました', w?.paid && w.bonus ? h('span', { class: 'meta' }, `　経験加速の+${w.bonus}を含む`) : null),
+      reason ? h('p', {}, reason) : null,
+      w?.repaid ? h('p', { class: 'hint' }, `呪いが解けて欠点がなくなったので、その欠点で受け取っていたポイントを、これからの成長ポイントで返していきます。今回は${w.repaid === points ? `${points}すべて` : w.repaid}がそこへ回りました${debt ? `（あと${debt}）` : '（これで返し終わりました）'}。`) : null);
   }
 
-  return { settle, view: () => [luggage(), wrapView()], get done() { return H.phase === 'done'; }, get phase() { return H.phase; }, get characterId() { return H.ch?.id ?? null; },
-    /** 登録票に、まだ使っていないポイントが残っているか。 */
-    get grew() { return !!H.ch && validateCharacter(rulesFor(env.data, env.s().world, null), H.ch, checkAs(H.ch)).breakdown.unspent > 0; } };
+  /** まとめたあとに進む先。main は、ポイントを使うボタンを青にするか。 */
+  function nextSteps(points, w, main) {
+    const left = unspent();
+    const gain = w?.paid ? points - (w.repaid ?? 0) : 0;
+    const r = record();
+    return [
+      row(btn(left <= 0 ? '登録票を開く' : gain > 0 && gain < left ? `ポイントを使う（+${gain}で、残り${left}）` : `ポイントを使う（残り${left}）`,
+        () => env.toSheet(H.ch.id, left > 0 ? 'skills' : 'records'), { class: `btn${main && left > 0 ? ' primary' : ''}`, id: 'btn-to-sheet' })),
+      row(r ? btn('記録を手直しする', () => { H.edit = draftOf(r); env.render(); show('#kept-record'); }, { id: 'btn-wrap-edit' }) : null,
+        r ? btn('この続きの話を作る', () => env.nextStory(H.ch, r), { id: 'btn-next-story' }) : null, back())];
+  }
+
+  /** 登録票に入った記録。手直しとまとめ直しは、ここからする。 */
+  function keptRecord() {
+    const r = record();
+    if (H.edit) {
+      return h('div', { class: 'wrap-up', id: 'kept-record' }, h('h3', {}, '冒険の記録を手直しする'), recordEditor(H.edit, 'wrap'),
+        H.editError ? h('p', { class: 'status error' }, H.editError) : null,
+        row(btn('手直しを保存する', saveEdit, { class: 'btn primary', id: 'btn-edit-save' }), btn('手直しをやめる', () => { Object.assign(H, { edit: null, editError: '' }); env.render(); show('#kept-record'); }, { id: 'btn-edit-cancel' })));
+    }
+    if (!r) return h('p', { class: 'hint', id: 'kept-record' }, 'この冒険の記録は、登録票から消してあります。');
+    const fold = h('details', { open: H.open, id: 'kept-record' }, h('summary', {}, '登録票に入れた冒険の記録'), h('div', { class: 'wrap-up' }, recordView(r),
+      h('p', { class: 'hint' }, '次の冒険では、GMがこの記録を読んで続きを進めます。'),
+      env.gm()?.available ? row(btn('まとめ直してもらう', wrapUp, { class: 'btn small', id: 'btn-rewrap' })) : null));
+    fold.addEventListener('toggle', () => { H.open = fold.open; });
+    return fold;
+  }
+
+  /** まとめたものの、手直しした（消した）記録があるので、入れずに待っている。 */
+  function askSwap(w) {
+    return h('div', { class: 'wrap-up', id: 'ask-swap' },
+      h('p', {}, gone() ? 'この冒険の記録は、登録票から消してあります。まとめた記録を入れ直しますか。' : 'この冒険の記録は、手直ししてあります。まとめた記録に置き換えますか。置き換えると、手直しした文は消えます。'),
+      h('h3', {}, 'まとめた記録'), recordView(w.record),
+      row(btn(gone() ? '記録を入れ直す' : 'この記録に置き換える', () => keep(env.s(), true), { id: 'btn-swap', disabled: !!w.saving }),
+        btn(gone() ? '消したままにする' : 'いまの記録を残す', () => { w.ask = false; env.render(); show('#growth-done'); }, { id: 'btn-keep-mine', disabled: !!w.saving })));
+  }
+
+  function afterHome() {
+    const w = H.wrap;
+    const points = paidOut();
+    const r = record();
+    if (w?.saving) return h('p', { class: 'hint' }, '登録票に入れています…');
+    if (w?.busy) {
+      return h('div', { class: 'wrap-up', id: 'wrapping' }, waitLine(w.since, '冒険をまとめています…'),
+        h('p', { class: 'hint' }, '冒険の一覧へ戻っても、まとめは続きます。終わると登録票に入ります。'), row(btn('中止', () => w.ctl.abort()), back()));
+    }
+    const error = w?.error ? h('p', { class: `status${w.stopped ? '' : ' error'}` }, w.error) : null;
+    if (w?.record && !w.kept) return [luggage(), error, row(btn('まとめを登録票に入れる', () => keep(), { class: 'btn primary', id: 'btn-keep' }), back())]; // まとめは返ったが、保存できなかった
+    if (points !== undefined && !r?.auto && !r?.more) {
+      return [growthLine(points, w), error, w?.ask ? askSwap(w) : null, H.edit ? null : nextSteps(points, w, !w?.ask), w?.ask ? null : keptRecord(), r ? null : luggage()]; // 記録があれば、持ち帰った物はそこに出ている
+    }
+    return [
+      points !== undefined ? growthLine(points, w) : null, luggage(),
+      env.gm()?.available ? [
+        h('p', {}, r?.more ? 'いまの記録は、途中で別れたときのものです。もう一度まとめてもらうと、戻ってからの出来事と結末も入ります。'
+          : `GMに冒険をまとめてもらうと、${points === undefined ? '成長ポイントがもらえ、' : ''}出来事・人との関係・残った約束が次の冒険へ引き継がれます。`),
+        error, row(btn('この冒険をまとめてもらう', wrapUp, { class: 'btn primary', id: 'btn-wrap' }), back())]
+        : [h('p', { class: 'hint' }, `いまはGMのAIを使えないので、まとめてもらえません。${env.gm()?.reason ?? ''}あとでこの冒険を開き直しても、まとめてもらえます。`), row(btn('登録票を開く', () => env.toSheet(H.ch.id, 'records'), { id: 'btn-to-sheet' }), back())]];
+  }
+
+  function view() {
+    if (H.phase === 'busy' || H.phase === 'idle') return h('p', { class: 'hint' }, '持ち物とお金を登録票に戻しています…');
+    if (H.phase === 'sample') {
+      return [h('p', {}, '見本の人で遊んだので、持ち物・成長ポイント・記録は残りません。自分の主人公を作ると、次の冒険へ引き継げます。'),
+        row(btn('転生ガチャで自分の主人公を作る', env.newHero, { class: 'btn primary', id: 'btn-new-hero' }), back())];
+    }
+    if (H.phase === 'gone') return [h('p', { class: 'hint' }, '登録票からこのキャラクターが消されているので、持ち物や記録は残せません。'), row(back())];
+    if (H.phase === 'error') return [h('p', { class: 'status error' }, `持ち物を登録票に戻せませんでした：${H.error}`), row(btn('もう一度試す', settle, { class: 'btn primary' }), back())];
+    return afterHome();
+  }
+
+  return {
+    settle, view, get phase() { return H.phase; },
+    /** 記録の手直しを始めていて、まだ保存していないか。 */
+    get editing() { return !!H.edit && JSON.stringify(H.edit) !== JSON.stringify(draftOf(record() ?? {})); },
+    /** 手直しの途中で離れようとしたとき。離れてよければ true。 */
+    leave: (next) => askLeave({ name: '冒険の記録', lost: ['記録の手直し'], next, save: saveEdit }),
+  };
 }

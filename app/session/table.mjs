@@ -9,7 +9,7 @@ import {
 } from '../../engine/resolve.mjs';
 import { makeSeal, whyNoClash, startClash, sealersOf, objectionsLeft, answerPact, auditClash } from '../../engine/pvp.mjs';
 import { incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
-import { worldNews, lineOf } from '../../engine/chronicle.mjs';
+import { worldNews, lineOf, lastLine } from '../../engine/chronicle.mjs';
 import { makerSeen } from '../adapters/store.mjs';
 import { clashNeeds, stepClash, judgeClash, dropMoves, sealOf, STEP_LABEL } from './clash.mjs';
 import { playTurn, summarize } from './turn.mjs';
@@ -222,7 +222,7 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
         const r = await T.acquireTurn(sid, holder, LEASE_MS, note(label, extra));
         if (!r.acquired || (await T.rev(sid)) !== s.rev - 1) throw { code: 'lost', message: 'ほかの参加者が先に進めていたため、この端末での結果は使いませんでした。' };
         const state = JSON.parse(JSON.stringify(packParty(s)));
-        await T.save(sid, { state, log, fromIndex: from, card: cardOf(s, cur.seats) });
+        await T.save(sid, { state, log, fromIndex: from, card: { ...cardOf(s, cur.seats), last: lastLine(log) } });
         cur.state = state;
         cur.log = log;
         t.raw = { ...state, logCount: log.length };

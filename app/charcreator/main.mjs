@@ -918,4 +918,4 @@ export async function openCharacter(id, { tab = null } = {}) {
   return true;
 }
 
-const booted = boot();
+export const booted = boot();

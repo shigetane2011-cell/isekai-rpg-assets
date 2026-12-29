@@ -71,6 +71,32 @@ export function routeOf(s, log, late = false) {
   return out.length > LIMIT.route ? [out[0], '…', ...out.slice(-LIMIT.route + 2)] : out;
 }
 
+const LAST = 90;
+/** 1つの段落を文に分ける。台詞（「」の中）の句点では切らない。 */
+function sentences(text) {
+  const out = [];
+  let depth = 0;
+  let cur = '';
+  for (const c of text) {
+    if (/[。！？!?]/.test(c) && !cur && out.length) { out[out.length - 1] += c; continue; } // 「！？」と続く分
+    cur += c;
+    if (/[「『（(]/.test(c)) depth += 1;
+    else if (/[」』）)]/.test(c)) depth = Math.max(0, depth - 1);
+    else if (!depth && /[。！？!?]/.test(c)) { out.push(cur); cur = ''; }
+  }
+  return cur.trim() ? [...out, cur] : out;
+}
+
+/** 最後の描写の、終わりの1文。冒険の一覧で、どこまで進んだかを思い出すのに使う。ひそかな行動の分は、卓の札に出さないので数えない。 */
+export function lastLine(log) {
+  const e = log.findLast((x) => x.narration?.trim() && x.visibility !== 'actor' && x.type !== 'recap');
+  if (!e) return '';
+  const all = e.narration.trim().split(/\n+/).flatMap(sentences).map((x) => x.trim()).filter(Boolean);
+  const last = all.at(-1) ?? '';
+  const line = last.length < 14 ? `${all.at(-2) ?? ''}${last}` : last; // 「静かだ。」だけでは思い出せないので、前の文も付ける
+  return line.length > LAST ? `${line.slice(0, LAST - 1)}…` : line;
+}
+
 /** 文に出てきそうな、その人の呼び方（「グレタ婆さん（薬師）」なら「グレタ婆さん」「グレタ」）。 */
 function callings(name) {
   const full = name.replace(/[（(].*$/, '').trim();
@@ -176,6 +202,16 @@ export const dropRecord = (ch, sid) => Object.assign(ch, { chronicle: (ch.chroni
 /** 片づいた約束や謎を、それが書いてあった記録から外す（読み返せるように、記録の「片づいた約束や謎」へ移す）。texts は約束の文の列。 */
 export function closeThreads(ch, texts) {
   return texts?.length ? { ...ch, chronicle: (ch.chronicle ?? []).map((r) => settled(r, texts)) } : ch;
+}
+/** 片づいたことにした約束や謎を、残っているものへ戻す（まとめ直すときに、はじめから数え直すため）。 */
+export function reopenThreads(ch, texts) {
+  return texts?.length ? { ...ch, chronicle: (ch.chronicle ?? []).map((r) => {
+    const back = (r.closed ?? []).filter((t) => texts.includes(t));
+    if (!back.length) return r;
+    const { closed, ...rest } = r;
+    const left = closed.filter((t) => !back.includes(t));
+    return { ...rest, threads: [...(r.threads ?? []), ...back], ...(left.length ? { closed: left } : {}) };
+  }) } : ch;
 }
 function settled(r, texts) {
   const done = (r.threads ?? []).filter((t) => texts?.includes(t));

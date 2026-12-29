@@ -11,7 +11,7 @@
 //   characters.get(id)             → Promise<Character|null>
 //   worlds / scenarios             自作のワールド・シナリオ。characters と同じ操作（id はワールド・シナリオ自身のid）
 //
-//   sessions.list()                → Promise<SessionSummary[]>   { id, scenarioTitle, pcName, status, updatedAt }
+//   sessions.list()                → Promise<SessionSummary[]>   一覧に出す要点（summaryOf）
 //   sessions.create(state)         → Promise<id>
 //   sessions.load(id)              → Promise<{ state, log }>
 //   sessions.save(id, state)       → Promise<void>
@@ -38,7 +38,15 @@
 import { openWorld } from '../../engine/incident.mjs';
 
 const LOG_CHUNK = 20;
-const summaryOf = (id, st) => ({ id, scenarioTitle: st.scenario?.title ?? '', pcName: st.pc?.name ?? '', status: st.status, ending: st.ending?.title ?? null, updatedAt: st.updatedAt ?? '' });
+/** 冒険の一覧に出す要点。前の版で保存した分には、あとから足した項目がないことがある。 */
+function summaryOf(id, st) {
+  const here = st.scenario?.locations?.find((l) => l.id === st.location);
+  return {
+    id, scenarioId: st.scenarioId ?? st.scenario?.id ?? null, scenarioTitle: st.scenario?.title ?? '', pcId: st.pc?.id ?? null, pcName: st.pc?.name ?? '',
+    status: st.status, ending: st.ending?.title ?? null, updatedAt: st.updatedAt ?? '',
+    place: here?.name ?? '', art: here?.background ?? null, time: [st.day > 1 ? `${st.day}日目の` : '', st.time ?? ''].join(''), last: st.lastLine ?? '',
+  };
+}
 
 const DEVICE_ID_KEY = 'isekai-trpg.device-id';
 const DEVICE_LIBRARY_KEY = 'isekai-trpg.characters';
