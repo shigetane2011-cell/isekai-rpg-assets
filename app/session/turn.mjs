@@ -4,7 +4,7 @@ import { sanitizeAdjudication, resolveAction, runEvents, applyNarrationEffects, 
 import { sanitizeSteps, whyStop, resolveNext, joinResults, stepsOf, stepName } from '../../engine/steps.mjs';
 import { rerollChoices } from '../../engine/powers.mjs';
 import { buildAdjudicationPrompt, buildNarrationPrompt, splitNarration, parseEffects, resultLines, buildSummaryPrompt } from './prompts.mjs';
-import { outcomeOf, changesAfter, firstMet } from './outcome.mjs';
+import { outcomeOf, changesAfter, firstMet, veil } from './outcome.mjs';
 
 export const SUMMARY_EVERY = 12;
 
@@ -40,6 +40,7 @@ export async function adjudicate({ rules, data, gm, s, log, text, signal, clash 
 export async function playTurn({ rules, data, gm, s, log, text, signal, askReroll = null, onProgress = () => {} }) {
   const who = isParty(s) ? { pid: s.actor, who: s.pc.name || '名前なし' } : {};
   const was = s; // 行動の前の状態。変わったことを調べるのに使う
+  const spoken = (narration = '') => veil(s, [...log, { action: text, narration, ...who }], who.pid); // まだ名前の出ていない人は、名乗る前の呼び方で書く
 
   // ① 裁定
   onProgress({ phase: 'GMが裁定しています…' });
@@ -71,7 +72,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
         .map((o) => ({ ...o, left: o.left - used.filter((id) => id === o.id).length })).filter((o) => o.left > 0);
       if (!options.length) break;
       onProgress({ phase: '', adj });
-      const choice = await askReroll(options, [res.mainRoll, res.opposedRoll].filter(Boolean));
+      const choice = await askReroll(options, spoken()([res.mainRoll, res.opposedRoll].filter(Boolean)));
       if (!choice) break;
       trial = structuredClone(from);
       res = run(trial, rerollFrom(res, choice));
@@ -96,7 +97,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   s.pendingGmTexts = [];
   // 敵の手番や移動など、一行の全員に関わることが起きたら、ひそかな行動のままにはできない
   if (isParty(s) && (res.npcActions.length || res.moved || res.hazards.length || res.rewound || gmTexts.length || s.ending)) adj.visibility = 'all';
-  onProgress({ phase: 'GMが結果を描写しています…', adj, rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res), narration: '', state: s });
+  onProgress({ phase: 'GMが結果を描写しています…', adj, ...spoken()({ rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res) }), narration: '', state: s });
 
   // ③ 描写
   const told = await tell({ rules, data, gm, s, log, text, adj, res, gmTexts, old, signal, onProgress });
@@ -107,10 +108,9 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     s.untold = { i: log.length, text, adj, gmTexts, ...(old ? { old } : {}), res: brief(res), ...who };
   } else eff = settle(rules, s, res, told.effects);
 
-  const outcome = outcomeOf(rules, was, s, adj, res, eff);
-  const resultText = resultLines(rules, s, adj, res).join(' ／ ');
+  const { rolls, outcome, resultText } = spoken(told.narration)({ rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res, eff), resultText: resultLines(rules, s, adj, res).join(' ／ ') });
   const entries = [{
-    type: 'action', action: text, adj, rolls: res.rolls, resultText, outcome, narration: told.narration, effects: eff, location: s.location, ...who, ...(told.error ? { untold: told.error } : {}),
+    type: 'action', action: text, adj, rolls, resultText, outcome, narration: told.narration, effects: eff, location: s.location, ...who, ...(told.error ? { untold: told.error } : {}),
   }];
   if (isParty(s) && adj.visibility === 'actor') {
     entries[0].visibility = 'actor';
@@ -178,7 +178,7 @@ export async function tellAgain({ rules, data, gm, s, log, signal, onProgress = 
   // ひそかな行動の描写で見つけた手がかりは、その人だけのもの
   const found = entry.visibility === 'actor' ? eff.applied.map((x) => x.revealClue).filter(Boolean) : [];
   if (found.length) s.clueOwner = { ...(s.clueOwner ?? {}), ...Object.fromEntries(found.map((id) => [id, pid])) };
-  const more = changesAfter(rules, was, s, eff);
+  const more = veil(s, [...log.slice(0, i + 1), { narration: told.narration }], pid)(changesAfter(rules, was, s, eff));
   const entries = [{ ...entry, narration: told.narration, effects: eff, outcome: { ...entry.outcome, chips: [...entry.outcome.chips, ...more] } }, ...log.slice(i + 1)];
   addMeets(entries[0], log.slice(0, i), [was, s]);
   if (s.ending && !log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });

@@ -1,13 +1,15 @@
-// 冒険の画面の横の欄：自分の値と持ち物、いまの場面、この世界のこと。狭い画面では、行動の欄のHPを押すと下から出てくる。
+// 冒険の画面の横の欄：名前とHP・MP（貼り付けてある）、いまの場面、持ち物と自分の値、この世界のこと。狭い画面では、行動の欄のHPを押すと下から出てくる。
 // 出すのは、PCが知り得ることだけ（フラグ・まだ見つけていない道・行ったことのない場所の様子・相手の正確なHPは出さない）。
 import { h } from '../dom.mjs';
 import { faceMark } from '../art.mjs';
 import { derivedValues, skillDef, detailText } from '../../engine/points.mjs';
 import { presentNpcs, exitsOf, follows, playValue } from '../../engine/resolve.mjs';
-import { gearFacts, lostRelics, coins } from '../../engine/gear.mjs';
+import { gearFacts, lostRelics, coins, silverNote } from '../../engine/gear.mjs';
+import { ownedEffect, usesLeft, costLine, gmUses } from '../../engine/powers.mjs';
+import { nameNow } from '../../engine/chronicle.mjs';
 import { conditionName } from './prompts.mjs';
-import { powerRows, bar } from './view.mjs';
-import { ATTITUDE, attitudeName, hurt, markText, markTone } from './outcome.mjs';
+import { goText, useText } from './actbox.mjs';
+import { ATTITUDE, attitudeName, hurt, markText, markTone, peril, minus } from './outcome.mjs';
 
 const ATTRS = [['st', '筋力'], ['dx', '敏捷'], ['iq', '知力'], ['ht', '体力']];
 
@@ -16,35 +18,42 @@ const skillsOf = (rules, pc) => Object.keys(pc.skills ?? {}).filter((id) => pc.s
   .map((id) => ({ id, def: skillDef(rules, pc, id), v: playValue(rules, pc, id) })).filter((x) => x.def && x.v !== null).sort((a, b) => b.v - a.v);
 const skillList = (skills, cls = '') => h('ul', { class: `top-skills${cls}` }, skills.map((x) => h('li', {}, h('span', {}, x.def.name), h('span', { class: 'num' }, x.v))));
 
+const isPast = (x) => x.def.source === 'past_knowledge'; // 前世の知識で持ち込んだ技能
+const isMagic = (x) => x.def.tags?.includes('magic');
+
+/** 得意なこと。値の高い順に5つ。前世から持ち込んだ技能は、値が低くても1つは入れる。 */
+function bestOf(skills) {
+  const top = skills.slice(0, 5);
+  const past = skills.find(isPast);
+  return !past || top.includes(past) ? top : [...top.slice(0, 4), past];
+}
+
 /** 痛みや状態が、いま何にどう効いているか。 */
-function conditionRows(pc) {
-  const { conditions = [], marks = [], borrowed } = pc.state;
+function conditionRows(rules, s) {
+  const { conditions = [], marks = [], borrowed } = s.pc.state;
+  const danger = peril(rules, s);
   const rows = [
     ...conditions.map((c) => h('li', { class: 'bad' }, conditionName(c))),
-    pc.state.hp <= 0 && !conditions.some((c) => ['dead', 'unconscious'].includes(c)) ? h('li', { class: 'bad' }, '気力で立っている：次に傷を受けると、気を失うかもしれない') : null,
+    danger ? h('li', { class: 'bad' }, danger) : null,
     ...marks.map((m) => h('li', { class: markTone(m) }, markText(m))),
     borrowed ? h('li', { class: 'good' }, `${borrowed.from}から得た「${borrowed.name}」：値は${borrowed.value}`) : null,
   ].filter(Boolean);
   return rows.length ? h('ul', { class: 'plain states', 'aria-label': 'いまの状態' }, rows) : null;
 }
 
-/** 技能・特徴・魔法・前世の専門をすべて。 */
-function everything(rules, pc) {
-  const skills = skillsOf(rules, pc);
-  const magic = skills.filter((x) => x.def.tags?.includes('magic'));
-  const past = skills.filter((x) => x.def.source === 'past_knowledge');
-  const rest = skills.filter((x) => !magic.includes(x) && !past.includes(x));
+/** 技能・特徴・前世の専門をすべて。魔法は、力の一覧に出ている。 */
+function everything(rules, pc, skills) {
+  const past = skills.filter(isPast);
+  const rest = skills.filter((x) => !isMagic(x) && !isPast(x));
   const note = (def, e) => [e.level && def.costPerLevel ? `Lv${e.level}` : null, def.options?.find((o) => o.id === e.option)?.label, e.detail ? detailText(rules, def, e) : null].filter(Boolean).join('・');
   const own = (list, defs) => (list ?? []).map((e) => [e, defs.get(e.id)]).filter(([, def]) => def).map(([e, def]) => h('li', {}, h('details', { 'data-key': `own-${e.id}` },
     h('summary', {}, def.name, note(def, e) ? h('span', { class: 'meta' }, ` ${note(def, e)}`) : null), h('p', {}, def.description))));
   const traits = own(pc.traits, rules.traits);
-  const powers = own((pc.reincarnation ?? []).filter((e) => e.detail), rules.reincarnation); // 自分で中身を決めたもの（前世の知識など）
   const job = pc.origin?.past?.occupation;
   const d = derivedValues(rules, pc);
   return h('details', { class: 'all-self', 'data-key': 'all-self' }, h('summary', {}, 'すべて見る'),
     h('h4', {}, '技能'), rest.length ? skillList(rest) : h('p', { class: 'hint' }, 'まだ習っていない'),
-    magic.length ? [h('h4', {}, '魔法'), skillList(magic)] : null,
-    job || past.length || powers.length ? [h('h4', {}, '前世の専門'), job ? h('p', {}, job) : null, past.length ? skillList(past) : null, powers.length ? h('ul', { class: 'plain own' }, powers) : null] : null,
+    job || past.length ? [h('h4', {}, '前世の専門'), job ? h('p', {}, job) : null, past.length ? skillList(past) : null] : null,
     traits.length ? [h('h4', {}, '特徴'), h('ul', { class: 'plain own' }, traits)] : null,
     h('p', { class: 'hint' }, `意志 ${d.will}・知覚 ${d.per}・回避 ${d.dodge}`));
 }
@@ -70,25 +79,66 @@ function bagRows(rules, pc) {
   ];
 }
 
-/** 自分の値と持ち物。 */
-export function selfPane(rules, s) {
+function bar(label, cur, max, cls) {
+  const pct = Math.max(0, Math.min(100, Math.round((Math.max(0, cur) / Math.max(1, max)) * 100)));
+  return h('div', { class: 'gauge' },
+    h('div', { class: 'gauge-top' }, h('span', {}, label), h('span', { class: 'num' }, `${minus(cur)} / ${max}`)),
+    h('div', { class: 'bar' }, h('span', { class: cls, style: `width:${pct}%` })));
+}
+
+/** 横の欄の頭：名前とHP・MP。下をどこまで送っても、ここは動かない。close は、狭い画面で欄をしまうボタン。 */
+export function sideTop(rules, s, close) {
   const { pc } = s;
   const d = derivedValues(rules, pc);
-  const powers = powerRows();
+  return h('div', { class: 'side-top' },
+    h('div', { class: 'side-name' }, h('h2', {}, pc.name || '名前なし'), close),
+    h('div', { class: 'gauges' }, bar('HP', pc.state.hp, d.hp, pc.state.hp <= d.hp / 3 ? 'over' : ''), bar('MP', pc.state.mp, d.mp, 'mp')));
+}
+
+const pill = (left, text = `残り${left}回`) => h('span', { class: `pill ${left ? 'good' : ''}` }, text);
+const ACTIVE = ['power', 'appraise', 'narrative']; // 行動の文に書いて使う力。ほかの力は、ひとりでに効く
+
+/** 転生技能と魔法。残り回数を見せ、開くと説明が読める。行動に書いて使うものには、書き出しを欄に入れるボタンを付ける。 */
+function powerRows(rules, s, skills, write) {
+  const { pc } = s;
+  const row = (id, name, extra, text, usable) => h('li', { class: extra.left === 0 ? 'closed' : '' }, h('details', { 'data-key': `power-${id}` },
+    h('summary', {}, extra.own ? `${name}：${extra.own}` : name, extra.left === undefined ? null : pill(extra.left), extra.cost ? h('span', { class: 'meta' }, extra.cost) : null, extra.v === undefined ? null : h('span', { class: 'num' }, extra.v)),
+    h('p', { class: 'hint' }, text),
+    write && usable ? h('button', { type: 'button', class: 'btn small', onclick: () => write(useText(name)) }, '行動に書く') : null));
+  const gifts = (pc.reincarnation ?? []).map((e) => {
+    const def = rules.reincarnation.get(e.id);
+    if (!def) return null;
+    const has = (type) => ownedEffect(rules, { reincarnation: [e] }, type);
+    const limited = ['power', 'reroll', 'evade', 'rewind'].flatMap(has)[0]?.eff;
+    const left = limited ? usesLeft(pc, e.id, limited) ?? undefined : undefined;
+    const own = detailText(rules, def, e); // 自分で決めた中身（前世の知識の分野など）
+    return row(e.id, def.name, { own, left, cost: limited ? costLine({ ...limited, uses: null }, s.world) : '', v: skills.find((x) => x.id === e.customSkillId)?.v }, [def.description, silverNote(s.world, def.description)], left !== 0 && ACTIVE.some((t) => has(t).length));
+  }).filter(Boolean);
+  const magic = skills.filter(isMagic).map((x) => row(x.id, x.def.name, { v: x.v }, x.def.description, true));
+  const luck = ownedEffect(rules, { traits: pc.traits }, 'reroll').map(({ def, eff }) => h('li', {}, def.name, ' ', pill(usesLeft(pc, def.id, eff))));
+  const by = gmUses(rules, pc).map((x) => h('li', {}, x.name, ' ', pill(x.left, `${x.span}は残り${x.left}回`)));
+  const rows = [...gifts, ...magic, ...luck, ...by];
+  if (!rows.length) return null;
   const special = rules.origins.get(pc.origin?.type)?.reincarnated === false ? '覚醒スキル' : '転生技能';
-  const best = skillsOf(rules, pc).slice(0, 5);
+  const title = [gifts.length ? special : null, magic.length ? '魔法' : null].filter(Boolean).join('と') || '回数のある特徴';
+  const list = h('ul', { class: 'plain powers' }, rows);
+  return [h('h3', {}, title, list.querySelector('.btn') ? h('span', { class: 'meta' }, '行動の文に書くと使えます') : null), list];
+}
+
+/** 自分の持ち物と値。write は行動の欄に文を入れる操作（書けないときは null）。 */
+export function selfPane(rules, s, write) {
+  const { pc } = s;
+  const d = derivedValues(rules, pc);
+  const skills = skillsOf(rules, pc);
+  const best = bestOf(skills);
   return h('div', { class: 'sec self' },
-    h('h2', {}, pc.name || '名前なし'),
-    bar('HP', pc.state.hp, d.hp, pc.state.hp <= d.hp / 3 ? 'over' : ''),
-    bar('MP', pc.state.mp, d.mp, 'mp'),
-    conditionRows(pc),
+    h('h3', {}, '持ち物'),
+    h('ul', { class: 'plain powers bag' }, bagRows(rules, pc), h('li', { class: 'hint' }, `所持金 ${coins(s.world, pc.money ?? 0)}`)),
     h('h3', {}, '得意なこと'),
     best.length ? skillList(best) : h('p', { class: 'hint' }, 'まだ習った技能がない'),
     h('dl', { class: 'stats' }, ATTRS.map(([id, name]) => h('div', {}, h('dt', {}, name), h('dd', { class: 'num' }, d[id])))),
-    everything(rules, pc),
-    powers.length ? [h('h3', {}, special), h('ul', { class: 'plain powers' }, powers)] : null,
-    h('h3', {}, '持ち物'),
-    h('ul', { class: 'plain powers bag' }, bagRows(rules, pc), h('li', { class: 'hint' }, `所持金 ${coins(s.world, pc.money ?? 0)}`)));
+    powerRows(rules, s, skills, write),
+    everything(rules, pc, skills));
 }
 
 /** 自分が見つけた手がかりの文。ひそかに見つけたものは、見つけた本人にだけ見せる。 */
@@ -97,21 +147,27 @@ export function cluesOf(s, me) {
   return s.revealedClues.filter((id) => !s.clueOwner?.[id] || s.clueOwner[id] === me).map((id) => all.find((c) => c.id === id)?.text).filter(Boolean);
 }
 
-/** いまの場面：居合わせた者とその様子、行ける場所、見つけた手がかり。 */
-export function scenePane(s, me) {
-  const npcs = presentNpcs(s);
+/** いまの場面：体の具合、居合わせた者とその様子、行ける場所（押すと、行動の欄に入る）、見つけた手がかり。終わった冒険では、手がかりだけ。mine は自分のPCがいるか。 */
+export function scenePane(rules, s, { log, me, mine, write }) {
+  const over = s.status === 'ended';
+  const npcs = over ? [] : presentNpcs(s);
+  const name = (def) => nameNow(def, log, me);
+  const as = (def) => ({ ...def, name: name(def) }); // 顔の絵のない人は、呼び名の1文字目を印にする
+  const ways = exitsOf(s).filter((x) => x.open || x.hidden === false);
   const clues = cluesOf(s, me);
-  return h('div', { class: 'sec' },
-    h('h3', {}, 'この場にいる者'),
-    npcs.length ? h('ul', { class: 'plain folk' }, npcs.map(({ def, rt }) => h('li', {}, faceMark(def, npcs.map((n) => n.def)), h('span', {}, def.name, ' ',
-      rt.tamed ? h('span', { class: 'pill good' }, '配下') : h('span', { class: `pill ${ATTITUDE[rt.attitude]?.[1] ?? ''}` }, attitudeName(def, rt.attitude)),
-      follows(s, def) ? [' ', h('span', { class: 'pill good' }, '同行中')] : null,
-      rt.attitude === 'hostile' || rt.hp < (def.statblock?.hp ?? 10) ? h('span', { class: 'meta' }, ` ${hurt(rt, def)}${rt.stunned > 0 ? '・動けない' : rt.crippled ? '・動きが鈍い' : ''}`) : null))))
-      : h('p', { class: 'hint' }, '誰もいない'),
-    h('h3', {}, '行ける場所'),
-    exitsOf(s).some((x) => x.open || x.hidden === false)
-      ? h('ul', { class: 'plain' }, exitsOf(s).filter((x) => x.open || x.hidden === false).map((x) => h('li', { class: x.open ? '' : 'closed' }, x.label, x.open ? '' : '（まだ通れない）')))
-      : h('p', { class: 'hint' }, 'まだ見つかっていない'),
+  const states = mine && !over ? conditionRows(rules, s) : null;
+  if (over && !clues.length) return null;
+  return h('div', { class: 'sec' }, states,
+    over ? null : [h('h3', {}, 'この場にいる者'),
+      npcs.length ? h('ul', { class: 'plain folk' }, npcs.map(({ def, rt }) => h('li', {}, faceMark(as(def), npcs.map((n) => as(n.def))), h('span', {}, name(def), ' ',
+        rt.tamed ? h('span', { class: 'pill good' }, '配下') : h('span', { class: `pill ${ATTITUDE[rt.attitude]?.[1] ?? ''}` }, attitudeName(def, rt.attitude)),
+        follows(s, def) ? [' ', h('span', { class: 'pill good' }, '同行中')] : null,
+        rt.attitude === 'hostile' || rt.hp < (def.statblock?.hp ?? 10) ? h('span', { class: 'meta' }, ` ${hurt(rt, def)}${rt.stunned > 0 ? '・動けない' : rt.crippled ? '・動きが鈍い' : ''}`) : null))))
+        : h('p', { class: 'hint' }, '誰もいない'),
+      h('h3', {}, '行ける場所'),
+      ways.length ? h('ul', { class: 'plain exits' }, ways.map((x) => h('li', { class: x.open ? '' : 'closed' },
+        x.open && write ? h('button', { type: 'button', class: 'filter go', onclick: () => write(goText(s, x.label)) }, goText(s, x.label)) : `${x.label}${x.open ? '' : '（まだ通れない）'}`)))
+        : h('p', { class: 'hint' }, 'まだ見つかっていない')],
     clues.length ? [h('h3', {}, '見つけた手がかり'), h('ul', { class: 'plain clues' }, clues.map((t) => h('li', {}, t)))] : null);
 }
 

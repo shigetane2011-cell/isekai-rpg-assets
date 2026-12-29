@@ -32,10 +32,11 @@ const signed = (n) => (n < 0 ? `− ${-n}` : `＋ ${n}`);
 /** r.out と r.won は、対決で2つの札を競わせて見せるときの、結果の言い方と勝ち負け（clash-view.mjs）。 */
 function rollRow(s, r, alone) {
   const x = r.show ?? guess(s, r.label);
-  const won = r.won ?? x.won ?? r.success;
+  const missed = x.tag === 'oppose' && !r.success; // どちらも失敗なら受ける側の勝ちになるが、札には失敗と書く
+  const won = r.won ?? (missed ? false : x.won ?? r.success);
   const mine = x.side === 'pc' || x.side === 'pet';
   // 敵や相手の回避は「かわした」。対抗で、出目は悪くないのに及ばなかったときと、ただの失敗は言い分ける
-  const words = !mine && x.tag === 'dodge' ? ['かわした', 'かわせず'] : x.tag === 'oppose' && !r.success ? ['上回った', '失敗'] : WORDS[x.tag] ?? WORDS.act;
+  const words = !mine && x.tag === 'dodge' ? ['かわした', 'かわせず'] : missed ? ['失敗', '失敗'] : WORDS[x.tag] ?? WORDS.act;
   const plain = ['act', 'attack'].includes(x.tag);
   const great = r.critical && (plain ? null : h('span', { class: 'pill' }, r.critical === 'success' ? '大成功' : '大失敗'));
   const out = r.out ?? (r.forced ? '成功に変えた' : plain && r.critical ? (r.critical === 'success' ? '大成功' : '大失敗') : words[won ? 0 : 1]);
@@ -43,12 +44,14 @@ function rollRow(s, r, alone) {
   return h('li', { class: `roll ${won === mine ? 'ok' : 'ng'}${r.critical ? ' crit' : ''}` },
     h('span', { class: 'roll-label' },
       mark ? [h('span', { class: `pill ${cls}` }, mark), h('b', {}, x.by)] : x.by ? h('b', {}, x.by) : alone ? null : h('b', {}, 'あなた'),
-      h('span', {}, x.what), great),
+      h('span', {}, x.what), x.raw ? h('span', { class: 'meta' }, '習っていない技能') : null, great),
     h('span', { class: 'dice', role: 'img', 'aria-label': `出目 ${r.dice.join('、')}` }, r.dice.map(die)),
     h('span', { class: 'roll-num' }, h('b', { class: 'num' }, r.total), h('span', { class: 'aim' }, ' ／ 目標 ',
       x.mods ? h('span', { class: 'sum num' }, `${x.base} ${x.mods.map((m) => signed(m.v)).join(' ')} ＝ `) : null, h('span', { class: 'num' }, r.effective), ' 以下')),
     h('b', { class: 'roll-out' }, out),
-    x.mods?.some((m) => m.n) ? h('span', { class: 'why' }, x.mods.filter((m) => m.n).map((m) => `${m.n} ${signed(m.v).replace(' ', '')}`).join('、')) : null);
+    // 目標値の内訳。広い画面では上の式に数が出ているので、訳のある分だけ。狭い画面では式を畳み、ここに全部を出す（play.css）
+    x.mods ? h('span', { class: `why${x.mods.some((m) => m.n) ? '' : ' bare'}` }, h('span', { class: 'from' }, `内訳 ${x.base} `),
+      x.mods.map((m) => h('span', { class: m.n ? null : 'from' }, `${signed(m.v).replace(' ', '')}${m.n ? `（${m.n}）` : ''}`))) : null);
 }
 
 /** サイコロの札の列。3つ以上なら、1つずつを小さくする。first は、この冒険で初めて振ったとき（読み方を一言そえる）。 */

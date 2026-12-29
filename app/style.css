@@ -35,6 +35,7 @@
 * { min-width: 0; }
 [hidden] { display: none !important; }
 html { scroll-padding-top: calc(var(--bar-h) + 12px); }
+.bar :is(a, button) { scroll-margin-top: calc(-1 * (var(--bar-h) + 12px)); } /* 帯の中のボタンにフォーカスが移っただけで、読んでいる所が送られないようにする */
 body { margin: 0; overflow-anchor: none; background: var(--ground); color: var(--ink); font: 16px/1.7 var(--font-body); overflow-x: clip; }
 img { max-width: 100%; display: block; }
 h1, h2, h3, p, ul, dl, dd { margin: 0; }

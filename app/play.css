@@ -1,8 +1,7 @@
 /* 冒険の途中 */
 /* ---------- 冒険：進行中 ---------- */
 .play { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; align-items: start; min-height: calc(100vh + 40px); } /* 始まったばかりで記録が短くても、導入文の頭を帯の下まで送れるだけの高さ */
-.play-side { position: sticky; top: calc(var(--bar-h) + 18px); max-height: calc(100vh - var(--bar-h) - 36px); overflow-y: auto; scrollbar-width: thin; }
-.play-main { max-width: 840px; width: 100%; justify-self: center; padding: 24px 44px 0; }
+.play-main { --pad: 40px; padding: 24px var(--pad) 0; overflow: clip; } /* 下に貼り付く欄を板の幅いっぱいに広げ、板の角の丸みで切る */
 .log-top { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-bottom: 26px; }
 .log { display: grid; gap: 40px; padding-bottom: 28px; }
 .entry { display: grid; gap: 14px; align-content: start; }
@@ -16,6 +15,9 @@
 .meets figure { width: 104px; margin: 0; }
 .meets .face { display: block; width: 104px; height: 104px; border-radius: 12px; }
 .meets figcaption { margin-top: 5px; font: 700 13px/1.4 var(--font-body); color: var(--muted); text-align: center; }
+/* 始まりの2行：自分のことと、この話の入り口 */
+.who-why { display: grid; gap: 2px; margin-bottom: 14px; padding: 14px 18px; border-radius: 12px; background: var(--paper); font: 500 16px/1.8 var(--font-body); word-break: auto-phrase; }
+.who-why p + p { margin-top: 0 !important; color: var(--muted); }
 .entry.intro > p:first-of-type::first-letter { font: 700 3.1em/.95 var(--font-display); float: left; padding: .06em .1em 0 0; color: var(--gold); }
 .entry.system { color: var(--muted); }
 .entry.ending { background: var(--gold-soft); border-radius: 14px; padding: 28px; min-height: 0 !important; font: 500 18px/2 var(--font-read); }
@@ -49,7 +51,8 @@
 .roll.ng .roll-out { color: var(--bad); }
 .roll.crit.ok { box-shadow: inset 0 0 0 2px var(--accent); }
 .roll.crit.ng { box-shadow: inset 0 0 0 2px var(--bad); }
-.why { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+.why { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 13px; color: var(--muted); }
+.why.bare, .why .from { display: none; }
 .rolls.many { row-gap: 6px; }
 .many .roll { padding-block: 7px; font-size: 14px; }
 .many .die { width: 22px; height: 22px; padding: 3px; border-radius: 5px; }
@@ -62,7 +65,7 @@
 
 /* ---------- 結論と、変わったこと ---------- */
 .result { display: grid; gap: 10px; }
-.verdict { font-weight: 700; font-size: 17px; line-height: 1.6; }
+.verdict { font-weight: 700; font-size: 17px; line-height: 1.6; word-break: auto-phrase; }
 .verdict.good { color: var(--accent); }
 .verdict.bad { color: var(--bad); }
 .changes { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -85,24 +88,45 @@
 .past > .btn { margin-top: 24px; }
 
 /* ---------- 行動を書く欄 ---------- */
-.act-box { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 10px; background: var(--ground); padding: 14px 0 20px; border-radius: 0 0 14px 14px; box-shadow: 0 -1px 0 var(--line); }
+.act-box { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 10px; background: var(--ground); margin-inline: calc(-1 * var(--pad)); padding: 14px var(--pad) 20px; box-shadow: 0 -1px 0 var(--line); }
 .act-top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .mini-status { display: none; }
-.fight-line { font-size: 14px; color: var(--muted); }
+.fight-line { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 14px; color: var(--muted); }
+.fight-line b { color: var(--ink); }
+.peril span { display: inline-block; }
+.peril { padding: 6px 14px; border-radius: 8px; background: var(--bad-soft); color: var(--bad); font-weight: 700; font-size: 15px; line-height: 1.6; word-break: auto-phrase; }
+.act-box :is(.status, .hint) { word-break: auto-phrase; }
 .act-box textarea { min-height: 68px; resize: none; line-height: 1.6; }
 .filter.go::before { content: "→"; margin-right: 5px; color: var(--gold); font-weight: 700; }
-.act-more { position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); min-height: 40px; padding: 6px 22px; border: 0; border-radius: 99px; background: var(--dusk); color: #fff; font-weight: 700; font-size: 15px; cursor: pointer; white-space: nowrap; box-shadow: 0 6px 18px -4px rgb(12 4 26 / .55), 0 0 0 1px rgb(255 255 255 / .16); }
-.act-box:has(> .act-more:not([hidden]))::before { content: ""; position: absolute; inset: auto 0 100%; height: 76px; background: linear-gradient(to top, var(--ground), transparent); pointer-events: none; }
+.filter.rest { border-style: dashed; color: var(--muted); }
+.act-more { flex: 1 0 calc(100% + 2 * var(--pad)); min-height: 30px; margin: -10px calc(-1 * var(--pad)) 0; padding: 0; border: 0; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 14px; cursor: pointer; }
+.act-more:focus-visible { outline-offset: -3px; }
 .act-box.slim { display: flex; flex-wrap: wrap; align-items: center; padding-block: 10px 12px; }
 .act-box.slim > :is(.fight-line, .quick, .hint), .act-box.slim :is(.act-label, .more) { display: none; }
+.act-box.slim.chips > .quick { order: -1; flex: 1 0 100%; display: flex; height: 36px; overflow: hidden; } /* 終わりまで読めたら、候補を1段だけ */
 .act-box.slim > .act-top { display: contents; }
-.act-box.slim > :is(.box-head, .offer) { flex: 1 0 100%; }
+.act-box.slim > :is(.box-head, .offer, .peril) { flex: 1 0 100%; }
 .act-box.slim .turn-more { display: none; }
 .act-box.slim textarea { flex: 1; width: auto; min-height: 44px; height: 44px !important; overflow: hidden; white-space: nowrap; }
 .act-box.slim .send > :not(#btn-act, .stop), .act-box.slim .send:has(.stop) > #btn-act { display: none; }
-.act-box:is(.down, .end) { position: static; margin-bottom: 40px; background: var(--gold-soft); border-radius: 14px; padding: 24px; box-shadow: none; }
+.act-box:is(.down, .end) { position: static; margin: 0 0 40px; background: var(--gold-soft); border-radius: 14px; padding: 24px; box-shadow: none; }
 
 /* ---------- 横の欄 ---------- */
+/* 名前とHP・MPは動かさず、その下だけを送る */
+.play-side { position: sticky; top: calc(var(--bar-h) + 18px); max-height: calc(100vh - var(--bar-h) - 36px); display: flex; flex-direction: column; padding: 20px 0; }
+.side-top { padding: 0 24px 16px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
+.side-name { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.side-name h2 { overflow-wrap: anywhere; }
+#btn-self-close { display: none; flex: none; }
+.gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.side-body { padding: 18px 24px 4px; overflow-y: auto; scrollbar-width: thin; }
+.window h3 .meta { margin-left: 8px; font-weight: 400; }
+.plain.exits { display: flex; flex-wrap: wrap; gap: 8px; }
+.exits li { flex: none; max-width: 100%; }
+.exits .filter { text-align: left; line-height: 1.5; }
+.exits .closed { flex-basis: 100%; }
+.powers details .btn { margin: 2px 0 8px; }
+.powers summary .num { margin-left: 8px; font-size: 17px; }
 .gauge { display: grid; gap: 4px; }
 .gauge-top { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; }
 .gauge-top .num { font-size: 21px; }
@@ -127,11 +151,10 @@
 .face { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; background: var(--dusk); }
 .face.initial { display: grid; place-items: center; color: #e5dbf5; background: linear-gradient(160deg, var(--dusk-2), var(--dusk)); font: 700 20px/1 var(--font-display); }
 .met .hint { display: block; }
-.self-close { display: none; }
 ul.clues li { padding-left: 14px; position: relative; }
 ul.clues li::before { content: ""; position: absolute; left: 0; top: .7em; width: 6px; height: 6px; border-radius: 50%; background: var(--gold); }
 
-/* ---------- これまで ---------- */
+/* ---------- これまでのあらすじ ---------- */
 .so-far { max-height: min(760px, calc(100vh - 48px)); overflow-y: auto; }
 .so-far-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .so-far h3 { font: 700 15px/1.4 var(--font-body); color: var(--muted); margin-top: 8px; }
@@ -144,17 +167,23 @@ ul.clues li::before { content: ""; position: absolute; left: 0; top: .7em; width
 @media (max-width: 960px) {
   .play { grid-template-columns: minmax(0, 1fr); gap: 20px; min-height: 0; }
   .play-side { position: static; max-height: none; }
+  .side-body { overflow: visible; }
   .mini-status { display: inline-flex; gap: 10px; align-items: baseline; min-height: 36px; margin-block: -6px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 99px; background: none; font-size: 15px; cursor: pointer; white-space: nowrap; }
   .mini-status .low { color: var(--bad); }
   .act-top { align-items: center; }
-  .play-side.up { position: fixed; inset: auto 0 0; z-index: 30; max-height: 86vh; border-radius: 18px 18px 0 0; padding-top: 0; box-shadow: inset 0 0 0 1px rgb(160 190 255 / .45), 0 -20px 60px rgb(12 4 26 / .5); overscroll-behavior: contain; }
-  .play-side.up .self-close { display: flex; justify-content: flex-end; position: sticky; top: 0; z-index: 1; margin-inline: -20px; padding: 12px 20px 8px; background: #1b2154; }
+  .play-side.up { position: fixed; inset: auto 0 0; z-index: 30; max-height: 86vh; border-radius: 18px 18px 0 0; padding-top: 12px; box-shadow: inset 0 0 0 1px rgb(160 190 255 / .45), 0 -20px 60px rgb(12 4 26 / .5); }
+  .up #btn-self-close { display: inline-flex; }
+  .up .side-body { overflow-y: auto; overscroll-behavior: contain; }
   .self-back { position: fixed; inset: 0; z-index: 29; background: rgb(20 9 38 / .6); }
-  body.self-up { overflow: hidden; }
+  body[data-view="play"].self-up { overflow: hidden; }
 }
 @media (min-width: 961px) { .self-back { display: none; } }
 @media (max-width: 640px) {
-  .play-main { padding: 14px 16px 0; }
+  .play-main { --pad: 16px; padding-top: 14px; }
+  .side-top { padding-inline: 20px; }
+  .side-body { padding-inline: 20px; }
+  .act-more { min-height: 36px; }
+  .peril { padding-inline: 12px; font-size: 14px; }
   .log-top { margin-bottom: 18px; }
   .rolls { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; }
   .roll { row-gap: 6px; padding: 10px 14px; }
@@ -167,6 +196,9 @@ ul.clues li::before { content: ""; position: absolute; left: 0; top: .7em; width
   .dice { order: 3; }
   .roll-num { order: 4; grid-column: 2 / -1; }
   .why { order: 5; }
+  .roll-num .sum { display: none; }
+  .why.bare { display: flex; }
+  .why .from { display: inline; }
   .entry.intro, .entry.system, .narration, .entry.ending { font-size: 17px; line-height: 1.95; }
   .past { margin-inline: -6px; }
   .meets { gap: 8px; margin: 4px 0 6px 14px; }
