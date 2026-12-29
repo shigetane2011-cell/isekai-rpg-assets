@@ -277,8 +277,9 @@ export function fitBox() {
 
 /** 候補を rows 段までにする。あふれたら、最後の段の終わりに「ほかの候補」を置く。 */
 function fitChips(quick, rows) {
+  const rest = quick && $('.rest', quick);
+  if (!rest) return; // 対決の欄の候補は少ないので、いつも全部見せる
   const chips = [...quick.querySelectorAll('.filter:not(.rest)')];
-  const rest = $('.rest', quick);
   for (const c of chips) c.hidden = false;
   rest.hidden = true;
   if ('all' in quick.dataset) return;
