@@ -77,7 +77,7 @@ export function checkIncidents(ctx, world, allowed, report = null) {
     if (ids.has(x.id)) bad(at, `${who}の内部の番号が、ほかの異変とぶつかっています`, `${w}: id 重複`);
     ids.add(x.id);
     for (const k of ['name', 'summary']) if (!String(x[k] ?? '').trim()) bad(`${at}/${k}`, `${who}の${k === 'name' ? '名前' : '「何が起きたか」'}がまだです`, `${w}: ${k === 'name' ? '名前' : '紹介'}がない`);
-    for (const o of listOf(x.origins)) if (!allowed.includes(o)) bad(at, `${who}の主役になりやすい転生のしかたに、この世界では選べないものが混じっています`, `${w}: 主役になりやすい型 "${o}" が、この世界で選べる転生の型にない`);
+    for (const o of listOf(x.origins)) if (!allowed.includes(o)) bad(`${at}/origins`, `${who}の主役になりやすい転生のしかたに、この世界では選べないものが混じっています`, `${w}: 主役になりやすい型 "${o}" が、この世界で選べる転生の型にない`);
     for (const b of listOf(x.backgrounds)) if (!ctx.bgIds.has(b)) bad(at, `${who}に、使えない絵が混じっています`, `${w}: 背景 "${b}" が data/backgrounds.json にない`);
     listOf(x.glossary).forEach((g, k) => { if (!g.term || !g.meaning) bad(`${at}/glossary/${k}/${g.term ? 'meaning' : 'term'}`, `${who}の用語集に、書きかけの行があります`, `${w}: 用語集に term / meaning がない`); });
     for (const k of ['regions', 'factions', 'peoples']) listOf(x[k]).forEach((y, n) => { if (!y.name) bad(`${at}/${k}/${n}/name`, `${who}に、名前のない${{ regions: '地域', factions: '勢力', peoples: '種族・民' }[k]}があります`, `${w}: ${k} に name がない`); });

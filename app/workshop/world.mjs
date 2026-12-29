@@ -5,23 +5,29 @@ import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
 import { checkRuleData, checkWorld, worldExtension } from '../../engine/validate.mjs';
 import { buildRules } from '../../engine/points.mjs';
-import { coins } from '../../engine/gear.mjs';
 import { describeDraw, validDraw } from '../../engine/gacha.mjs';
 import { fitIncidents, incidentsOf } from '../../engine/incident.mjs';
-import { listWorlds, getWorld, listScenarios, worldGacha, backgrounds as loadBackgrounds } from '../catalog.mjs';
-import { aiBox, aiNote, askAi, coverHead, jsonEditor, makeFields, nextBar, readCards, readPills, readText, repaint, roleBox, sourceTag } from './shared.mjs';
+import { getWorld, stripMeta, worldGacha, backgrounds as loadBackgrounds } from '../catalog.mjs';
+import { aiBox, aiNote, askAi, coverHead, jsonEditor, makeFields, nextBar, readCards, readPills, readText, repaint, roleBox } from './shared.mjs';
 import { makeDesk } from './desk.mjs';
+import { draftShelf } from './drafts.mjs';
+import { printOf } from './merge.mjs';
+import { namedInWorld, rewrite } from './names.mjs';
+import { surveyWorlds } from './worlds.mjs';
+import { moneyFields } from './money.mjs';
+import { gearLine, gearRow, skillLine, skillRow } from './extras.mjs';
 import { worldChanges } from './changes.mjs';
-import { ATTR, buildWorldPrompt } from './prompts.mjs';
-import { blankGacha, gachaPanel } from './gacha.mjs';
+import { buildWorldPrompt } from './prompts.mjs';
+import { blankGacha, gachaPanel, wishField } from './gacha.mjs';
 import { newScenarioFor } from './scenario.mjs';
 import { createFor } from '../charcreator/main.mjs';
+import { playWith } from '../session/main.mjs';
 import { setBackdrop } from '../hero.mjs';
 import { thumbImg, PAGE_ART } from '../art.mjs';
 import { go } from '../nav.mjs';
 import { chosenWorld, chooseWorld } from '../place.mjs';
 
-const st = { ready: false, data: null, ctx: null, bgs: null, store: null, gm: null, template: null, gacha: blankGacha(), openIncidents: new Set() };
+const st = { ready: false, data: null, ctx: null, bgs: null, store: null, gm: null, template: null, gacha: blankGacha(), openIncidents: new Set(), people: [], stories: [] }; // people・stories：自分のキャラクターと、全部のシナリオ
 const root = () => $('#view-world');
 const NAME = '（名前のない世界）';
 
@@ -39,8 +45,12 @@ function blankWorld() {
 
 const desk = makeDesk({
   kind: 'world', ns: 'w', noun: '世界', fallback: NAME, render: () => render(),
-  modes: { gacha: 'ガチャで引いた世界', idea: '思いつきの世界' },
-  list: () => listWorlds().catch(() => []),
+  making: () => [['gacha', 'ガチャで引いた世界'], ['idea', '思いつきの世界']],
+  list: async () => {
+    const { worlds, people, stories } = await surveyWorlds(st.store);
+    Object.assign(st, { people, stories });
+    return worlds;
+  },
   one: getWorld,
   lib: () => st.store.worlds,
   visible: () => true,
@@ -62,15 +72,42 @@ const desk = makeDesk({
   changes: (a, b) => worldChanges(a, b, { origin: originName, item: itemName, art: artName }),
   blockOf: (at) => at.split('/')[0],
   readable: () => true,
+  // 欄まで指している所と、選び直せば直る所は、自分で直せる。内部の番号のような、画面に欄のない所はAIに頼む
+  handy: (at) => ['origins', 'art', 'rules/off'].includes(at) || at.split('/').length > (at.startsWith('basic') || at.startsWith('gm') ? 1 : 2),
   lacking: (blank) => `${blank.map((p) => ({ 'basic/title': '世界の名前', 'basic/summary': '紹介', 'basic/genre': 'ジャンル' })[p.at]).join('・')}を書くと保存できます。`,
-  next: (item, primary) => nextSteps(item, primary),
+  next: (item) => nextSteps(item),
   saved: (item) => chooseWorld(item.key),
+  named: namedInWorld, openNames: true, others: { find: storiesWith, fix: rewriteStories },
 });
 const { d } = desk;
 
 const originName = (id) => st.data.origins.origins.find((o) => o.id === id)?.name ?? '知らないもの';
 const itemName = (id) => st.data.equipment.equipment.find((e) => e.id === id)?.name ?? '知らない品物';
 const artName = (id) => st.bgs.backgrounds.find((b) => b.id === id)?.label ?? '知らない絵';
+
+// ---------- 名前を変えたとき ----------
+
+/** この世界の、保存した自作のシナリオと、書きかけのシナリオ [{ saved, draft }]。 */
+async function ownStories(worldId) {
+  const drafts = draftShelf('scenario').list();
+  const saved = (await st.store.scenarios.list()).filter((s) => s.worldId === worldId);
+  return [...saved.map((s) => ({ saved: s, draft: drafts.find((x) => x.key === s.id) ?? null })), ...drafts.filter((x) => !x.base && x.data.worldId === worldId).map((draft) => ({ saved: null, draft }))];
+}
+/** 前の名前が残っているシナリオの呼び名の列。 */
+async function storiesWith(item, change) {
+  const hit = (x) => !!x && rewrite(x, change) !== x;
+  return (await ownStories(item.key)).filter((x) => hit(x.saved) || hit(x.draft?.data)).map(({ saved, draft }) => `シナリオ「${draft?.data.title || saved?.title || '題名なし'}」`);
+}
+async function rewriteStories(item, change) {
+  for (const { saved, draft } of await ownStories(item.key)) {
+    const next = saved && rewrite(stripMeta(saved), change);
+    const kept = next && JSON.stringify(next) !== JSON.stringify(stripMeta(saved)) ? await st.store.scenarios.save(next) : null;
+    if (!draft) continue;
+    draft.data = rewrite(draft.data, change);
+    if (kept) Object.assign(draft, { stamp: kept.updatedAt, print: printOf(stripMeta(kept)) }); // この下書きの元が、いま保存したものに変わった
+    draftShelf('scenario').put(draft);
+  }
+}
 
 /** 書きかけの世界と、引いたガチャを引き継ぐ（ページの新しい版が届いたとき）。 */
 export const worldState = () => ({ ...desk.dump(), gacha: st.gacha });
@@ -133,7 +170,7 @@ function adopt(raw) {
     ...Object.fromEntries(TEXTS.map((k) => [k, str(raw[k]) || blank[k]])),
     ...Object.fromEntries(LISTS.map((k) => [k, (Array.isArray(raw[k]) ? raw[k] : []).filter(plain)])),
     reincarnation: {
-      ...re, arrivals: re.arrivals !== false, allowedOrigins: Array.isArray(re.allowedOrigins) ? re.allowedOrigins.map(str) : blank.reincarnation.allowedOrigins,
+      ...re, arrivals: re.arrivals !== false, allowedOrigins: Array.isArray(re.allowedOrigins) ? re.allowedOrigins.map(str).filter((id) => st.ctx.originIds.has(id)) : blank.reincarnation.allowedOrigins,
       fromWorlds: str(re.fromWorlds), commonKnowledge: str(re.commonKnowledge),
     },
     formatVersion: 1, version: str(raw.version) || blank.version, startingPoints: Number.isInteger(raw.startingPoints) ? raw.startingPoints : blank.startingPoints,
@@ -141,11 +178,21 @@ function adopt(raw) {
     ruleExtensions: plain(raw.ruleExtensions) ?? {}, ruleRestrictions: plain(raw.ruleRestrictions) ?? {},
   };
   if (!/^[a-z][a-z0-9_]*$/.test(w.id)) w.id = '';
+  for (const k of ['regions', 'factions', 'peoples']) freshIds(w[k]);
   // 異変のない世界なら、空の欄は持たせない
   const incidents = (Array.isArray(raw.incidents) ? raw.incidents : []).filter(plain);
   if (incidents.length) w.incidents = incidents; else delete w.incidents;
   if (w.defaultIncident && !incidents.some((x) => x.id === w.defaultIncident)) delete w.defaultIncident;
   return w;
+}
+
+/** 番号がぶつかっている行に、新しい番号を振る。 */
+function freshIds(list) {
+  const seen = new Set();
+  for (const x of list) {
+    if (x.id && seen.has(x.id)) { let n = 2; while (list.some((y) => y.id === `${x.id}_${n}`)) n++; x.id = `${x.id}_${n}`; }
+    seen.add(x.id);
+  }
 }
 
 /** 引いた設定で、世界を書いてもらう。 */
@@ -173,7 +220,7 @@ function writeGacha() {
 function render() {
   if (!st.ready) return;
   setBackdrop('world', d.mode === 'gacha' ? PAGE_ART.fate : PAGE_ART.world);
-  const first = d.mode === 'item' && !desk.entries().some((x) => x.source !== 'builtin');
+  const first = d.mode === 'item' && isFirstLook();
   repaint(root(), first ? startSheet() : null, h('div', { class: 'workshop' }, listSheet(first), mainSheet()));
 }
 
@@ -201,10 +248,10 @@ function mainSheet() {
 
 function gachaSheet() {
   const ai = desk.aiOf('gacha');
-  const sheet = gachaPanel(st.template, st.gacha, { render, busy: ai.busy, note: st.gm.available ? '名前・地域・勢力・歴史・世界の真相まで、AIがまとめて書きます。同じ設定でも、文章は毎回変わります。' : st.gm.reason });
+  const sheet = gachaPanel(st.template, st.gacha, { render, busy: ai.busy, note: st.gm.available ? '気に入ったら、下の「この設定で世界を書いてもらう」を押してください。名前・地域・勢力・歴史・世界の真相まで、AIがまとめて書きます。' : st.gm.reason });
   if (st.gacha.draw) {
     sheet.append(nextBar('w-bar', {
-      text: ai.busy ? '' : '気に入ったら、この設定でAIに書いてもらいましょう。', note: aiNote(ai, 'bar'),
+      note: aiNote(ai, 'bar'), field: ai.busy ? null : wishField(st.gacha),
       buttons: ai.busy ? [] : [h('button', { type: 'button', class: 'btn primary', id: 'gacha-write', onclick: writeGacha }, 'この設定で世界を書いてもらう')],
     }));
   }
@@ -234,18 +281,24 @@ const ideaSheet = () => h('section', { class: 'sheet ws-editor' },
 function writeBlank() {
   const data = blankWorld();
   const same = desk.shelf.list().find((x) => JSON.stringify(x.data) === JSON.stringify(data));
-  desk.show(same ?? desk.newDraft(data), { edit: ['basic'] });
+  desk.show(same ?? desk.newDraft(data), { at: 'basic/title' });
 }
 
 // ---------- 1つの世界 ----------
 
 const F = makeFields('w', () => desk.typed());
 
-/** 保存した世界で、次にできること。 */
-const nextSteps = (item, primary) => [
-  h('button', { type: 'button', class: `btn${primary ? ' primary' : ''}`, onclick: async () => { chooseWorld(item.key); await go('create'); createFor(item.data); } }, 'この世界でキャラクターを作る'),
-  h('button', { type: 'button', class: 'btn', onclick: () => newScenarioFor({ worldId: item.key }) }, 'この世界のシナリオを作る'),
-];
+/** 保存した世界で、次にできること。遊ぶのに足りないもの（キャラクター → シナリオ）を作るボタンを青くし、そろっていれば「遊ぶ」を青くする。 */
+function nextSteps(item) {
+  const heroes = st.people.filter((c) => c.worldId === item.key).sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+  const ready = heroes.length > 0 && st.stories.some((s) => s.worldId === item.key);
+  const btn = (label, first, onclick) => h('button', { type: 'button', class: `btn${first && !isFirstLook() && !desk.busy(item.key) ? ' primary' : ''}`, onclick }, label);
+  return [
+    ready ? btn('この世界で遊ぶ', true, () => playWith({ characterId: heroes[0].id })) : null,
+    btn('この世界でキャラクターを作る', !heroes.length, async () => { chooseWorld(item.key); await go('create'); createFor(item.data); }),
+    btn('この世界のシナリオを作る', heroes.length && !ready, () => newScenarioFor({ worldId: item.key })),
+  ];
+}
 
 const BLOCKS = [
   ['basic', 'あらまし'], ['origins', '転生者'], ['regions', '地域'], ['factions', '勢力'], ['peoples', '種族・民'], ['glossary', '用語集'], ['lore', '信仰と歴史'],
@@ -255,44 +308,47 @@ const BLOCKS = [
 function worldSheet() {
   const { item } = d;
   const w = item.data;
-  const official = item.source === 'builtin';
+  const locked = desk.locked();
   const busy = desk.busy(item.key);
   const parts = { basic, origins, regions: () => places('regions', '地域'), factions: () => places('factions', '勢力'), peoples: () => places('peoples', '種族・民'), glossary, lore, rules, incidents, art };
-  const shown = BLOCKS.map(([key, title]) => [key, title, parts[key](w, title, official)]).filter(([, , el]) => el);
+  const shown = BLOCKS.map(([key, title]) => [key, title, parts[key](w, title, locked)]).filter(([, , el]) => el);
   const all = BLOCKS.every(([key]) => d.edit.has(key));
   const count = (key) => ({ regions: 1, factions: 1, peoples: 1, glossary: 1, incidents: 1 }[key] && w[key]?.length ? ` ${w[key].length}` : '');
   const small = (label, onclick, extra = {}) => h('button', { type: 'button', class: 'btn small', onclick, ...extra }, label);
+  const editAll = () => { d.edit = new Set(all ? [] : [...BLOCKS.map(([k]) => k), 'gm']); if (all) render(); else desk.reach('basic/title'); };
 
   return h('section', { class: 'sheet ws-editor' },
     h('div', { class: 'sec' },
-      coverHead({ art: coverOf(w, official), title: w.title || NAME, sub: w.genre, tags: [sourceTag(item.source), item.dirty ? h('span', { class: 'pill warn' }, item.base ? '未保存の変更' : '未保存') : null] }),
+      coverHead({ art: coverOf(w), title: w.title || NAME, sub: w.genre, tags: desk.tags() }),
       w.summary ? h('p', { class: 'cover-lead' }, w.summary) : null,
       w.gacha ? h('div', { class: 'filters' }, h('span', { class: 'hint' }, `世界ガチャの言葉「${w.gacha.seed}」から`), [w.gacha.type, ...(w.gacha.items ?? []).filter((x) => !x.secret || d.maker).map((x) => x.name)].map((x) => h('span', { class: 'pill' }, x))) : null,
-      item.dirty || d.fresh ? null : h('div', { class: 'row-actions' }, nextSteps(item, !desk.busy(item.key) && !isFirstLook())),
+      desk.behindBox(),
+      desk.nextRow(),
       h('div', { class: 'row-actions' },
-        official ? null : small(all ? '読む形に戻す' : 'まとめて編集する', () => { d.edit = all ? new Set() : new Set([...BLOCKS.map(([k]) => k), 'gm']); render(); }, { id: 'w-edit-all', disabled: busy }),
-        small(official ? '複製して手を加える' : '複製する', desk.duplicate, { disabled: busy }),
+        locked ? null : small(all ? '読む形に戻す' : 'まとめて編集する', editAll, { id: 'w-edit-all', disabled: busy }),
+        desk.copyButton(),
         item.base ? small('削除する', confirmRemove, { id: 'w-remove', disabled: busy }) : null),
-      roleBox({ id: 'w-role', maker: d.maker, hides: '世界の真相と、GMへの指示', onSwitch: desk.setMaker, inside: secrets(w) }),
-      official ? null : desk.reviseBox(st.gm, '例：勢力をひとつ増やして、転生者を狩る秘密結社にする'),
+      item.source === 'shared' ? h('div', { class: 'role-bar' }, h('p', {}, h('b', {}, '卓で一緒に遊ぶ人が作った世界です'), '直せるのは、作った人だけです。「写しを作って直す」を押すと、自分の世界として書き換えられます。世界の真相とGMへの指示は作った人だけが持っているので、写しには入りません。'))
+        : roleBox({ id: 'w-role', maker: d.maker, seen: desk.peeked(), hides: '世界の真相と、GMへの指示', onSwitch: desk.setMaker, inside: d.maker ? secrets(w) : null }),
+      locked ? null : desk.reviseBox(st.gm, '例：勢力をひとつ増やして、転生者を狩る秘密結社にする'),
       desk.changesView()),
     h('div', { class: 'sec' },
       h('nav', { class: 'toc', 'aria-label': 'この世界の項目' }, shown.map(([key, title]) => h('button', { type: 'button', class: 'filter', onclick: () => bringTo($(`#wb-${key}`)) }, title, h('span', { class: 'num' }, count(key))))),
       shown.map(([, , el]) => el),
-      official ? null : desk.checkBlock()),
+      locked ? null : desk.checkBlock()),
     desk.bar());
 }
 
 /** 表紙の絵。公式の世界は、一覧に出しているものに合わせる。 */
-const coverOf = (w, official) => (official && d.rows.find((x) => x.id === w.id)?.cover) || w.backgrounds?.[0];
+const coverOf = (w) => (d.item.source === 'builtin' && d.rows.find((x) => x.id === w.id)?.cover) || w.backgrounds?.[0];
 
-/** はじめての人が公式の世界を眺めているところか（青いボタンは、上の札の「ガチャを引く」に譲る）。 */
+/** まだ何も作っていない人が、公式の世界を眺めているところか（青いボタンは、上の札の「ガチャを引く」に譲る）。 */
 const isFirstLook = () => !desk.entries().some((x) => x.source !== 'builtin');
 
 async function confirmRemove() {
   const { item } = d;
-  const [scenarios, people] = await Promise.all([listScenarios(item.base).catch(() => []), st.store.characters.list().catch(() => [])]);
-  const mine = people.filter((c) => c.worldId === item.base);
+  const { people, stories } = await surveyWorlds(st.store);
+  const [scenarios, mine] = [stories.filter((s) => s.worldId === item.base), people.filter((c) => c.worldId === item.base)];
   const left = [scenarios.length ? `シナリオ${scenarios.length}本（${scenarios.map((s) => `「${s.title}」`).join('')}）` : '', mine.length ? `キャラクター${mine.length}人（${mine.map((c) => c.name || '名前なし').join('、')}）` : ''].filter(Boolean);
   const pick = await askChoice({
     title: `「${desk.nameOf(item.data)}」を削除しますか`,
@@ -309,15 +365,16 @@ const NONE = () => small('まだ何も書かれていません。');
 
 const basic = (w, title) => desk.part('basic', title,
   () => {
-    const read = [readText('雰囲気', w.tone), readText('技術', w.technology), readText('魔法・超常', w.magic), readText('通貨', w.currency)];
+    const read = [readText('雰囲気', w.tone), readText('技術', w.technology), readText('魔法・超常', w.magic), readText('お金', w.currency)];
     return read.some(Boolean) ? h('div', { class: 'reads' }, read) : NONE();
   },
   () => [
     F.text(w, 'title', '世界の名前', 'basic'),
     F.area(w, 'summary', '紹介', 'basic', { hint: '世界を選ぶときに、参加者が最初に読む文です。' }),
-    h('div', { class: 'two-col' }, F.text(w, 'genre', 'ジャンル', 'basic', { placeholder: '例：剣と魔法の中世風／現代日本' }), F.text(w, 'currency', '通貨', 'basic')),
+    F.text(w, 'genre', 'ジャンル', 'basic', { placeholder: '例：剣と魔法の中世風／現代日本' }),
     F.area(w, 'tone', '雰囲気と描写の方針', 'basic'),
     h('div', { class: 'two-col' }, F.area(w, 'technology', '技術の水準', 'basic'), F.area(w, 'magic', '魔法・超常', 'basic')),
+    moneyFields(w, [['短剣', st.data.equipment.equipment.find((e) => e.id === 'dagger').price], ['最初の所持金', st.data.core.creation.startingMoney]], () => desk.typed()),
   ]);
 
 const origins = (w, title) => {
@@ -354,16 +411,16 @@ const STANCE = { key: 'stance', label: '転生者への態度', wide: true };
 function places(key, noun) {
   const list = d.item.data[key] ??= [];
   const hit = desk.changedAt();
-  if (!list.length && d.item.source === 'builtin') return null;
+  if (!list.length && desk.locked()) return null;
   return desk.part(key, noun,
     () => (list.length ? readCards(list.map((x, i) => ({ id: `wc-${key}-${i}`, name: x.name, changed: hit.has(`${key}/${i}`), lines: [x.description, x.stance ? [h('span', { class: 'meta' }, '転生者への態度：'), x.stance] : null] }))) : NONE()),
     () => F.rows(list, key === 'factions' ? [...PLACE, STANCE] : PLACE, key, { addLabel: `${noun.split('・')[0]}を足す`, onStructure: desk.changed }));
 }
 
 const TERM = [{ key: 'term', label: '用語' }, { key: 'meaning', label: '意味', wide: true }];
-const glossary = (w, title, official) => {
+const glossary = (w, title, locked) => {
   const hit = desk.changedAt();
-  return official && !w.glossary?.length ? null : desk.part('glossary', title,
+  return locked && !w.glossary?.length ? null : desk.part('glossary', title,
     () => (w.glossary.length ? readCards(w.glossary.map((g, i) => ({ id: `wc-glossary-${i}`, name: g.term, changed: hit.has(`glossary/${i}`), lines: [g.meaning] }))) : NONE()),
     () => F.rows(w.glossary, TERM, 'glossary', { addLabel: '用語を足す', onStructure: desk.changed }));
 };
@@ -374,15 +431,13 @@ const lore = (w, title) => desk.part('lore', title,
 
 // ---------- この世界だけの技能と品物 ----------
 
-const HARD = { easy: 'やさしい', average: 'ふつう', hard: '難しい' };
-
-function rules(w, title, official) {
+function rules(w, title, locked) {
   const ext = w.ruleExtensions ?? {};
   const off = w.ruleRestrictions ?? {};
   const mine = [...(ext.skills ?? []), ...(ext.traits ?? []), ...(ext.reincarnation ?? []), ...(ext.equipment ?? [])];
   const banned = ['skills', 'traits', 'reincarnation', 'equipment'].flatMap((k) => (off[k] ?? []).map((id) => ({ kind: k, id, name: (k === 'equipment' ? st.data.equipment.equipment : k === 'skills' ? st.data.skills.skills : st.data[k][k]).find((x) => x.id === id)?.name ?? '知らないもの' })));
-  if (official && !mine.length && !banned.length) return null;
-  const card = (x, kind) => ({ name: x.name, lines: [x.description ?? x.notes, h('span', { class: 'meta' }, kind === 'skill' ? `技能・${ATTR[x.attr] ?? '知力'}を使う・${HARD[x.difficulty] ?? 'ふつう'}` : kind === 'item' ? `品物${x.price ? `・${coins(w, x.price)}` : ''}` : kind)] });
+  if (locked && !mine.length && !banned.length) return null;
+  const card = (x, kind) => ({ name: x.name, lines: [x.description ?? x.notes, h('span', { class: 'meta' }, kind === 'skill' ? skillLine(x) : kind === 'item' ? gearLine(w, x) : kind)] });
   return desk.part('rules', title,
     () => [
       mine.length ? readCards([...(ext.skills ?? []).map((x) => card(x, 'skill')), ...(ext.traits ?? []).map((x) => card(x, '特徴')), ...(ext.reincarnation ?? []).map((x) => card(x, '転生技能')), ...(ext.equipment ?? []).map((x) => card(x, 'item'))]) : null,
@@ -393,18 +448,19 @@ function rules(w, title, official) {
 
 function ruleFields(w, ext, off, banned) {
   const drop = (list, x) => { list.splice(list.indexOf(x), 1); desk.changed(); };
+  const skills = [...buildRules(st.data, worldExtension(w)).skills.values()].map((s) => [s.id, s.name]);
   const row = (list, x, fields) => h('div', { class: 'row-edit' }, fields, h('button', { type: 'button', class: 'btn small', onclick: () => drop(list, x) }, `「${x.name || '名前なし'}」を消す`));
-  const more = h('select', { id: 'wf-rules-off' }, h('option', { value: '' }, '選ぶと足せます'),
+  const more = h('select', { id: 'wf-rules-more' }, h('option', { value: '' }, '選ぶと足せます'),
     st.data.equipment.equipment.filter((e) => e.price > 0 && !(off.equipment ?? []).includes(e.id)).map((e) => h('option', { value: e.id }, e.name)));
   more.addEventListener('change', () => { (w.ruleRestrictions ??= {}).equipment = [...(off.equipment ?? []), more.value]; desk.changed(); });
   return [
     h('div', { class: 'list-edit' },
-      (ext.skills ?? []).map((x, i) => row(ext.skills, x, [F.text(x, 'name', '技能の名前', `rules/skills/${i}`), F.area(x, 'description', '何ができるか', `rules/skills/${i}`)])),
-      (ext.equipment ?? []).map((x, i) => row(ext.equipment, x, [F.text(x, 'name', '品物の名前', `rules/equipment/${i}`), F.area(x, 'notes', 'どんな品か', `rules/equipment/${i}`), F.number(x, 'price', '値段（銀貨の枚数）', `rules/equipment/${i}`, { min: 0, max: 100000 })]))),
+      (ext.skills ?? []).map((x, i) => row(ext.skills, x, skillRow(F, x, `rules/skills/${i}`))),
+      (ext.equipment ?? []).map((x, i) => row(ext.equipment, x, gearRow(F, x, `rules/equipment/${i}`, { world: w, skills })))),
     small('新しく増やすときは、AIに「○○という技能を足して」と頼んでください。'),
-    banned.length ? h('div', { class: 'field' }, h('b', { class: 'act-label' }, 'この世界では使えないもの'),
+    banned.length ? h('div', { class: 'field', id: 'wf-rules-off', tabindex: -1 }, h('b', { class: 'act-label' }, 'この世界では使えないもの'),
       h('div', { class: 'filters' }, banned.map((x) => h('button', { type: 'button', class: 'filter', onclick: () => drop(off[x.kind], x.id) }, `${x.name}を使えるように戻す`)))) : null,
-    h('div', { class: 'field' }, h('label', { for: 'wf-rules-off' }, 'この世界では手に入らない品物を足す'), more),
+    h('div', { class: 'field' }, h('label', { for: 'wf-rules-more' }, 'この世界では手に入らない品物を足す'), more),
     jsonEditor({ ruleExtensions: ext, ruleRestrictions: off }, {
       label: '細かい数字を直接書き換える（上級者向け）',
       onApply: (obj) => { w.ruleExtensions = obj.ruleExtensions ?? {}; w.ruleRestrictions = obj.ruleRestrictions ?? {}; desk.changed(); },
@@ -415,10 +471,10 @@ function ruleFields(w, ext, off, banned) {
 // ---------- 異変 ----------
 
 /** 異変の欄。ふだんは1行だけで、異変のある世界では札を並べる。 */
-function incidents(w, title, official) {
+function incidents(w, title, locked) {
   const list = incidentsOf(w);
   if (!list.length) {
-    return official ? null : desk.part('incidents', title,
+    return locked ? null : desk.part('incidents', title,
       () => small('ありません。見慣れた日常に、ふしぎな出来事が入り込む世界（現代ものなど）で使います。'),
       () => addIncident(w, list), { editLabel: '異変を足す', onEdit: () => { d.edit.add('incidents'); newIncident(w, list); } });
   }
@@ -453,10 +509,11 @@ const incidentText = (x) => [
 
 function incidentFields(w, x, i, list) {
   const at = `incidents/${i}`;
-  const names = st.data.origins.origins.filter((o) => w.reincarnation?.allowedOrigins?.includes(o.id));
+  // この世界で選べるもののほか、選べなくなったのに選んだままのものも、外せるように出す
+  const names = st.data.origins.origins.filter((o) => w.reincarnation?.allowedOrigins?.includes(o.id) || x.origins?.includes(o.id));
   return [
     F.text(x, 'name', '異変の名前', at), F.area(x, 'summary', '何が起きたか', at), F.area(x, 'magic', '力の現れ方', at), F.area(x, 'fromWorlds', '別の世界から来る者', at), F.area(x, 'commonKnowledge', '世間の受け止め方', at),
-    h('div', { class: 'field' }, h('b', { class: 'act-label' }, '主役になりやすい転生のしかた（ほかでも遊べます）'),
+    h('div', { class: 'field', id: `wf-${at.replace('/', '-')}-origins`, tabindex: -1 }, h('b', { class: 'act-label' }, '主役になりやすい転生のしかた（ほかでも遊べます）'),
       h('div', { class: 'filters' }, names.map((o) => F.check(`wi-${x.id}-${o.id}`, o.name, (x.origins ?? []).includes(o.id), (on) => { x.origins = on ? [...(x.origins ?? []), o.id] : x.origins.filter((y) => y !== o.id); desk.typed(); })))),
     h('h4', {}, 'この異変で動く勢力'), F.rows(x.factions ??= [], [...PLACE, { ...STANCE, label: '異変に関わった者への態度' }], `${at}/factions`, { addLabel: '勢力を足す', onStructure: desk.changed }),
     h('h4', {}, '用語'), F.rows(x.glossary ??= [], TERM, `${at}/glossary`, { addLabel: '用語を足す', onStructure: desk.changed }),
@@ -472,13 +529,13 @@ function incidentFields(w, x, i, list) {
 // ---------- 場面の絵 ----------
 
 /** 使う絵だけを並べ、［絵を選ぶ］で全部を開く。先頭が世界の表紙になる。 */
-function art(w, title, official) {
+function art(w, title, locked) {
   const used = (w.backgrounds ?? []).filter((id) => st.ctx.bgIds.has(id));
-  if (official && !used.length) return null;
+  if (locked && !used.length) return null;
   const set = (list) => { w.backgrounds = list; desk.changed(); };
   const lost = (w.backgrounds ?? []).length - used.length;
   return desk.part('art', title,
-    () => (used.length ? h('ul', { class: 'art-used' }, used.map((id) => h('li', {}, thumbImg(id), h('span', {}, artName(id), id === coverOf(w, official) ? h('span', { class: 'pill' }, '表紙') : null)))) : small('まだ選んでいません。選ばなくても遊べます。')),
+    () => (used.length ? h('ul', { class: 'art-used' }, used.map((id) => h('li', {}, thumbImg(id), h('span', {}, artName(id), id === coverOf(w) ? h('span', { class: 'pill' }, '表紙') : null)))) : small('まだ選んでいません。選ばなくても遊べます。')),
     () => [small('この世界に合う絵を選びます。「表紙にする」を押した絵が、世界の顔になります。'),
       lost ? h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn small', id: 'wf-art', onclick: () => set(used) }, `使えない絵${lost}枚を取り除く`)) : null,
       h('div', { class: 'art-picks' }, st.bgs.backgrounds.map((b) => {

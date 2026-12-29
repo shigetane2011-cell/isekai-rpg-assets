@@ -1,16 +1,19 @@
 // シナリオの画面：世界の上で遊ぶ1回分の冒険を作る・直す。はじめは参加者の見え方で開き、制作者に切り替えると秘密と結末が見える。
 import { h, $, bringTo, twoStepButton } from '../dom.mjs';
 import { loadRules } from '../rules-loader.mjs';
-import { createStore, makerSeen } from '../adapters/store.mjs';
+import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
 import { checkRuleData, checkScenario } from '../../engine/validate.mjs';
 import { rulesFor } from '../../engine/resolve.mjs';
 import { pastOf } from '../../engine/chronicle.mjs';
 import { faceImg } from '../art.mjs';
 import { MAX_INCIDENTS, incidentsOf, incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
-import { listWorlds, getWorld, listScenarios, getScenario, stripMeta, backgrounds as loadBackgrounds } from '../catalog.mjs';
-import { aiBox, coverHead, incidentPicker, jsonEditor, makeFields, readCards, readPills, readText, repaint, roleBox, sourceTag } from './shared.mjs';
+import { getWorld, listScenarios, getScenario, stripMeta, backgrounds as loadBackgrounds } from '../catalog.mjs';
+import { aiBox, coverHead, incidentPicker, jsonEditor, makeFields, readCards, readPills, readText, repaint, roleBox } from './shared.mjs';
 import { makeDesk } from './desk.mjs';
+import { namedInStory } from './names.mjs';
+import { surveyWorlds, worldGroups } from './worlds.mjs';
+import { gearLine, gearRow, withNow } from './extras.mjs';
 import { scenarioChanges } from './changes.mjs';
 import { ATTR, buildScenarioPrompt } from './prompts.mjs';
 import { readWorld } from './world.mjs';
@@ -27,32 +30,37 @@ const NAME = '（題名のないシナリオ）';
 
 const st = {
   ready: false, data: null, ctx: null, bgs: null, store: null, gm: null, example: null,
-  worlds: [], worldId: null, world: null, heroes: [], // heroes：この世界のキャラクターのid
-  opts: { players: '1-4', size: 'normal', pvp: 'off', incidents: [] }, picks: new Set(),
-  from: null, // 続きの話のもと { character, record, people, threads, off }（off は、この話では使わない約束）
+  worlds: [], worldId: null, world: null, people: [], // people：自分のキャラクター
+  opts: { players: '1-4', size: 'normal', pvp: 'off' },
+  // 作る欄。「新しいシナリオ」は世界ごと、「続きの話」は人と前の冒険ごとに1つあり、別々にAIへ頼める（混ざらない）
+  forms: new Map(), // key → { key, worldId, incidents, picks（話に出したいもの）, from: 続きの話のもと { character, record, people, threads, off }（off は、この話では使わない約束）か null }
   asked: 0,
 };
 const root = () => $('#view-scenario');
 
 const desk = makeDesk({
   kind: 'scenario', ns: 's', noun: 'シナリオ', fallback: NAME, render: () => render(),
-  modes: { new: '新しいシナリオ' }, emptyMode: 'new',
+  making: () => [...st.forms.values()].filter((f) => f.worldId === st.worldId).map((f) => [f.key, formTitle(f)]),
+  emptyMode: () => newForm().key,
   list: () => (st.worldId ? listScenarios(st.worldId) : []),
   one: getScenario,
   lib: () => st.store.scenarios,
   visible: (x) => x.data.worldId === st.worldId,
   cover: (s) => s.locations?.find((l) => l.id === s.start?.locationId)?.background,
-  meta: (s) => people(s.players),
+  meta: (s) => [people(s.players), s.sequel ? `${s.sequel.pcName || '名前なし'}の続きの話` : ''].filter(Boolean).join('・'),
+  tags: () => (desk.peeked() && !d.maker ? h('span', { class: 'pill' }, '中身を見たことがあります') : null),
   wanted: () => null,
   check: (item) => checkScenario(st.ctx, { ...item.data, id: item.data.id || 'draft' }, st.world), // idは保存するときに決める
-  adopt: (raw, item) => ({ ...adopt(raw, item.data.worldId), id: item.data.id, ...(item.data.incidents ? { incidents: item.data.incidents } : {}) }),
+  adopt: (raw, item) => keep(adopt(raw, item.data.worldId), item.data),
   revise: (item, text, errors) => prompt({ pitch: text, current: item.data, errors }, incidentIdsOf(st.world, item.data), item.data),
-  changes: (a, b) => scenarioChanges(a, b, { skill: skillName, attitude, face: (id) => (st.bgs.faces ?? []).find((f) => f.id === id)?.label ?? '知らない絵' }),
+  changes: (a, b) => scenarioChanges(a, b, { skill: skillName, attitude, face: (id) => (st.bgs.faces ?? []).find((f) => f.id === id)?.label ?? '知らない絵', fight: (mode) => PVP.find(([k]) => k === mode)?.[1] ?? '' }),
   blockOf: (at) => at.split('/').slice(0, ['locations', 'npcs', 'events', 'endings'].includes(at.split('/')[0]) ? 2 : 1).join('/'),
   readable: (at) => at.startsWith('basic'),
+  // 欄まで指している所は、自分で直せる（争える場所と始まりの場所は、制作者の見え方のときだけ欄が出る）。それ以外はAIに頼む
+  handy: (at, maker) => (at.startsWith('basic/') ? maker || !['basic/zones', 'basic/locationId'].includes(at) : maker && at.split('/').length > 2),
   lacking: () => '題名を書くと保存できます。',
-  next: (item, primary) => nextSteps(item, primary),
-  carry: (item) => ({ from: item.from }),
+  next: (item) => nextSteps(item),
+  named: namedInStory, openNames: false, others: null,
 });
 const { d } = desk;
 
@@ -60,15 +68,20 @@ const people = (p) => (p ? (p.min === p.max ? `${p.min ?? '?'}人` : `${p.min ??
 let rules = null; // いま開いているシナリオのルール（描くたびに作り直す）
 const skillName = (id) => (rules ?? rulesFor(st.data, st.world, null)).skills.get(id)?.name ?? ATTR[id] ?? '（この世界にない技能）';
 
-/** 書きかけのシナリオを引き継ぐ（ページの新しい版が届いたとき）。 */
-export const scenarioState = () => ({ ...desk.dump(), worldId: st.worldId, opts: st.opts, from: st.from && { ...st.from, off: [...st.from.off] } });
+/** 書きかけのシナリオと作る欄を引き継ぐ（ページの新しい版が届いたとき）。 */
+export const scenarioState = () => ({ ...desk.dump(), worldId: st.worldId, opts: st.opts, forms: [...st.forms.values()].map((f) => ({ ...f, picks: [...f.picks], from: f.from && { ...f.from, off: [...f.from.off] } })) });
 let keptWorld = null;
-let keptNew = null;
 export function restoreScenario(saved) {
-  desk.restore(saved);
-  if (!saved?.mode) return;
-  keptWorld = saved.worldId;
-  if (saved.opts) keptNew = { opts: saved.opts, from: saved.from && { ...saved.from, off: new Set(saved.from.off) } };
+  if (!saved) return;
+  let next = saved;
+  if (saved.mode === 'new' && !saved.forms) { // 作る欄が1つだけだった、前の版から
+    const key = saved.from ? sequelKey(saved.from) : `new:${saved.worldId}`;
+    next = { ...saved, mode: key, forms: [{ key, worldId: saved.worldId, from: saved.from, incidents: saved.opts?.incidents ?? [], picks: [] }], asks: (saved.asks ?? []).map(([k, text]) => [k === 'new' ? key : k, text]) };
+  }
+  for (const f of next.forms ?? []) st.forms.set(f.key, { ...f, picks: new Set(f.picks), from: f.from && { ...f.from, off: new Set(f.from.off) } });
+  if (saved.opts) for (const k of Object.keys(st.opts)) st.opts[k] = saved.opts[k] ?? st.opts[k];
+  desk.restore(next);
+  keptWorld = saved.worldId ?? null;
 }
 
 export async function showScenario() {
@@ -82,13 +95,15 @@ export async function showScenario() {
     const [{ data }, bgs, store, gm, example] = loaded;
     Object.assign(st, { data, bgs, store, gm, example, ctx: checkRuleData(data, bgs).ctx, ready: true });
   }
-  st.worlds = await listWorlds().catch(() => []);
+  const { worlds, people: mine } = await surveyWorlds(st.store, [keptWorld, st.worldId]);
+  Object.assign(st, { worlds, people: mine });
   const has = (id) => st.worlds.some((w) => w.id === id);
-  const wanted = [keptWorld, chosenWorld(), st.worldId, st.worlds[0]?.id].find(has) ?? null;
-  keptWorld = null;
   // 書きかけのものを開いているなら、ほかの画面で世界を選び直していても、そのまま見せる
-  const writing = (d.mode === 'item' && (d.item.dirty || desk.busy(d.item.key))) || (d.mode === 'new' && (st.from || desk.aiOf('new').text || desk.busy('new')));
-  if (writing && has(st.worldId)) { await loadWorld(st.worldId); if (d.mode === 'item' && !desk.shelf.get(d.item.key) && !desk.busy(d.item.key)) await desk.openFirst(); } else await setWorld(wanted, { again: wanted === st.worldId });
+  const form = st.forms.get(d.mode);
+  const writing = (d.mode === 'item' && (d.item.dirty || desk.busy(d.item.key))) || (form && (form.from || desk.aiOf(form.key).text || desk.busy(form.key)));
+  const wanted = writing && has(st.worldId) ? st.worldId : [keptWorld, chosenWorld(), st.worldId, st.worlds[0]?.id].find(has) ?? null;
+  keptWorld = null;
+  await setWorld(wanted, { again: wanted === st.worldId });
   render();
 }
 
@@ -101,13 +116,29 @@ export async function newScenarioFor({ worldId, character = null, after = null }
   await go('scenario');
   if (!st.ready) return;
   await loadWorld(worldId);
-  st.from = character || after ? followUp(character, after) : null;
-  // 前の冒険で起きていた異変が、この話でも起きていることにする（そうでないと、前のことを覚えていない別の世界の話になる）
-  const ids = (after?.incidents ?? []).filter((id) => incidentsOf(st.world).some((x) => x.id === id));
-  if (ids.length) st.opts.incidents = ids;
-  desk.goMode('new');
+  desk.goMode((character || after ? sequelForm(character, after) : newForm()).key);
   bringTo($('#view-scenario .ws-editor'));
 }
+
+/** いまの世界の「新しいシナリオ」の欄。 */
+function newForm() {
+  const key = `new:${st.worldId}`;
+  if (!st.forms.has(key)) st.forms.set(key, { key, worldId: st.worldId, from: null, picks: new Set(), incidents: startIncidents(st.world) });
+  return st.forms.get(key);
+}
+/** 続きの話の欄。同じ人の同じ冒険の続きなら、書きかけの欄をそのまま使う。 */
+function sequelForm(character, after) {
+  const from = followUp(character, after);
+  const key = sequelKey(from);
+  const kept = st.forms.get(key);
+  if (kept) { Object.assign(kept.from, { ...from, off: kept.from.off }); return kept; }
+  // 前の冒険で起きていた異変が、この話でも起きていることにする（そうでないと、前のことを覚えていない別の世界の話になる）
+  const ids = (after?.incidents ?? []).filter((id) => incidentsOf(st.world).some((x) => x.id === id));
+  st.forms.set(key, { key, worldId: st.worldId, from, picks: new Set(), incidents: ids.length ? ids : startIncidents(st.world) });
+  return st.forms.get(key);
+}
+const sequelKey = ({ character, record }) => `sequel:${character?.id ?? ''}:${record?.sid ?? ''}`;
+const formTitle = ({ from }) => (from ? (from.character ? `${from.character.name || '名前なし'}の続きの話` : '続きの話') : '新しいシナリオ');
 
 /** 続きの話のもと。約束と人は、同じ世界の前の冒険すべてから集める。 */
 function followUp(character, after) {
@@ -121,11 +152,11 @@ function followUp(character, after) {
 /** 舞台の世界と、そのシナリオの一覧を読む。続けて別の世界を選んだら、先のものは捨てて false。 */
 async function loadWorld(id) {
   const n = ++st.asked;
-  const [w, characters] = await Promise.all([id ? getWorld(id) : null, st.store.characters.list().catch(() => [])]);
+  const w = id ? await getWorld(id) : null;
   if (n !== st.asked) return false;
-  if (id !== st.worldId) Object.assign(st, { picks: new Set(), from: null, opts: { ...st.opts, incidents: startIncidents(w) } });
-  Object.assign(st, { worldId: id, world: w ? stripMeta(w) : null, heroes: characters.filter((c) => c.worldId === id).map((c) => c.id) });
-  if (!st.opts.incidents.every((x) => incidentsOf(st.world).some((y) => y.id === x))) st.opts.incidents = startIncidents(st.world);
+  Object.assign(st, { worldId: id, world: w ? stripMeta(w) : null });
+  // 世界を書き換えて、選んであった異変がなくなっていたら、選び直す
+  for (const f of st.forms.values()) if (f.worldId === id && !f.incidents.every((x) => incidentsOf(st.world).some((y) => y.id === x))) f.incidents = startIncidents(st.world);
   await desk.refresh();
   return n === st.asked;
 }
@@ -133,10 +164,8 @@ async function loadWorld(id) {
 /** 舞台の世界を変え、その世界のシナリオを開く。1本もなければ、作る欄を開く。again なら、いま開いているものをそのまま読み直す。 */
 async function setWorld(id, { again = false } = {}) {
   if (!await loadWorld(id)) return;
-  if (again && d.mode === 'new') return;
+  if (again && st.forms.has(d.mode)) return;
   if (again && d.item && await desk.open(d.item.key)) return;
-  if (keptNew) Object.assign(st, keptNew);
-  keptNew = null;
   if (!await desk.resume()) await desk.openFirst();
 }
 
@@ -150,34 +179,45 @@ const prompt = (ask, incidents, draft = null) => {
   return buildScenarioPrompt(st.data, rulesFor(st.data, st.world, draft), withIncidents(st.world, incidents), st.bgs, st.example, { players: { min, max }, size: st.opts.size, pvp: st.opts.pvp, ...ask });
 };
 
-/** AIが返したシナリオを、抜けた欄を補って編集用の形にする。 */
-function adopt(raw, worldId) {
-  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.locations)) throw new Error('AIの返答をシナリオとして読めませんでした。もう一度試してください。');
+/** AIが返したシナリオを、抜けた欄を補って編集用の形にする。続きの話の印は、こちらで付ける。 */
+function adopt({ sequel: _s, ...raw } = {}, worldId) {
+  if (!Array.isArray(raw.locations)) throw new Error('AIの返答をシナリオとして読めませんでした。もう一度試してください。');
   const rows = (v) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === 'object');
-  for (const n of rows(raw.npcs)) if (n.face !== undefined && (n.kind === 'monster' || !(st.bgs.faces ?? []).some((f) => f.id === n.face))) delete n.face; // 手持ちにない顔は、使えないので落とす
+  for (const n of rows(raw.npcs)) {
+    if (n.face !== undefined && (n.kind === 'monster' || !(st.bgs.faces ?? []).some((f) => f.id === n.face))) delete n.face; // 手持ちにない顔は、使えないので落とす
+    const called = typeof n.stranger === 'string' ? n.stranger.trim().slice(0, 30) : '';
+    if (called) n.stranger = called; else delete n.stranger;
+  }
   return {
     formatVersion: 1, version: '0.1.0', rulesVersion: st.data.core.rulesVersion, ...raw, worldId,
     ...Object.fromEntries(['locations', 'npcs', 'flags', 'events', 'endings'].map((k) => [k, rows(raw[k])])),
     start: raw.start && typeof raw.start === 'object' ? raw.start : {},
   };
 }
+/** 書き直した中身に、話の土台（id・起きている異変・だれの続きか）を元のまま付ける。 */
+function keep({ incidents: _i, ...next }, old) {
+  const known = (old.incidents ?? []).filter((id) => incidentsOf(st.world).some((x) => x.id === id));
+  return { ...next, id: old.id, ...(known.length ? { incidents: known } : {}), ...(old.sequel ? { sequel: old.sequel } : {}) };
+}
 
-async function writeNew(text, signal, gm) {
-  const { opts, from, world } = st;
-  const { incidents, pvp } = opts;
-  const picks = PICKS.flatMap(([key, kind]) => (world[key] ?? []).filter((x, i) => st.picks.has(`${key}/${i}`)).map((x) => ({ kind, name: x.name, description: x.description })));
+async function writeNew(form, text, signal, gm) {
+  const { opts: { pvp }, world } = st;
+  const { from } = form;
+  const incidents = [...form.incidents];
+  const picks = pickedOf(form, world).map(({ kind, name, description }) => ({ kind, name, description }));
   const past = from ? { name: from.character?.name, record: from.record, people: from.people, threads: from.threads.filter((t) => !from.off.has(t)) } : null;
   const raw = await gm.json(prompt({ pitch: text, picks, past }, incidents), { tier: 'default', signal });
   signal.throwIfAborted();
   const sc = adopt(raw, world.id);
   // どの異変が起きているか、参加者どうしで争えるかは、選んだとおりにする
-  if (incidents.length) sc.incidents = [...incidents]; else delete sc.incidents;
+  if (incidents.length) sc.incidents = incidents; else delete sc.incidents;
   sc.pvp = { ...(sc.pvp ?? {}), mode: pvp };
   if (pvp !== 'zones') delete sc.pvp.zones;
-  const item = desk.newDraft(sc, { from: from?.character?.id ? { id: from.character.id, name: from.character.name } : null });
-  if (st.worldId !== world.id) return desk.deliver(item, null, { where: `舞台の世界を「${world.title}」にすると、一覧に` });
-  Object.assign(st, { from: null, picks: new Set() });
-  return desk.deliver(item, 'new');
+  if (from) sc.sequel = { pcId: from.character?.id ?? null, pcName: from.character?.name ?? '', title: from.record?.title ?? '' };
+  const item = desk.newDraft(sc);
+  st.forms.delete(form.key); // 書き終えた欄は片づける
+  desk.aiOf(form.key).text = '';
+  return st.worldId === world.id ? desk.deliver(item, form.key) : desk.deliver(item, null, { where: `舞台の世界を「${world.title}」にすると、一覧に` });
 }
 
 // ---------- 画面 ----------
@@ -188,46 +228,49 @@ function render() {
 }
 
 function listSheet() {
-  const own = st.worlds.filter((w) => w.source === 'mine');
   const opt = (w) => h('option', { value: w.id, selected: w.id === st.worldId }, w.title || '（名前のない世界）');
   const known = st.worlds.some((w) => w.id === st.worldId);
-  const world = h('select', { id: 'sc-world' }, !known && st.world ? opt(st.world) : null,
-    own.length ? h('optgroup', { label: '自作' }, own.map(opt)) : null, h('optgroup', { label: '公式' }, st.worlds.filter((w) => w.source === 'builtin').map(opt)));
+  const world = h('select', { id: 'sc-world' }, !known && st.world ? opt(st.world) : null, worldGroups(st.worlds).map(([label, list]) => h('optgroup', { label }, list.map(opt))));
   world.addEventListener('change', async () => { chooseWorld(world.value); await setWorld(world.value); render(); });
   const list = desk.entries();
+  const fresh = `new:${st.worldId}`;
   return h('section', { class: 'sheet ws-list' },
     h('h2', {}, 'シナリオ'),
     h('div', { class: 'field' }, h('label', { for: 'sc-world' }, '舞台の世界'), world),
-    h('div', { class: 'make-buttons' }, h('button', { type: 'button', class: 'btn', id: 'btn-new-scenario', 'aria-pressed': String(d.mode === 'new'), disabled: !st.world, onclick: () => { st.from = null; desk.goMode('new'); } }, '新しいシナリオを作る')),
-    list.length ? desk.rowsView(list) : h('p', { class: 'hint' }, 'この世界のシナリオは、まだありません。'));
+    h('div', { class: 'make-buttons' }, h('button', { type: 'button', class: 'btn', id: 'btn-new-scenario', 'aria-pressed': String(d.mode === fresh), disabled: !st.world, onclick: () => desk.goMode(newForm().key) }, '新しいシナリオを作る')),
+    list.length || [...st.forms.values()].some((f) => f.worldId === st.worldId && desk.busy(f.key)) ? desk.rowsView(list) : h('p', { class: 'hint' }, 'この世界のシナリオは、まだありません。'));
 }
 
 // ---------- 新しいシナリオ ----------
 
 const PICKS = [['regions', '地域'], ['factions', '勢力']];
+/** 話に出せる、世界の地域と勢力。目印は名前なので、世界を書き換えて並びが変わっても、選んだものは変わらない。 */
+const pickable = (w) => PICKS.map(([key, kind]) => [kind, (w[key] ?? []).filter((x) => x.name).map((x, i) => ({ ...x, kind, id: `s-pick-${key}-${i}`, mark: `${key}/${x.name}` }))]).filter(([, list]) => list.length);
+const pickedOf = (form, w) => pickable(w).flatMap(([, list]) => list.filter((x) => form.picks.has(x.mark)));
 
 function newSheet() {
   const w = st.world;
   if (!w) return h('section', { class: 'sheet ws-editor' }, h('p', { class: 'hint' }, '舞台にする世界がまだありません。「世界」の画面で作るか選ぶと、ここでシナリオを作れます。'));
-  const ai = desk.aiOf('new');
-  const { from } = st;
-  const any = () => !!from || st.picks.size > 0;
+  const form = st.forms.get(d.mode) ?? newForm();
+  const ai = desk.aiOf(form.key);
+  const { from } = form;
+  const any = () => !!from || form.picks.size > 0;
   const [place, group] = [w.regions?.[0]?.name, w.factions?.[0]?.name];
   return h('section', { class: 'sheet ws-editor' },
     h('div', { class: 'sec' },
-      h('h2', {}, from?.character ? `${from.character.name || '名前なし'}の続きの話` : '新しいシナリオ'),
+      h('h2', {}, formTitle(form)),
       h('div', { class: 'stage' }, h('b', {}, `舞台：${w.title}`), h('p', {}, w.summary), h('button', { type: 'button', class: 'btn small', onclick: () => readWorld(st.worldId) }, 'この世界を読む')),
-      from ? pastCard(from) : null,
+      from ? pastCard(form) : null,
       aiBox(ai, {
         id: 's-idea', title: 'どんな話にしたいか（なくてもよい）', gm: st.gm, primary: true,
         placeholder: from ? '例：前の約束を果たしに行く。ところが、着いてみると思っていたより大きな話になっている'
           : incidentsOf(w).length ? '例：異変が起きた最初の朝。いつもの通学路で足止めされた人たちと、日が暮れるまでに家へ帰る'
           : place ? `例：${place}で、人が続けていなくなった。${group ? `${group}は何か知っているのに、話そうとしない` : '見た人は、だれも話したがらない'}` : '例：村の井戸が、ひと晩で枯れた。底に下りると、知らない通路が続いている',
         button: (text) => (text || any() ? 'この内容で作る' : 'おまかせで作る'),
-        after: [elementPicks(w), incidentPicker(w, st.opts.incidents, { onChange: (ids) => { st.opts.incidents = ids; render(); } }), h('div', { class: 'three-col' },
-          option('players', '人数', [['1-1', '1人'], ['1-4', '1〜4人'], ['2-4', '2〜4人']]), option('size', '長さ', [['short', '短め（場所3〜4つ）'], ['normal', '普通（場所4〜6つ）']]), option('pvp', 'ほかの参加者と戦うとき', PVP))],
+        after: [elementPicks(form, w), incidentPicker(w, form.incidents, { onChange: (ids) => { form.incidents = ids; render(); } }), h('div', { class: 'three-col' },
+          option('players', '人数', [['1-1', '1人'], ['1-4', '1〜4人'], ['2-4', '2〜4人']]), option('size', '長さ', [['short', '短め（場所3〜4つ）'], ['normal', '普通（場所4〜6つ）']]), option('pvp', '参加者どうしの争い', PVP))],
         hint: '場所・人物・手がかり・結末まで、AIがまとめて書きます。中身は伏せておくので、自分でも遊べます。',
-        run: writeNew,
+        run: (text, signal, gm) => writeNew(form, text, signal, gm),
       })));
 }
 
@@ -239,27 +282,35 @@ function option(key, label, options) {
 }
 
 /** 話に出したい地域と勢力を、世界の設定から選ぶ札。選んだものは、説明も出す。 */
-function elementPicks(w) {
-  const rows = PICKS.map(([key, kind]) => [kind, (w[key] ?? []).map((x, i) => ({ ...x, at: `${key}/${i}` })).filter((x) => x.name)]).filter(([, list]) => list.length);
+function elementPicks(form, w) {
+  const rows = pickable(w);
   if (!rows.length) return null;
-  const chosen = rows.flatMap(([, list]) => list.filter((x) => st.picks.has(x.at)));
+  const chosen = pickedOf(form, w);
   return h('div', { class: 'element-picks' },
     h('b', { class: 'act-label' }, 'この話に出したいもの（選ばなくてもよい）'),
-    rows.map(([kind, list]) => h('div', { class: 'filters' }, h('span', { class: 'meta' }, kind), list.map((x) => toggle(`s-pick-${x.at.replace('/', '-')}`, x.name, st.picks.has(x.at), () => { if (!st.picks.delete(x.at)) st.picks.add(x.at); render(); })))),
+    rows.map(([kind, list]) => h('div', { class: 'filters' }, h('span', { class: 'meta' }, kind), list.map((x) => toggle(x.id, x.name, form.picks.has(x.mark), () => { if (!form.picks.delete(x.mark)) form.picks.add(x.mark); render(); })))),
     chosen.length ? h('ul', { class: 'plain' }, chosen.map((x) => h('li', {}, h('b', {}, x.name), `：${x.description ?? ''}`))) : null);
 }
 const toggle = (id, label, on, onclick) => h('button', { type: 'button', class: 'filter', id, 'aria-pressed': String(on), onclick }, label);
 
 /** 続きの話のもとになる、前の冒険。 */
-function pastCard(from) {
+function pastCard({ key, from }) {
   const r = from.record;
-  return h('div', { class: 'past-card', inert: desk.busy('new') },
+  return h('div', { class: 'past-card', inert: desk.busy(key) },
     r ? h('b', {}, `前の冒険「${r.title}」${r.ending ? `　結末：${r.ending}` : ''}`) : h('b', {}, 'この世界での冒険の記録は、まだありません'),
     r?.summary ? h('p', {}, r.summary) : null,
     readPills('会った人', from.people.map((p) => (p.relation ? `${p.name}（${p.relation}）` : p.name))),
     from.threads.length ? h('div', { class: 'read' }, h('h4', {}, 'この話で進める約束や謎（押すと外せます）'),
       h('div', { class: 'filters' }, from.threads.map((t, i) => toggle(`s-thread-${i}`, t, !from.off.has(t), () => { if (!from.off.delete(t)) from.off.add(t); render(); })))) : null,
-    h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn small', onclick: () => { st.from = null; render(); } }, '続きではなく、新しい話にする')));
+    h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn small', onclick: () => notASequel(key) }, '続きではなく、新しい話にする')));
+}
+/** 続きの話の欄をやめて、新しいシナリオの欄へ。書いてあった文は持っていく。 */
+function notASequel(key) {
+  const next = newForm();
+  if (!desk.busy(next.key)) desk.aiOf(next.key).text ||= desk.aiOf(key).text;
+  desk.aiOf(key).text = '';
+  st.forms.delete(key);
+  desk.goMode(next.key);
 }
 
 // ---------- 1本のシナリオ ----------
@@ -267,35 +318,37 @@ function pastCard(from) {
 const F = makeFields('s', () => desk.typed());
 
 /** 保存したシナリオで、次にできること。この世界のキャラクターがまだいなければ、先に作ってもらう。 */
-function nextSteps(item, primary) {
-  const btn = (label, onclick, first) => h('button', { type: 'button', class: `btn${primary && first ? ' primary' : ''}`, onclick }, label);
-  const hero = item.from?.id ?? null; // 続きの話なら、その主人公。そうでなければ、だれで遊ぶかは冒険の一覧で選ぶ
-  const some = hero ?? st.heroes[0];
-  return [some ? null : btn('この世界でキャラクターを作る', async () => { await go('create'); createFor(st.world); }, true),
-    btn('このシナリオで遊ぶ', () => playWith({ characterId: hero, scenarioId: item.key }), some)];
+function nextSteps(item) {
+  const heroes = st.people.filter((c) => c.worldId === st.worldId);
+  const hero = heroes.find((c) => c.id === item.data.sequel?.pcId)?.id ?? null; // 続きの話なら、その主人公。そうでなければ、だれで遊ぶかは冒険の一覧で選ぶ
+  const btn = (label, onclick, first) => h('button', { type: 'button', class: `btn${first && !desk.busy(item.key) ? ' primary' : ''}`, onclick }, label);
+  return [heroes.length ? null : btn('この世界でキャラクターを作る', async () => { await go('create'); createFor(st.world); }, true),
+    btn('このシナリオで遊ぶ', () => playWith({ characterId: hero, scenarioId: item.key }), heroes.length > 0)];
 }
+/** だれの、どの冒険の続きか。 */
+const sequelText = ({ pcName, title }) => `${pcName || '名前のない人'}の${title ? `冒険「${title}」` : '前の冒険'}の続きの話です。`;
 
 function scenarioSheet() {
   const { item } = d;
   const sc = item.data;
-  const official = item.source === 'builtin';
+  const locked = desk.locked();
   const busy = desk.busy(item.key);
   rules = rulesFor(st.data, st.world, sc);
-  const small = (label, onclick) => h('button', { type: 'button', class: 'btn small', disabled: busy, onclick }, label);
   const start = sc.locations?.find((l) => l.id === sc.start?.locationId);
   return h('section', { class: 'sheet ws-editor' },
     h('div', { class: 'sec' },
-      coverHead({ art: (official && d.rows.find((x) => x.id === sc.id)?.cover) || start?.background, title: sc.title || NAME, sub: st.world?.title, tags: [sourceTag(item.source), item.dirty ? h('span', { class: 'pill warn' }, item.base ? '未保存の変更' : '未保存') : null, makerSeen.has(sc.id) && !d.maker ? h('span', { class: 'pill' }, '中身を見たことがあります') : null] }),
+      coverHead({ art: (locked && d.rows.find((x) => x.id === sc.id)?.cover) || start?.background, title: sc.title || NAME, sub: st.world?.title, tags: desk.tags() }),
       sc.summary ? h('p', { class: 'cover-lead' }, sc.summary) : null,
-      item.from ? h('p', { class: 'hint' }, `${item.from.name || '名前なし'}の、前の冒険の続きとして作りました。`) : null,
-      item.dirty || d.fresh ? null : h('div', { class: 'row-actions' }, nextSteps(item, !busy)),
-      h('div', { class: 'row-actions' }, small(official ? '複製して手を加える' : '複製する', desk.duplicate), item.base ? twoStepButton('削除する', '本当に削除する', desk.remove, 'btn small') : null),
+      sc.sequel ? h('p', { class: 'hint' }, sequelText(sc.sequel)) : null,
+      desk.behindBox(),
+      desk.nextRow(),
+      h('div', { class: 'row-actions' }, desk.copyButton(), item.base && !busy ? twoStepButton('削除する', '本当に削除する', desk.remove, 'btn small') : null),
       basic(sc, start),
-      official ? null : desk.reviseBox(st.gm, '例：最後の場所にもう一人、交渉で味方にできる人物を足して'),
+      locked ? null : desk.reviseBox(st.gm, '例：最後の場所にもう一人、交渉で味方にできる人物を足して'),
       desk.changesView()),
     h('div', { class: 'sec' },
-      roleBox({ id: 's-role', maker: d.maker, hides: '場所の秘密、人物の思惑、手がかり、結末', onSwitch: desk.setMaker, inside: d.maker ? inner(sc, official) : null }),
-      official ? null : desk.checkBlock()),
+      roleBox({ id: 's-role', maker: d.maker, seen: desk.peeked(), hides: '場所の秘密、人物の思惑、手がかり、結末', onSwitch: desk.setMaker, inside: d.maker ? inner(sc, locked || busy) : null }),
+      locked ? null : desk.checkBlock()),
     desk.bar());
 }
 
@@ -304,7 +357,7 @@ const basic = (sc, start) => desk.part('basic', '導入',
   () => {
     const on = incidentsOf(st.world).filter((x) => incidentIdsOf(st.world, sc).includes(x.id)).map((x) => x.name);
     return [h('p', { class: 'opening' }, sc.start?.introduction || 'まだ書かれていません。'),
-      h('dl', { class: 'facts' }, [['始まりの場所', start?.name], ['時刻', sc.start?.time], ['人数', people(sc.players)], ['ほかの参加者と戦うとき', fightText(sc)], ['起きている異変', on.join('、')]].filter(([, v]) => v).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))))];
+      h('dl', { class: 'facts' }, [['始まりの場所', start?.name], ['時刻', sc.start?.time], ['人数', people(sc.players)], ['参加者どうしの争い', fightText(sc)], ['起きている異変', on.join('、')]].filter(([, v]) => v).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))))];
   },
   () => {
     sc.players ??= { min: 1, max: 4 };
@@ -312,11 +365,20 @@ const basic = (sc, start) => desk.part('basic', '導入',
     const places = sc.locations.map((l) => [l.id, l.name]);
     return [F.text(sc, 'title', '題名', 'basic'), F.area(sc, 'summary', '紹介', 'basic', { hint: 'シナリオを選ぶときに、参加者が最初に読む文です。' }), F.area(sc.start, 'introduction', '導入（冒険の始まりに出る文）', 'basic'),
       h('div', { class: 'three-col' }, F.text(sc.start, 'time', '始まりの時刻', 'basic', { max: 40 }), F.number(sc.players, 'min', '人数（いちばん少なくて）', 'basic', { min: 1, max: 6 }), F.number(sc.players, 'max', '人数（いちばん多くて）', 'basic', { min: 1, max: 6 })),
-      h('div', { class: 'two-col' }, F.choose(sc.pvp, 'mode', 'ほかの参加者と戦うとき', 'basic', PVP, (x) => { setTimeout(desk.changed); return x.value; }), d.maker ? F.choose(sc.start, 'locationId', '始まりの場所', 'basic', places) : null),
-      sc.pvp.mode !== 'zones' ? null : !d.maker ? h('p', { class: 'hint' }, '戦える場所は、制作者の見え方にすると選べます。')
-        : h('div', { class: 'field' }, h('b', { class: 'act-label' }, '戦える場所'), h('div', { class: 'filters', id: 'sf-basic-zones', tabindex: -1 }, places.map(([id, name]) => F.check(`s-zone-${id}`, name, (sc.pvp.zones ?? []).includes(id), (on) => { sc.pvp.zones = places.map(([x]) => x).filter((x) => (x === id ? on : (sc.pvp.zones ?? []).includes(x))); desk.typed(); })))),
-      incidentPicker(st.world, incidentIdsOf(st.world, sc), { onChange: (ids) => { sc.incidents = ids; desk.changed(); } })];
+      h('div', { class: 'two-col' }, F.choose(sc.pvp, 'mode', '参加者どうしの争い', 'basic', withNow(PVP, sc.pvp.mode, '選んでください'), (x) => { setTimeout(desk.changed); return x.value; }), d.maker ? F.choose(sc.start, 'locationId', '始まりの場所', 'basic', withNow(places, sc.start.locationId, '選んでください')) : null),
+      sc.pvp.mode !== 'zones' ? null : !d.maker ? h('p', { class: 'hint' }, '争える場所は、制作者の見え方にすると選べます。')
+        : h('div', { class: 'field' }, h('b', { class: 'act-label' }, '争える場所'), h('div', { class: 'filters', id: 'sf-basic-zones', tabindex: -1 }, places.map(([id, name]) => F.check(`s-zone-${id}`, name, (sc.pvp.zones ?? []).includes(id), (on) => { sc.pvp.zones = places.map(([x]) => x).filter((x) => (x === id ? on : (sc.pvp.zones ?? []).includes(x))); desk.typed(); })))),
+      incidentFields(sc)];
   });
+
+/** 起きている異変を選ぶ欄。世界のほうから消えた異変が残っていれば、外せるようにする。 */
+function incidentFields(sc) {
+  const set = (ids) => { if (ids.length) sc.incidents = ids; else delete sc.incidents; desk.changed(); };
+  const known = (sc.incidents ?? []).filter((id) => incidentsOf(st.world).some((x) => x.id === id));
+  const lost = (sc.incidents ?? []).length > known.length;
+  const pick = incidentPicker(st.world, incidentIdsOf(st.world, sc), { onChange: set });
+  return pick || lost ? h('div', { class: 'field', id: 'sf-basic-incidents', tabindex: -1 }, pick, lost ? h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn small', onclick: () => set(known) }, 'この世界にない異変を外す')) : null) : null;
+}
 
 const fightText = (sc) => {
   const mode = PVP.find(([k]) => k === sc.pvp?.mode)?.[1] ?? '（決まっていません）';
@@ -337,7 +399,8 @@ function conds(sc, c) {
 }
 const mod = (n) => (n ? `（${n > 0 ? '+' : '−'}${Math.abs(n)}）` : '');
 
-function inner(sc, official) {
+/** fixed なら、データの直接の書き換えはできない（公式のものと、AIが書いている間）。 */
+function inner(sc, fixed) {
   const npc = (id) => sc.npcs.find((n) => n.id === id)?.name ?? 'いないはずの人物';
   const loc = (id) => sc.locations.find((l) => l.id === id)?.name ?? 'ない場所';
   const group = (key, title, list, hint, cards) => (list.length ? h('section', { class: 'gm-group', id: `sb-${key}` }, h('h3', {}, title, h('span', { class: 'count num' }, list.length)), hint ? h('p', { class: 'hint' }, hint) : null, cards) : null);
@@ -351,13 +414,16 @@ function inner(sc, official) {
     group('npcs', '人物と魔物', sc.npcs, null, sc.npcs.map((n, i) => card('npcs', i, n.name, () => npcText(n), () => npcFields(n, i)))),
     group('flags', '物語の節目', sc.flags, 'どこまで進んだかを、GMが覚えておくための印です。', desk.part('flags', '節目の一覧', () => h('ul', { class: 'plain' }, sc.flags.map((f) => h('li', {}, f.description || '（説明なし）', f.eventOnly ? h('span', { class: 'meta' }, '　決まった出来事でだけ変わります') : null))), () => sc.flags.map((f, i) => F.text(f, 'description', `節目 ${i + 1}`, `flags/${i}`)), { tag: 'h4' })),
     group('events', '出来事', sc.events, null, sc.events.map((e, i) => card('events', i, whenText(sc, e, { npc, loc }), () => h('p', {}, e.gmText), () => F.area(e, 'gmText', '起きること（GMが描写の材料にする文）', `events/${i}`)))),
-    group('endings', '結末', sc.endings, null, sc.endings.map((e, i) => card('endings', i, e.title, () => [h('p', {}, e.text), e.condition ? h('div', { class: 'read' }, h('h4', {}, 'この結末になる条件（全部そろったとき）'), h('ul', { class: 'plain' }, conds(sc, e.condition).map((x) => h('li', {}, x)))) : null], () => [F.text(e, 'title', '結末の名前', `endings/${i}`), F.area(e, 'text', '結末の文（参加者が最後に読む文）', `endings/${i}`)]))),
-    group('rules', 'この話だけの品物', items, null, desk.part('rules', '品物の一覧', () => readCards(items.map((x) => ({ name: x.name, lines: [x.notes ?? x.description] }))), () => items.map((x, i) => [F.text(x, 'name', '品物の名前', `rules/${i}`), F.area(x, 'notes', 'どんな品か', `rules/${i}`)]), { tag: 'h4' })),
+    group('endings', '結末', sc.endings, null, sc.endings.map((e, i) => card('endings', i, e.title, () => [h('p', {}, e.text), whenEnds(sc, e)], () => [F.text(e, 'title', '結末の名前', `endings/${i}`), F.area(e, 'text', '結末の文（参加者が最後に読む文）', `endings/${i}`), whenEnds(sc, e), e.condition ? h('p', { class: 'hint' }, '条件を変えるときは、AIに頼んでください。') : null]))),
+    group('rules', 'この話だけの品物', items, null, desk.part('rules', '品物の一覧', () => readCards(items.map((x) => ({ name: x.name, lines: [x.notes ?? x.description, h('span', { class: 'meta' }, gearLine(st.world, x))] }))), () => h('div', { class: 'list-edit' }, items.map((x, i) => h('div', { class: 'row-edit' }, gearRow(F, x, `rules/equipment/${i}`, { world: st.world, skills: [...rules.skills.values()].map((s) => [s.id, s.name]) })))), { tag: 'h4' })),
     jsonEditor(sc, {
       label: 'シナリオのデータを直接書き換える（上級者向け）',
-      onApply: official ? null : (obj) => { d.item.data = { ...adopt(obj, sc.worldId), id: sc.id }; desk.changed(); },
+      onApply: fixed ? null : (obj) => { d.item.data = keep(adopt(obj, sc.worldId), { ...sc, incidents: obj.incidents }); desk.changed(); },
     }));
 }
+
+/** この結末になる条件。 */
+const whenEnds = (sc, e) => (e.condition ? h('div', { class: 'read' }, h('h4', {}, 'この結末になる条件（全部そろったとき）'), h('ul', { class: 'plain' }, conds(sc, e.condition).map((x) => h('li', {}, x)))) : null);
 
 const whenText = (sc, e, { npc, loc }) => {
   const t = e.trigger ?? {};
@@ -389,7 +455,7 @@ function placeFields(l, i) {
   const at = `locations/${i}`;
   return [
     F.text(l, 'name', '名前', at), F.area(l, 'public', '見た目の説明（参加者に見せる）', at), F.area(l, 'secret', '秘密', at),
-    F.choose(l, 'background', '絵', at, [['', 'なし'], ...st.bgs.backgrounds.map((b) => [b.id, b.label])]),
+    F.choose(l, 'background', '絵', at, withNow([['', 'なし'], ...st.bgs.backgrounds.map((b) => [b.id, b.label])], l.background ?? '', '（使えない絵）')),
     (l.clues ?? []).map((c, k) => h('fieldset', { class: 'sub-fields' }, h('legend', {}, `手がかり ${k + 1}`), F.area(c, 'text', '何が分かるか', `${at}/clues/${k}`), skillFields(`${at}/clues/${k}`, '何で見つかるか', '調べれば見つかる', () => c.discover, (v) => { c.discover = v; }))),
     (l.hazards ?? []).map((x, k) => h('fieldset', { class: 'sub-fields' }, h('legend', {}, `危険 ${k + 1}`), F.area(x, 'text', '何が起きるか', `${at}/hazards/${k}`), skillFields(`${at}/hazards/${k}`, '何で切り抜けるか', '', () => x.check, (v) => { x.check = v; }))),
     (l.exits ?? []).map((x, k) => F.text(x, 'label', `出口 ${k + 1}の呼び名`, `${at}/exits/${k}`)),
@@ -401,15 +467,16 @@ const npcText = (n) => {
   const sb = n.statblock;
   return [
     h('p', { class: 'meta' }, [n.kind === 'monster' ? '魔物' : '人物', `はじめの態度：${attitude(n.attitude)}`, sb ? `HP${sb.hp}・回避${sb.dodge}${sb.dr ? `・防護点${sb.dr}` : ''}` : null, sb?.attacks?.length ? sb.attacks.map((a) => `${a.name}（命中${a.skill}・ダメージ${a.damage}）`).join('、') : null].filter(Boolean).join(' ／ ')),
-    faceImg(n), n.public ? h('p', {}, n.public) : null, readText('秘密', n.secret), readText('動機', n.motivation),
+    faceImg(n), n.public ? h('p', {}, n.public) : null, readText('名乗る前の呼び方', n.stranger), readText('秘密', n.secret), readText('動機', n.motivation),
   ];
 };
 const npcFields = (n, i) => {
   const at = `npcs/${i}`;
   const shown = h('span', {}, faceImg(n)); // 選んだ顔の見本
-  const face = h('div', { class: 'face-field', hidden: n.kind === 'monster' }, F.choose(n, 'face', '顔の絵', at, [['', 'なし'], ...(st.bgs.faces ?? []).map((f) => [f.id, f.label])], (x) => { shown.replaceChildren(faceImg({ face: x.value }) ?? ''); return x.value; }), shown);
+  const face = h('div', { class: 'face-field', hidden: n.kind === 'monster' }, F.choose(n, 'face', '顔の絵', at, withNow([['', 'なし'], ...(st.bgs.faces ?? []).map((f) => [f.id, f.label])], n.face ?? '', '（使えない絵）'), (x) => { shown.replaceChildren(faceImg({ face: x.value }) ?? ''); return x.value; }), shown);
   return [
-    F.text(n, 'name', '名前', at), h('div', { class: 'two-col' }, F.choose(n, 'kind', '人か魔物か', at, [['npc', '人物'], ['monster', '魔物']], (x) => { face.hidden = x.value === 'monster'; return x.value; }), F.choose(n, 'attitude', 'はじめの態度', at, ATTITUDES)),
+    h('div', { class: 'two-col' }, F.text(n, 'name', '名前', at), F.maybe(n, 'stranger', '名乗る前の呼び方（なくてもよい）', at, { max: 30, placeholder: '例：剣を背負った若い男', hint: '名前が出るまで、画面ではこう呼びます。最初から知っている人なら空のまま。' })),
+    h('div', { class: 'two-col' }, F.choose(n, 'kind', '人か魔物か', at, withNow([['npc', '人物'], ['monster', '魔物']], n.kind, '選んでください'), (x) => { face.hidden = x.value === 'monster'; return x.value; }), F.choose(n, 'attitude', 'はじめの態度', at, withNow(ATTITUDES, n.attitude ?? 'neutral', '選んでください'))),
     face,
     F.area(n, 'public', '見た目や評判（参加者に見せる）', at), F.area(n, 'secret', '秘密', at), F.area(n, 'motivation', '動機', at),
   ];

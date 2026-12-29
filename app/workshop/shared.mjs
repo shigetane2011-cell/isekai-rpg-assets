@@ -35,10 +35,10 @@ export const readPills = (label, names) => (names.length ? h('div', { class: 're
 /** 名前と説明の札の列。cards は [{ id, name, lines: [文か要素], changed }]。 */
 export const readCards = (cards) => h('dl', { class: 'read-list' }, cards.map((c) => h('div', { id: c.id, class: c.changed ? 'changed' : '' }, h('dt', {}, c.name || '（名前なし）'), c.lines.filter(Boolean).map((x) => h('dd', {}, x)))));
 
-/** 画面のいちばん上の表紙。絵の上に名前と印、ひとことを重ねる。 */
+/** 画面のいちばん上の表紙。絵の上に名前とひとことを重ねる。tags は印の列の要素。 */
 export function coverHead({ art, title, tags, sub }) {
   return h('div', { class: 'cover ws-head', style: art ? `background-image:url("${wide(art)}");background-position:${focus(art)}` : '' },
-    h('div', { class: 'cover-tags' }, tags),
+    tags,
     h('h2', { tabindex: -1 }, title),
     sub ? h('p', {}, sub) : null);
 }
@@ -66,6 +66,12 @@ export function makeFields(ns, onChange) {
     text(obj, key, label, at, { placeholder = '', max = 200, hint } = {}) {
       const id = fieldId(ns, `${at}/${key}`);
       return wrap(id, label, wire(h('input', { id, value: obj[key] ?? '', placeholder, maxlength: max, autocomplete: 'off' }), obj, key), hint);
+    },
+    /** 書かなくてもよい1行。空にしたら、欄ごと消す。 */
+    maybe(obj, key, label, at, options) {
+      const el = F.text(obj, key, label, at, options);
+      el.querySelector('input').addEventListener('input', () => { if (!obj[key].trim()) { delete obj[key]; onChange(); } });
+      return el;
     },
     area(obj, key, label, at, { placeholder = '', max = 2000, rows = 2, hint } = {}) {
       const id = fieldId(ns, `${at}/${key}`);
@@ -182,62 +188,69 @@ export function aiBox(state, { id, title, placeholder, button, gm, run, before =
 
 /**
  * いまの立場の帯と、GMだけが知ること。はじめは参加者の見え方（秘密は伏せる）で開き、確かめたときだけ制作者の見え方に切り替わる。
- *   id: 切り替えのボタンのid　hides: 伏せているものの説明　inside: 制作者の見え方で、帯のすぐ下に出す中身　onSwitch(maker): 切り替え
+ *   id: 切り替えのボタンのid　seen: 前に中身を見たことがあるか（あれば確かめない）　hides: 伏せているものの説明　inside: 制作者の見え方で、帯のすぐ下に出す中身　onSwitch(maker): 切り替え
  */
-export function roleBox({ id, maker, hides, inside, onSwitch }) {
-  const btn = maker ? h('button', { type: 'button', class: 'btn small', onclick: () => onSwitch(false) }, '参加者の見え方に戻す') : twoStepButton('制作者として中身を見る', '本当に見る（ネタバレします）', () => onSwitch(true));
+export function roleBox({ id, maker, seen, hides, inside, onSwitch }) {
+  const plain = (label, on) => h('button', { type: 'button', class: 'btn small', onclick: () => onSwitch(on) }, label);
+  const btn = maker ? plain('参加者の見え方に戻す', false) : seen ? plain('制作者として中身を見る', true) : twoStepButton('制作者として中身を見る', '本当に見る（ネタバレします）', () => onSwitch(true));
   btn.id = id;
   return h('div', { class: `role-box${maker ? ' maker' : ''}` },
     h('div', { class: `role-bar${maker ? ' maker' : ''}` },
       h('p', {}, h('b', {}, maker ? '制作者として見ています' : '参加者として見ています'),
-        maker ? 'GMだけが知ることも、全部見えています。' : `${hides}は伏せてあります（GMのAIには渡ります）。「制作者として中身を見る」を押すと、ここに全部出ます。自分も参加者として遊ぶなら、見ないほうが楽しめます。`),
+        maker ? 'GMだけが知ることも、全部見えています。' : seen ? `${hides}は伏せてあります。` : `${hides}は伏せてあります（GMのAIには渡ります）。「制作者として中身を見る」を押すと、ここに全部出ます。自分も参加者として遊ぶなら、見ないほうが楽しめます。`),
       btn),
     maker ? inside : null);
 }
 
-/** 点検の結果。items は点検の problems（同じ文は1つにまとめたもの）。onGo(at) はその欄へ移る。 */
-export function issuesBox(items, { onGo = null, hidden = false, fix = null } = {}) {
+/**
+ * 点検の結果。items は点検の problems（同じ文は1つにまとめたもの）。
+ *   handy(p) 自分で直せる欄があるか。あれば onGo(at) でその欄へ移り、なければ onFix(p) でその1件だけをAIに頼む　fix: 列の下に置く、全部を頼むボタンと知らせ
+ */
+export function issuesBox(items, { onGo, onFix, handy, busy = false, hidden = false, fix = null }) {
   if (!items.length) return h('p', { class: 'hint' }, '問題は見つかりませんでした。');
+  const row = (x) => (handy(x) ? h('button', { type: 'button', class: 'issue', onclick: () => onGo(x.at) }, h('span', {}, x.text), h('span', { class: 'go' }, 'その欄へ'))
+    : h('div', { class: 'issue' }, h('span', {}, x.text), h('button', { type: 'button', class: 'btn small', disabled: busy, 'aria-label': `「${x.text}」をAIに直してもらう`, onclick: () => onFix(x) }, 'AIに直してもらう')));
   return h('div', { class: 'issues-box' },
-    hidden ? h('p', {}, `直したほうがよい所が${items.length}件あります。どこかを書くと話の中身が分かってしまうので、伏せてあります。`)
-      : h('ul', { class: 'issue-list' }, items.map((x) => h('li', {}, onGo ? h('button', { type: 'button', class: 'issue', onclick: () => onGo(x.at) }, h('span', {}, x.text), h('span', { class: 'go' }, 'その欄へ')) : x.text))),
+    hidden ? h('p', {}, `直したほうがよい所が${items.length}件あります。どこかを書くと話の中身が分かってしまうので、伏せてあります。`) : h('ul', { class: 'issue-list' }, items.map((x) => h('li', {}, row(x)))),
     fix);
 }
 
 const KIND = { add: '増えた', edit: '変わった', cut: 'なくなった' };
 /**
- * AIに直してもらった所の一覧。rev は { ask, fix, undone }、changes は app/workshop/changes.mjs の形。
- * 参加者の見え方では、伏せてある所は「変わった」ことだけを書く。
+ * AIに直してもらった所の一覧。rev は手直しの控え { ask, fix }、undone は元に戻したところか、more はその前に残っている手直しの数、changes は app/workshop/changes.mjs の形（at が null なら、いまはもうない所）。
+ * 参加者の見え方では、伏せてある所は「変わった」ことだけを書く。busy の間（AIが書いている間）は、戻せない。
  */
-export function changesBox({ id, rev, changes, maker, onGo, onUndo, onRedo }) {
+export function changesBox({ id, rev, undone, more, changes, maker, busy, onGo, onUndo, onRedo }) {
+  const btn = (key, label, onclick) => h('button', { type: 'button', class: 'btn small', id: `${id}-${key}`, disabled: busy, onclick }, label);
+  const asked = rev.ask ? h('p', { class: 'asked' }, `頼んだこと：${rev.ask}`) : null;
+  const wait = busy ? h('p', { class: 'hint' }, 'AIが書き終わってから、元に戻せます。') : null;
+  if (undone) {
+    return h('div', { class: 'redline', id }, h('div', { class: 'block-head' }, h('h3', {}, '手直しの前に戻しました'), btn('redo', '手直しした版に戻す', onRedo)), asked,
+      more ? h('div', { class: 'row-actions' }, btn('more', 'その前の手直しも元に戻す', onUndo)) : null, wait);
+  }
   const shown = changes.filter((c) => maker || !c.hidden);
   const secret = changes.length - shown.length;
-  if (rev.undone) {
-    return h('div', { class: 'redline', id }, h('div', { class: 'block-head' }, h('h3', {}, '手直しの前に戻しました'), h('button', { type: 'button', class: 'btn small', id: `${id}-redo`, onclick: onRedo }, '手直しした版に戻す')));
-  }
   const side = (label, text) => (text ? h('div', { class: 'side' }, h('b', {}, label), h('p', {}, text)) : null);
   return h('div', { class: 'redline', id },
-    h('div', { class: 'block-head' },
-      h('h3', {}, rev.fix ? '点検で見つかった所を直してもらいました' : '手直しができました'),
-      h('button', { type: 'button', class: 'btn small', id: `${id}-undo`, onclick: onUndo }, '元に戻す')),
-    rev.ask ? h('p', { class: 'asked' }, `頼んだこと：${rev.ask}`) : null,
+    h('div', { class: 'block-head' }, h('h3', {}, rev.fix ? '点検で見つかった所を直してもらいました' : '手直しができました'), btn('undo', '元に戻す', onUndo)),
+    asked, wait,
     h('ul', { class: 'change-list' }, shown.map((c) => h('li', {}, h('details', { open: shown.length <= 3 },
       h('summary', {}, h('span', { class: 'pill warn' }, KIND[c.kind]), c.label),
-      h('div', { class: 'sides' }, c.before === c.after ? h('p', { class: 'hint' }, '条件や数字など、文には出ない部分が変わりました。') : [side('前', c.before), side('いま', c.after)]),
-      c.kind === 'cut' ? null : h('button', { type: 'button', class: 'btn small', onclick: () => onGo(c.at) }, 'その場所へ'))))),
+      h('div', { class: 'sides' }, c.before === c.after ? h('p', { class: 'hint' }, '条件や数字など、文には出ない部分が変わりました。') : [side('手直しの前', c.before), side('手直しのあと', c.after)]),
+      c.kind === 'cut' || !c.at ? null : h('button', { type: 'button', class: 'btn small', onclick: () => onGo(c.at) }, 'その場所へ'))))),
     secret ? h('p', { class: 'hint' }, `${shown.length ? 'ほかに、' : ''}伏せてある所も${secret}か所変わりました。`) : null);
 }
 
-/** 画面の下に貼り付けておく、次にすることの帯。text は1行の知らせ、note は aiNote、buttons はボタンの列。 */
-export const nextBar = (id, { text, error = false, note = null, buttons }) => h('div', { class: 'next-bar', id },
-  text ? h('p', { class: error ? 'bad' : '', role: 'status' }, text) : null, note, h('div', { class: 'row-actions' }, buttons));
+/** 画面の下に貼り付けておく、次にすることの帯。text は1行の知らせ、note は aiNote、field は1行の記入欄、buttons はボタンの列。 */
+export const nextBar = (id, { text = '', error = false, note = null, field = null, buttons }) => h('div', { class: 'next-bar', id },
+  text ? h('p', { class: error ? 'bad' : '', role: 'status' }, text) : null, note, field, h('div', { class: 'row-actions' }, buttons));
 
 /** シナリオで起きている異変を、世界の一覧から1つか2つ選ぶ欄。異変のない世界では出さない。 */
-export function incidentPicker(world, ids, { onChange }) {
+export function incidentPicker(world, ids, { id: box = null, onChange }) {
   const list = incidentsOf(world);
   if (!list.length) return null;
   const full = ids.length >= MAX_INCIDENTS;
-  return h('fieldset', { class: 'incident-pick' },
+  return h('fieldset', { class: 'incident-pick field', id: box, tabindex: box ? -1 : null },
     h('legend', {}, `起きている異変（1つか${MAX_INCIDENTS}つ）`),
     h('div', { class: 'incident-opts' }, list.map((x) => {
       const on = ids.includes(x.id);
@@ -249,5 +262,6 @@ export function incidentPicker(world, ids, { onChange }) {
     })));
 }
 
-/** 自作か公式かの印。 */
-export const sourceTag = (src) => h('span', { class: `pill ${src === 'builtin' ? '' : 'good'}` }, src === 'builtin' ? '公式' : '自作');
+const SOURCE = { builtin: '公式', shared: '卓の世界' };
+/** 自作か、公式か、卓で共有されたほかの人の世界かの印。 */
+export const sourceTag = (src) => h('span', { class: `pill${SOURCE[src] ? '' : ' good'}` }, SOURCE[src] ?? '自作');

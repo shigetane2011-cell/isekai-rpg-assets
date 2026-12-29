@@ -469,6 +469,9 @@ function amount(text) {
  */
 export function moneyOf(world) {
   const text = world?.currency ?? '';
+  // 世界の画面が書く形（app/workshop/money.mjs）。名前に「と」や「は」が入っていても読める
+  const own = /^(.+)（銀貨1枚(?:＝([\d,.]+)\1|と同じ)）$/.exec(text);
+  if (own && (!own[2] || amount(own[2]) > 0)) return own[2] ? { unit: own[1], rate: amount(own[2]) } : { unit: own[1], rate: 1, coin: true };
   const m = /銀貨1枚(?:[＝=]|を|は|が)\s*(?:約|およそ)?\s*([\d,.一二三四五六七八九十百千万]+)\s*([^\s\d（）()、。]+?)(?:として|換算|相当|程度|くらい|ぐらい|ほど|に|で|と(?=[考しす同み見])|$|[（）()、。])/.exec(text);
   if (m && amount(m[1]) > 0) return { unit: m[2], rate: amount(m[1]) };
   const name = /^([^\s（）()、。＝=がはをとで]+)/.exec(text)?.[1];

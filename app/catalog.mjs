@@ -77,7 +77,7 @@ export async function listScenarios(worldId = null) {
   const mine = await store.scenarios.list().catch(() => []);
   const all = [
     ...b.scenarios.map((s) => ({ ...s, source: 'builtin' })),
-    ...mine.map((s) => ({ id: s.id, version: s.version, title: s.title, worldId: s.worldId, summary: s.summary, players: s.players, pvp: s.pvp?.mode, incidents: s.incidents, cover: s.locations?.find((l) => l.id === s.start?.locationId)?.background, source: 'mine', updatedAt: s.updatedAt })),
+    ...mine.map((s) => ({ id: s.id, version: s.version, title: s.title, worldId: s.worldId, summary: s.summary, players: s.players, pvp: s.pvp?.mode, incidents: s.incidents, sequel: s.sequel, cover: s.locations?.find((l) => l.id === s.start?.locationId)?.background, source: 'mine', updatedAt: s.updatedAt })),
   ];
   return worldId ? all.filter((s) => s.worldId === worldId) : all;
 }
@@ -91,10 +91,10 @@ export async function getScenario(id) {
   return s ? { ...s, source: 'mine' } : null;
 }
 
-/** 公式とも自作とも重ならない新しいidを作る（自作の保存用）。 */
+/** 公式とも自作とも、卓で共有された世界とも重ならない新しいidを作る（自作の保存用）。 */
 export async function freeId(kind, wanted) {
   const base = String(wanted || kind).toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || kind;
-  const taken = new Set((kind === 'world' ? await listWorlds() : await listScenarios()).map((x) => x.id));
+  const taken = new Set((kind === 'world' ? await listWorlds({ shared: true }) : await listScenarios()).map((x) => x.id));
   if (!taken.has(base)) return base;
   for (let i = 2; ; i++) if (!taken.has(`${base}_${i}`)) return `${base}_${i}`;
 }
