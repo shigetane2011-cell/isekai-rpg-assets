@@ -4,7 +4,7 @@
 // 描く前に useView で「いまの状態・記録・ルール・自分のPC」を渡しておく。
 import { h } from '../dom.mjs';
 import { wide, focus, faceImg, endingArt } from '../art.mjs';
-import { coins } from '../../engine/gear.mjs';
+import { coins, moneyWent } from '../../engine/gear.mjs';
 import { wornText, partyOf } from '../../engine/resolve.mjs';
 import { stepsOf } from '../../engine/steps.mjs';
 import { nameNow } from '../../engine/chronicle.mjs';
@@ -250,6 +250,6 @@ function effectText(e) {
   if ('time' in e) return `${e.time}になった`;
   if ('npcComes' in e) return `${npcName(e.npcComes)}が現れた`;
   if ('npcFollows' in e) return `${npcName(e.npcFollows)}が${e.value ? '一緒に来ることになった' : '離れた'}`;
-  if ('money' in e) return `${to}${e.for ? `${e.for}：` : ''}${coins(view.s.world, Math.abs(e.money))}${e.money > 0 ? 'を受け取った' : e.for ? 'を払った' : 'が減った'}`;
+  if ('money' in e) return `${to}${e.for ? `${e.for}：` : ''}${coins(view.s.world, Math.abs(e.money))}${moneyWent(e.money, e.for)}`;
   return '';
 }

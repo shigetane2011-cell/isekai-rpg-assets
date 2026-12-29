@@ -204,7 +204,7 @@ export function actBox({ s, rules, sid, log, me = null, busy, error = '', off = 
       h('button', { type: 'button', class: 'btn primary', id: 'btn-act', disabled: busy || blocked, onclick: send }, busy ? '進行中…' : label),
       busy ? h('button', { type: 'button', class: 'btn stop', onclick: stop }, '中止') : extra,
       h('span', { class: 'hint keys' }, 'Ctrl+Enter でも送れます')),
-    first && !off && !busy ? h('p', { class: 'hint more' }, '続けてすることは、1回にまとめて書けます。') : null,
+    first && !off && !busy ? h('p', { class: 'hint more' }, '候補にないことをしてもかまいません。続けてすることは、1回にまとめて書けます。') : null,
     off ? h('p', { class: 'hint' }, off) : null,
     error ? h('p', { class: 'status error' }, error) : null);
 }

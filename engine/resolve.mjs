@@ -312,6 +312,9 @@ export const cluesHere = (s) => {
   return [...(currentLocation(s).clues ?? []), ...s.scenario.locations.filter((l) => l.id !== s.location).flatMap((l) => (l.clues ?? []).filter((c) => here.has(c.npc)))];
 };
 
+/** よその人が知っている手がかり。話せる人がいれば、その口からも聞ける（見張りが、村長代理の知っている昔話をする）。 */
+export const cluesToldOf = (s) => (presentNpcs(s).some((n) => n.def.kind === 'npc') ? s.scenario.locations.flatMap((l) => l.clues ?? []).filter((c) => c.npc) : []);
+
 /** 出口と、今通れるかどうか。 */
 export function exitsOf(s) {
   return (currentLocation(s).exits ?? []).map((x) => ({ ...x, open: evalCond(x.condition, s.flags) }));
@@ -501,7 +504,7 @@ function inspect(rules, s, raw, rolled) {
       else if (cared?.[adj.check.skill]) problems.push(`${care.once === 'night' ? '医術での治療は、一晩休むまで、もう効かない' : 'いまの傷の手当ては、もう済んでいる'}`);
       else adj.check.patient = who ?? npc;
     }
-    if (c.clue && cluesHere(s).some((x) => x.id === c.clue) && !s.revealedClues.includes(c.clue)) adj.check.clue = String(c.clue);
+    if (c.clue && [...cluesHere(s), ...cluesToldOf(s)].some((x) => x.id === c.clue) && !s.revealedClues.includes(c.clue)) adj.check.clue = String(c.clue);
     const stake = Math.min(pc.money ?? 0, STAKE_MAX, Math.round(Number(c.stake)) || 0);
     if (stake > 0 && !s.clash) adj.check.stake = stake;
     if (kind === 'contest') {
@@ -575,8 +578,9 @@ function inspect(rules, s, raw, rolled) {
     const ex = exitsOf(s).find((x) => x.to === raw.move?.to);
     if (!ex) problems.push(`出口 "${raw.move?.to}" はここにない（to には「1回の移動で行ける所」のidを書く。道のつながっていない所なら、判定のある段のあとに via を添える。用意のない所なら "new" と place）`);
     else if (!ex.open) problems.push(`出口「${ex.label}」はまだ通れない`);
-    const bound = partyOf(s).find((x) => x.pc.state.held);
-    if (bound) problems.push(`${bound.pc === pc ? '' : `${bound.pc.name || '名前なし'}が、`}${bound.pc.state.held}ので、動けない。先に、${bound.pc === pc ? '抜け出す' : '助け出す'}判定のある段を置き、その段に "frees":${bound.pc === pc ? 'true' : `"${bound.id}"`} を付ける`);
+    const bound = partyOf(s).filter((x) => x.pc.state.held);
+    const own = bound.some((x) => x.pc === pc || s.loosed); // loosed は、手前の段で自由になるはずの人（段の下書きだけに付く）
+    if (bound.length) problems.push(`${bound.length > 1 ? `${bound.map((x) => x.pc.name || '名前なし').join('と')}が捕まっている` : `${own ? '' : `${bound[0].pc.name || '名前なし'}が、`}${bound[0].pc.state.held}`}ので、動けない。先に、${own ? '抜け出す' : '助け出す'}判定のある段を置き、その段に "frees":${s.loosed || bound.length > 1 ? JSON.stringify([...(s.loosed ?? []), ...bound.map((x) => x.id)]) : own ? 'true' : `"${bound[0].id}"`} を付ける`);
     const folk = (list) => [...new Set([list ?? []].flat().map((q) => personOf(s, q)?.id))].filter((id) => present.has(id) && present.get(id).rt.attitude !== 'hostile').slice(0, 6);
     const [along, behind] = [folk(raw.move?.with), folk(raw.move?.without)];
     adj.move = { to: String(raw.move?.to), ...(along.length ? { with: along } : {}), ...(behind.length ? { without: behind } : {}) };
@@ -814,12 +818,13 @@ const traitBonus = (...args) => total(traitMods(...args));
 
 /**
  * この行動で動いた品とお金を控える（s.touched）。直後の描写がもう一度同じ増減を提案しても、二重には効かせないため。
+ * by は、お金の動いた訳（bet 賭けや元手、sell 売った、buy 買った、gain そのほかの受け取り、lose そのほかの支払い）。
  * 描写の効果を適用し終えたら消える（applyNarrationEffects）。
  */
-function touch(s, pc, { item = null, money = false }) {
+function touch(s, pc, { item = null, by = null }) {
   const k = pcId(s, pc) ?? 'pc';
-  const was = s.touched?.[k] ?? { items: [], money: false };
-  s.touched = { ...(s.touched ?? {}), [k]: { items: item ? [...new Set([...was.items, item])] : was.items, money: was.money || money } };
+  const was = s.touched?.[k] ?? { items: [], cash: [] };
+  s.touched = { ...(s.touched ?? {}), [k]: { items: item ? [...new Set([...was.items, item])] : was.items, cash: by ? [...new Set([...was.cash, by])] : was.cash } };
 }
 
 /** 投げた武器を拾い、結果に書く。 */
@@ -1264,7 +1269,7 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null, si
     if (adj.power && adj.kind !== 'power') {
       const p = powersOf(rules, pc).find((x) => x.id === adj.power.id);
       pay(pc, p, res, s.world);
-      if (p.eff.money) touch(s, pc, { money: true });
+      if (p.eff.money) touch(s, pc, { by: 'lose' });
       res.boost = p;
       res.power = { id: p.id, name: p.name };
       if (p.eff.guard || p.eff.defense) pc.state.stance = { guard: p.eff.guard ? p.name : null, defense: p.eff.defense ?? 0, ...(s.clash && p.eff.pc?.see ? { see: p.eff.pc.see } : {}) };
@@ -1445,7 +1450,7 @@ function settleStake(s, want, r, res) {
   const won = res.outcome === 'success';
   const n = won ? stake * (r.success && (r.critical === 'success' || r.margin >= 5) ? 2 : 1) : -stake;
   s.pc.money = Math.max(0, (s.pc.money ?? 0) + n);
-  touch(s, s.pc, { money: true });
+  touch(s, s.pc, { by: 'bet' });
   res.notes.push(won ? `${coins(s.world, stake)}を元手に、${coins(s.world, n)}もうけた` : `元手の${coins(s.world, stake)}を失った`);
 }
 /** どちらも失敗した対抗判定で、行動した側が通ったときの知らせ。 */
@@ -1676,13 +1681,13 @@ function resolveKind(rules, s, adj, ctx) {
       const n = spend(pc, x.id, x.qty, true);
       pc.state.sold = { ...(pc.state.sold ?? {}), [x.id]: (pc.state.sold?.[x.id] ?? 0) + n };
       pc.money = (pc.money ?? 0) + x.price * n;
-      touch(s, pc, { item: x.id, money: true });
+      touch(s, pc, { item: x.id, by: 'sell' });
       if (n) res.notes.push(`${row(x, n)}を売った（${coins(s.world, x.price * n)}）`);
     }
     for (const x of adj.trade.buy) {
       pc.money = (pc.money ?? 0) - x.price * x.qty;
       const worn = gain(rules, pc, x.id, x.qty);
-      touch(s, pc, { item: x.id, money: true });
+      touch(s, pc, { item: x.id, by: 'buy' });
       res.notes.push(`${row(x, x.qty)}を買った（${coins(s.world, x.price * x.qty)}${worn ? `。${wornText(rules.equipment.get(x.id))}` : ''}）`);
     }
     res.outcome = 'success';
@@ -1734,7 +1739,8 @@ function winContest(rules, s, foe, c, res) {
     } else if (v > 0) {
       pc.money -= v;
       s.pc.money = (s.pc.money ?? 0) + v;
-      for (const x of [pc, s.pc]) touch(s, x, { money: true });
+      touch(s, pc, { by: 'lose' });
+      touch(s, s.pc, { by: 'gain' });
       res.notes.push(`${s.pc.name}は${pc.name}から${coins(s.world, v)}を奪った`);
     } else { // 先に使われた・手放された・手に取られた
       res.notes.push(`奪おうとした${id ? rules.equipment.get(id)?.name ?? id : 'お金'}は、もう取れるところになかった`);
@@ -1836,7 +1842,7 @@ function resolvePower(rules, s, use, ctx) {
   const { eff } = p;
   res.power = { id: p.id, name: p.name };
   pay(pc, p, res, s.world);
-  if (eff.money) touch(s, pc, { money: true });
+  if (eff.money) touch(s, pc, { by: 'lose' });
 
   if (s.clash && eff.pc?.uses) markUsed(pc, `${p.id}:pc`);
 
@@ -1939,7 +1945,7 @@ function applyPower(rules, s, effects, target, use, p, { res, rng }) {
       res.notes.push(`${def.name}の「${name}」（技能値${value}）を${e.until === 'night' ? '一晩のあいだ使える' : 'この冒険のあいだ使える'}`);
     } else if (e.kind === 'money') {
       pc.money = (pc.money ?? 0) + e.value;
-      touch(s, pc, { money: true });
+      touch(s, pc, { by: 'gain' });
       res.notes.push(`${coins(s.world, e.value)}分の金を作り出した`);
     } else if (e.kind === 'gacha' || e.kind === 'give') {
       const items = e.items.filter((x) => rules.equipment.get(x) && !rules.equipment.get(x).foreign); // その世界にない品は出ない
@@ -2014,7 +2020,7 @@ function applyScenarioEffects(rules, s, effects, res, rng, kinds = []) {
         pcConsciousness(rules, s, pc, res, rng);
       }
     }
-    if ('money' in e) { s.pc.money = Math.max(0, (s.pc.money ?? 0) + e.money); touch(s, s.pc, { money: true }); }
+    if ('money' in e) { s.pc.money = Math.max(0, (s.pc.money ?? 0) + e.money); touch(s, s.pc, { by: e.money < 0 ? 'lose' : 'gain' }); }
   }
 }
 
@@ -2085,7 +2091,7 @@ export function runEvents(rules, s, res, rng = defaultRng) {
     if (en) {
       s.ending = { id: en.id, title: en.title, text: en.text, rewards: en.rewards ?? {} };
       s.status = 'ended';
-      if (en.rewards?.money) for (const { pc } of partyOf(s)) { pc.money = (pc.money ?? 0) + en.rewards.money; touch(s, pc, { money: true }); }
+      if (en.rewards?.money) for (const { pc } of partyOf(s)) { pc.money = (pc.money ?? 0) + en.rewards.money; touch(s, pc, { by: 'gain' }); }
       res.ending = s.ending;
     }
   }
@@ -2094,11 +2100,22 @@ export function runEvents(rules, s, res, rng = defaultRng) {
 
 // ---------- AIの描写が提案する効果 ----------
 
-/** システムがもう動かした、売り買いや賭けのお金のことか。names は、この行動で動いた品の名前。礼金や入場料のような別のお金なら false。 */
-function settledFor(why, names) {
-  if (/礼|手間|見物|届け|入場|場所代/.test(why)) return false;
-  const goods = names.map((n) => n.replace(/[（(].*$/, '').trim()).some((n) => n && why.includes(n));
-  return goods || /^(お?代金?|買い物.*|購入.*|支払い?|売り?上げ?.*|売却.*|値段)$|(品|商品|品物|買った物)の?代金?|賭け|掛け金|元手|勝ち分|負け分|もうけ|儲け|仕入れ(?!先)/.test(why);
+/**
+ * 描写の言うお金（v 枚、why は何のお金か）が、システムのもう動かした分のことか。礼金や入場料のような、別のお金なら false。
+ * cash はこの行動でお金の動いた訳（touch の by）、names はこの行動で動いた品の名前。
+ */
+function settledFor(v, why, cash, names) {
+  if (!why) return true;
+  const what = why.replace(/の?(お?代金?|値段|価格|購入費?|支払い?)$/, ''); // 「剣の代金」の「剣」
+  const goods = names.map((n) => n.replace(/[（(].*$/, '').trim()).some((n) => n && (why.includes(n) || (what && n.includes(what))));
+  const bill = goods || /^(商品|品物|品|買った物|買い物.*)?$/.test(what); // 「代金」「商品代」「買い物」
+  return cash.some((by) => ({
+    bet: /賭(?!場の(入|席|場所))|勝|負け|敗|配当|賞金|もうけ|儲|元手|掛け金|張った|売り?上|稼ぎ|利益|損|仕入れ(?!先)/.test(why) || bill,
+    sell: v > 0 && (bill || /売|買い?取|下取|代金/.test(why)),
+    buy: v < 0 && bill,
+    gain: v > 0, // 用意の出来事や力で受け取った分は、呼び方が違っても同じお金とみなす
+    lose: v < 0,
+  })[by]);
 }
 
 /** 「2日目の朝」のような、いまの時刻。 */
@@ -2108,7 +2125,7 @@ export const clockOf = (s) => `${(s.day ?? 1) > 1 ? `${s.day}日目の` : ''}${s
 export function applyNarrationEffects(rules, s, effects, passed = [], { secret = false, earned = false } = {}) {
   const applied = [];
   const dropped = [];
-  const found = [...s.scenario.locations.filter((l) => l.id === s.location || passed.includes(l.id)).flatMap((l) => l.clues ?? []), ...cluesHere(s)];
+  const found = [...s.scenario.locations.filter((l) => l.id === s.location || passed.includes(l.id)).flatMap((l) => l.clues ?? []), ...cluesHere(s), ...cluesToldOf(s)];
   const flagDefs = new Map((s.scenario.flags ?? []).map((f) => [f.id, f]));
   const present = new Map([...passed.flatMap((id) => npcsAt(s, id)), ...presentNpcs(s)].map((n) => [n.id, n]));
   const moneyLeft = { in: earned ? 50 : 20, out: 100 };
@@ -2124,7 +2141,7 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
   const to = (e, pc = taker(e)) => (isParty(s) && pc !== s.pc ? { to: pcId(s, pc) } : {});
   /** 品のid。名前で書かれていても受ける。 */
   const goods = (q) => findGear(rules, q)?.id ?? (s.scenario.items ?? []).find((i) => i.id === q || i.name === q)?.id ?? q;
-  const moved = (pc) => s.touched?.[pcId(s, pc) ?? 'pc'] ?? { items: [], money: false };
+  const moved = (pc) => ({ items: [], cash: [], ...s.touched?.[pcId(s, pc) ?? 'pc'] });
   const turn = {};
   const late = (e) => Number(!!e && typeof e === 'object' && 'npcFollows' in e && e.value !== false); // 態度が変わってから、ついてくる
   for (const x of Array.isArray(effects) ? [...effects].sort((a, b) => late(a) - late(b)) : []) {
@@ -2247,7 +2264,8 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
       if (!v) { drop('金額が0か範囲外'); continue; }
       const why = typeof e.for === 'string' ? e.for.replace(/\s+/g, ' ').trim().slice(0, 20) : '';
       // 売り買いや賭けのお金はもう動いているので、その分は二重に数えない。何の代金か書いてある、別のお金だけを受け付ける
-      if (moved(taker(e)).money && (!why || settledFor(why, moved(taker(e)).items.map((id) => rules.equipment.get(id)?.name ?? '')))) { drop('お金の動きは、この行動の結果に、もう入っている'); continue; }
+      const { cash, items } = moved(taker(e));
+      if (cash.length && settledFor(v, why, cash, items.map((id) => rules.equipment.get(id)?.name ?? ''))) { drop('お金の動きは、この行動の結果に、もう入っている'); continue; }
       moneyLeft[v < 0 ? 'out' : 'in'] -= Math.abs(v);
       taker(e).money = (taker(e).money ?? 0) + v;
       applied.push({ money: v, ...(why ? { for: why } : {}), ...to(e) });

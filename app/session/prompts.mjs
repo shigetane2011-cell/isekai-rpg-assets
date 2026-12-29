@@ -1,9 +1,9 @@
 // AI GM に渡すプロンプトの組み立てと、返答の読み取り（docs/ai-gm.md の実装）。
 // ブラウザ・Node 両対応。将来サーバーへ移すときも、このファイルはそのまま使う。
 import { derivedValues, skillDef, detailText } from '../../engine/points.mjs';
-import { currentLocation, presentNpcs, npcsAt, exitsOf, follows, cluesHere, clockOf, situationalTraits, urgeTraits, pcCombat, borrowable, isParty, partyOf, pvpHere, standing, playValue, hasHostile, urgedLately, npcDef } from '../../engine/resolve.mjs';
+import { currentLocation, presentNpcs, npcsAt, exitsOf, follows, cluesHere, cluesToldOf, clockOf, situationalTraits, urgeTraits, pcCombat, borrowable, isParty, partyOf, pvpHere, standing, playValue, hasHostile, urgedLately, npcDef } from '../../engine/resolve.mjs';
 import { reachable, WHY_STOP } from '../../engine/steps.mjs';
-import { scenesOf, facesOf, mayOffer, aimOf, lastPlace, isNamed, TIMES, LIMIT } from '../../engine/improv.mjs';
+import { scenesOf, facesOf, mayOffer, aimOf, lastPlace, TIMES, LIMIT } from '../../engine/improv.mjs';
 import { witnessed, metPeople, pastOf, lineOf, toldTo, matesOf, nameNow } from '../../engine/chronicle.mjs';
 import { gearFacts, relicItem, lostRelics, cursesOf, isGoods, coins } from '../../engine/gear.mjs';
 import { evalCond } from '../../engine/cond.mjs';
@@ -39,12 +39,18 @@ const PROSE = `## 文章の書き方
 export const PLAIN = `- 遊ぶ人が読む欄は、友人に口で説明するつもりで、ふだん使う言葉で書く。何があって、誰が何に困っているのかを具体的に書き、雰囲気だけの文は入れない。似た形の文を並べたり、短い名詞で止めたり、気の利いた一言で締めたりしない。
 - 人や店や組織の名前は、実際にありそうなものにする。台詞は、その人の年齢や仕事に合った話し言葉にする。`;
 
+/** 争ってよい場所が決まっている卓で、それがどこか。 */
+const arenas = (s) => {
+  const zones = s.pvp?.mode === 'zones' ? s.scenario.locations.filter((l) => s.pvp.zones?.includes(l.id)).map((l) => l.name) : [];
+  return zones.length ? `争ってよいのは、${zones.map((x) => `「${x}」`).join('')}だけ（まだ着いていない場所の名前は、reason に書かず、「ここでは」とだけ伝える）。` : '';
+};
+
 const partyRules = (s) => `
 - この卓には複数のプレイヤーがいて、それぞれ別のPCを動かしている。どのPCも等しく扱い、特定の1人だけを主人公にしない。
 - 今回の行動をしたPC以外の、行動・発言・気持ちを勝手に決めない（その場にいて、見聞きしている程度は書いてよい）。
 - ${s.clash ? 'いまは「対決」の最中で、PC同士が争っている。どのPCの肩も持たず、同じ物差しで裁く。'
     : pvpHere(s) ? 'この場所では、PC同士が争ってよい。ほかのPCに手を出す行動は、refuse にせず、相手のPCのidを入れてふつうに裁定する（システムが、全員が行動を伏せて出す「対決」に切り替える）。'
-      : 'この場所では、PC同士の攻撃や、PCを相手にした対抗判定は扱えない。そういう行動は refuse にする。'}PC同士の会話や、物の受け渡しは no_roll でよい。
+      : `この場所では、PC同士の攻撃や、PCを相手にした対抗判定は扱えない。${arenas(s)}傷つける行動は refuse にする。ほかのPCから物を取る、無理に従わせるという行動は、断らずに、取ろうとした所・迫った所までを no_roll で進める（うまくいったかは決めず、渡す・よける・やり返すは、そのPCの次の番に任せる）。`}PC同士の会話や、物の受け渡しは no_roll でよい。
 - 一行はいつも一緒に移動する。
 - 【〜だけが知る】と書かれた出来事は、ほかのPCに漏らさない。`;
 
@@ -111,16 +117,18 @@ function reachBlock(s) {
 
 /** ここにいない人たち。話の節目に関わる人を、離れた先へも来させられるように、GMに渡す。作り足した人が増えても、用意のある人が落ちないように、先に入れる。 */
 function awayBlock(s) {
+  const tales = cluesToldOf(s).filter((c) => !s.revealedClues.includes(c.id));
+  const told = (id) => tales.filter((c) => c.npc === id).map((c) => `　この人の話で分かる手がかり（ほかの人の口から聞かせてもよい）: ${c.id}＝${c.text}`).join('');
   const away = s.scenario.npcs.filter((n) => { const rt = s.npcs[n.id]; return rt?.status !== 'defeated' && !(rt?.status === 'active' && rt.location === s.location); });
   const rows = [...away.filter((n) => !n.made), ...away.filter((n) => n.made).reverse()].slice(0, 16).map((n) => {
     const rt = s.npcs[n.id];
     const at = rt?.status === 'active' ? s.scenario.locations.find((l) => l.id === rt.location)?.name : null;
     const gone = rt ? `${rt.left ? `${rt.left}に` : ''}${rt.went ? `「${rt.went}」へ` : ''}立ち去った` : 'まだ出てきていない';
     const old = rt?.lookAt && rt.lookAt !== rt.location ? '（前の場所での様子）' : '';
-    return `- ${n.id}: ${n.name}（${n.kind === 'monster' ? '魔物・' : ''}${at ?? gone}${rt ? `・${ATTITUDE_NAME[rt.attitude] ?? rt.attitude}` : ''}）。${short(n.public, 60)}${old}${n.motivation ? `　動機: ${short(n.motivation, 70)}` : ''}${n.secret ? `　秘密: ${short(n.secret, 90)}` : ''}${n.knows?.length ? `　知っていること: ${short(n.knows.join('。'), 90)}` : ''}`;
+    return `- ${n.id}: ${n.name}（${n.kind === 'monster' ? '魔物・' : ''}${at ?? gone}${rt ? `・${ATTITUDE_NAME[rt.attitude] ?? rt.attitude}` : ''}）。${short(n.public, 60)}${old}${n.motivation ? `　動機: ${short(n.motivation, 70)}` : ''}${n.secret ? `　秘密: ${short(n.secret, 90)}` : ''}${n.knows?.length ? `　知っていること: ${short(n.knows.join('。'), 90)}` : ''}${told(n.id)}`;
   });
-  const dead = s.scenario.npcs.filter((n) => s.npcs[n.id]?.dead && isNamed(n)).map((n) => n.name);
-  if (dead.length) rows.push(`- 死んだ人（もう出てこない）: ${dead.join('、')}`);
+  const dead = s.scenario.npcs.filter((n) => s.npcs[n.id]?.dead && n.kind !== 'monster').map((n) => n.name);
+  if (dead.length) rows.push(`- 死んだ人（もう出てこない。「見張り」のような呼び名だけの人なら、同じ呼び名の別の人は出してよい）: ${dead.join('、')}`);
   return rows.length ? `\n## ここにいない人や魔物（【GMのみ】。人は、話に合わせてここへ来させてよい）\n${rows.join('\n')}\n` : '';
 }
 
@@ -135,12 +143,13 @@ function knownBlock(s) {
 /** 即興の話がばらばらにならないように、GMが自分で書いて持ち越す手帳。 */
 function planBlock(s) {
   const { next, open = [] } = s.plan ?? {};
-  const aims = isParty(s) ? partyOf(s).map(({ id }) => [nameOf(s, id), aimOf(s, id)]).filter(([, aim]) => aim) : aimOf(s) ? [['PC', aimOf(s)]] : [];
+  const old = (id) => (id !== s.actor && s.plan?.aimAt?.[id] && s.plan.aimAt[id] !== s.location ? '（前の場所にいたときのもの。もう済んでいるかもしれない）' : '');
+  const aims = isParty(s) ? partyOf(s).map(({ id }) => [nameOf(s, id), aimOf(s, id) && `${aimOf(s, id)}${old(id)}`]).filter(([, aim]) => aim) : aimOf(s) ? [['PC', aimOf(s)]] : [];
   const far = (s.adrift ?? 0) >= 4 && !hasHostile(s);
   if (!aims.length && !next && !open.length && !far) return '';
   return `\n## GMの手帳（前の番に自分で書いたもの。行動に合わせて書き直してよい）\n${[...aims.map(([who, aim]) => `- ${who}の目当て: ${aim}`), next ? `- 【GMのみ】この先の見込み: ${next}` : null,
     open.length ? `- 片づいていないこと（約束・借り・追っ手・頼まれごと）: ${open.join('／')}` : null,
-    far ? `- この${s.adrift}回は、話の節目が動いていない。PCのしていることはそのまま活かして、節目に関わる人・知らせ・危険のどれか1つを、いまの場所へ届かせる（行き先を勧めさせるより、その人自身の用事を先に出す）。もう別の話として面白くなっているなら、戻そうとせず、PCの目当てを軸にして山場へ運ぶ。` : null].filter(Boolean).join('\n')}\n`;
+    far ? `- この${s.adrift}回は、話の節目が動いていない。PCのしていることはそのまま活かして、節目に関わる人・知らせ・危険のどれか1つを、いまの場所へ届かせる（行き先を勧めさせるより、その人自身の用事を先に出す）。もう別の話として面白くなっているか、行動文が用意の話には興味がないとはっきり書いているなら、戻そうとせず、PCの新しい目当てを軸にして山場へ運ぶ。` : null].filter(Boolean).join('\n')}\n`;
 }
 
 /** 今回行動していないPCの要点。 */
@@ -296,7 +305,7 @@ function personLine(rules, s, log, { id, def, rt }) {
   const skills = borrows(rules, s) ? Object.entries(borrowable(rules, def)).map(([k, v]) => `${k}=${v}`) : [];
   if (rt.crippled) now.push('手足を傷めて動きが鈍い');
   const home = rt.lookAt ?? s.scenario.locations.find((l) => l.npcs?.includes(id))?.id; // 見た目の文を書いた場所
-  return `- ${id}: ${def.name}（${def.kind === 'monster' ? '魔物' : '人物'}・${[ATTITUDE_NAME[rt.attitude] ?? rt.attitude, ...now].join('・')}・HP ${rt.hp}/${hpMax}）
+  return `- ${id}: ${def.name}（${def.kind === 'monster' ? (def.made ? '獣か魔物' : '魔物') : '人物'}・${[ATTITUDE_NAME[rt.attitude] ?? rt.attitude, ...now].join('・')}・HP ${rt.hp}/${hpMax}）
   見た目: ${def.public}${home && home !== rt.location ? '（前の場所での様子。いまの様子は npcNow で書き直す）' : ''}${sb ? `　意志${sb.will ?? 10} 知覚${sb.per ?? 10} 回避${sb.dodge ?? 8} 体力${sb.ht ?? 10}` : ''}${nameNow(def, log) === def.name ? '' : `
   名前: PCはまだ知らない（いまは「${def.stranger}」と呼んでいる）。名乗る・誰かに聞くなどで分かるまで、描写でも名前を書かない`}
   ${rt.secretKnown ? `【${isParty(s) ? rt.secretKnown.map((id) => nameOf(s, id)).join('と') : 'PC'}は心を読んで知っている】` : '【GMのみ】'}秘密: ${def.secret ?? 'なし'}　動機: ${def.motivation ?? '不明'}　知っていること: ${(def.knows ?? []).join('、') || 'なし'}${def.inventory?.length ? `　持ち物id: ${def.inventory.join('、')}` : ''}${sb?.attacks?.length ? `　攻撃: ${sb.attacks.map((a) => a.name).join('、')}` : ''}${skills.length ? `　技能: ${skills.join('、')}` : ''}`;
@@ -473,9 +482,9 @@ sets には、その段がうまくいけば成り立つフラグのidを列で�
 const makeText = (s) => `
 ### 用意のないことをするとき
 行動文が、用意した場所・人・やり方の外へ出るなら、要る物をここで作って進める。村を出る、町へ帰るなど、舞台の外へ出る行動も止めない。似た場所や人がいればそれを使い、行動文が名指ししているのにまだないものや、いまある物では間に合わないものだけを作る。
-- 用意のない場所へ行く：move の to を "new" にし、place に中身を書く。{"to":"new","place":{"name":"場所の名前","public":"着いたPCに見えるもの（2〜3文）","secret":"隠れていること（GMだけの控え。話の節目かPCの目当てにつながるもの）","background":"絵のid（${scenesOf(s).join(' / ') || 'なし'}。合うものがなければ省く）","clues":["そこを調べれば分かること"]}}。1回の行動で作れるのは1か所。もうある場所へ行くなら、そのidを書く
-- まだ通れない所や、道のつながっていない所（来た道を引き返せないときの、前の場所も）へ、別のやり方で行く：それを試す判定の段を先に置き、続きの move に {"to":"「他の場所」のid","via":"通り方（例：崖を登って祭壇へ）"} と書く
-- 用意のない人や魔物を相手にする：その段に "cast":[{"name":"名前","stranger":"名乗る前の呼び名（はじめから名前が分かるなら省く）","kind":"person か monster","public":"見た目と、いましていること","secret":"隠していること","motivation":"何をしたいか","knows":["知っていること"],"attitude":"${Object.keys(ATTITUDE_NAME).join(' | ')}","strength":"weak | normal | strong | crowd（ふつうの人は weak。野次馬や客などの大勢は crowd にして、一まとまりを1人として作る）","attack":"戦うときの武器や牙","face":"顔の絵のid（年ごろと男女が合うものがあれば。${facesOf(s.world).map(([id, look]) => `${id}(${look})`).join('、')}）"}] を足し、target や opponent の npc には名前を書く。1回の行動で${LIMIT.npc.once}人まで。すでにいる人をここへ来させるなら "cast":["その人のid"]。電話やメッセージだけの相手は cast に書かず、話を通す判定は check にする
+- 用意のない場所へ行く：move の to を "new" にし、place に中身を書く。{"to":"new","place":{"name":"場所の名前","near":["ほかにも歩いて行き来できる場所のid（あれば）"],"public":"着いたPCに見えるもの（2〜3文）","secret":"隠れていること（GMだけの控え。話の節目かPCの目当てにつながるもの）","background":"絵のid（${scenesOf(s).join(' / ') || 'なし'}。合うものがなければ省く）","clues":["そこを調べれば分かること"]}}。1回の行動で作れるのは1か所。もうある場所へ行くなら、そのidを書く。すぐそばの建物や部屋に入るだけなら、移らずに、いまの場所のまま進めてよい
+- まだ通れない所や、道のつながっていない所（来た道を引き返せないときの、前の場所も）へ、別のやり方で行く：それを試す判定の段を先に置き、続きの move に {"to":"「他の場所」のid","via":"通り方（例：崖を登って祭壇へ）"} と書く。道があっても、行動文がわざと別の道を選んでいるなら（森を避けて山を回るなど）、同じ書き方にすれば、途中の場所を通らずに着く
+- 用意のない人や魔物を相手にする：その段に "cast":[{"name":"名前","role":true（「見張り」「酒場の主人」のように、呼び名だけの人のときに付ける）,"stranger":"名乗る前の呼び名（はじめから名前が分かるなら省く）","kind":"person か monster","public":"見た目と、いましていること","secret":"隠していること","motivation":"何をしたいか","knows":["知っていること"],"attitude":"${Object.keys(ATTITUDE_NAME).join(' | ')}","strength":"weak | normal | strong | crowd（ふつうの人は weak。野次馬や客などの大勢は crowd にして、一まとまりを1人として作る）","attack":"戦うときの武器や牙","face":"顔の絵のid（年ごろと男女が合うものがあれば。${facesOf(s.world).map(([id, look]) => `${id}(${look})`).join('、')}）"}] を足し、target や opponent の npc には名前を書く。1回の行動で${LIMIT.npc.once}人まで。すでにいる人をここへ来させるなら "cast":["その人のid"]。電話やメッセージだけの相手は cast に書かず、話を通す判定は check にする
 - 節目を、用意と違うやり方で成り立たせる：sets に {"flag":"フラグのid","how":"どうして成り立つか"} と書く。鍵を借りる代わりに錠を壊す、倒す代わりに言いくるめる、というように、結果が同じなら認める。「用意では、出来事で変わる」フラグも、判定のある段なら、こう書けば成り立つ（このフラグは1回に1つまで）。「着いたときに変わる」フラグは、実際に着いたときだけ
 `;
 
@@ -484,7 +493,8 @@ function heldText(s) {
   const held = partyOf(s).filter((x) => x.pc.state.held);
   if (!held.length || s.clash) return '';
   const own = held.some((x) => x.id === s.actor || !isParty(s));
-  return `${held.map((x) => `${nameOf(s, x.id)}は、${x.pc.state.held}`).join('。')}。移動の前に、${own ? '抜け出す' : '助け出す'}判定の段を置き、その段に "frees":${own ? 'true' : `"${held[0].id}"`} を足す（成功すれば自由になる${isParty(s) && own ? '。仲間を助けるなら、そのPCのid' : ''}）。\n`;
+  const ids = held.length > 1 ? `${JSON.stringify(held.map((x) => x.id))}（自由にするPCのid。${held.length === 2 ? '2人とも' : 'みんな'}自由になるまでは、一行は移れない）` : own ? 'true' : `"${held[0].id}"`;
+  return `${held.map((x) => `${nameOf(s, x.id)}は、${x.pc.state.held}`).join('。')}。移動の前に、${own ? '抜け出す' : '助け出す'}判定（check か contest）の段を置き、その段に "frees":${ids} を足す（成功すれば自由になる）。\n`;
 }
 
 export function buildAdjudicationPrompt(rules, data, s, log, actionText, problems = null, clash = null) {
@@ -525,7 +535,7 @@ skill には上の「技能」か「習得していないが試せる技能」�
 転生技能は、行動文がその力を使うと読めるときだけ使う（書かれていないのに勝手に使わせない）。「有利にしたい行動に power を添える」とあるものは、check / contest / attack / spell / move / no_roll に "power":{"id":"技能id"} を足す。有利の数値はシステムが足すので、modifier には入れない。残り0回のものや、条件（暗がりが要るなど）に合わない場面では使えない。
 urges は、その欠点がいちばん試され、負けても面白くなる場面にだけ、1つ入れる。負けると、その段も続きの段も、できずに終わる。ただ話しかける、まだ目の前に危険がない、という場面や、大きな決意を書いた行動の最初の段には入れない。
 行動文が、持っていない安い品を使うなら、その場にあっておかしくない物で補って進める。大事な品なら、手に入れる段を先に置く。
-修正値の目安: ${ladder}（範囲 -6〜+4。場面の物や前にしたことを活かした、いい思いつきには +2〜+4 を付ける。遠い的や暗さ、足場の悪さはここに入れる。味方の人や獣が手を貸すなら +1〜+3 を入れ、理由にその名前を書く。負傷・持ち物・特徴・初対面の印象はシステムが別に足すので、入れない）。
+修正値の目安: ${ladder}（範囲 -6〜+4。場面の物や前にしたことを活かした、いい思いつきには +2〜+4 を付ける。遠い的や暗さ、足場の悪さはここに入れる。味方の人や獣が手を貸すなら +1〜+3 を入れ、理由にその名前を書く。相手がもう好意的なら +1〜+2、冷淡なら −1〜−2 を入れてよい。負傷・持ち物・特徴・初対面の印象はシステムが別に足すので、入れない）。
 summary・modifierReason・question・reason は参加者の画面にそのまま出る。【GMのみ】の情報や、まだ見つけていないこと（隠し事・未発見の手がかり・見えていない道・フラグ）を書かない。隠れた事情で修正するときは「何かが引っかかる」のようにぼかす。
 visibility は通常 all。他者に知られずに行う行動だけ actor${party ? '（ほかのPCにも隠れて行うと読めるときだけ。結果はそのプレイヤーにしか見えない）' : ''}。${bound ? '\nこのPCは、ほかのPCとの破れない契約に縛られている。行動がそれに背くなら "breaksPact":true を足す。' : ''}${clash ? clashBlock(rules, s, clash) : ''}
 
@@ -638,7 +648,7 @@ export function buildNarrationPrompt(rules, data, s, log, actionText, adj, res, 
   const losing = failed && !hasHostile(s) ? 1 + lost(log) : 0;
   const tie = steps.some((x) => x.res.outcome === 'failure' && x.res.mainRoll?.success && x.res.opposedRoll?.success && x.res.mainRoll.margin === x.res.opposedRoll.margin);
   // 前の場所に残った、敵ではない人。別れぎわを書き落とすと、いつのまにか消えたように読める
-  const parted = left && left.id !== s.location ? npcsAt(s, left.id).filter(({ def, rt }) => rt.attitude !== 'hostile' && !(def.kind === 'monster' && rt.attitude === 'unfriendly')).map(({ def }) => def.name) : [];
+  const parted = left && left.id !== s.location ? npcsAt(s, left.id).filter(({ def, rt }) => rt.attitude !== 'hostile' && !(def.kind === 'monster' && rt.attitude === 'unfriendly')).map(({ def }) => { const told = nameNow(def, [...log, { type: 'action', action: actionText, pid: s.actor }], s.actor); return told === def.name ? told : `${told}（名前はまだ知られていない。名前では書かない）`; }) : [];
   const paid = res.rewound ? [] : steps.map((x) => x.res.paid).filter(Boolean);
   const party = isParty(s);
   const name = nameOf(s);
@@ -666,13 +676,15 @@ ${PROSE}
    話の進め方（ここがいちばん大事）:
    - 最初の一文から、行動の結果を書く。行動文の言い直し、構える・手を伸ばす・息を整えるといった途中のしぐさ、分かりきった移動や準備は、書かないか、一言で済ませる。
    - 行動の目的が果たせた所まで書ききる。「あと数歩」「手を掛けた」のような手前で止めない。失敗や邪魔で果たせなかったなら、そのために何が起きたかまで書く。
-   - そのうえで、状況を一つ動かす。相手の返事や頼みごと、新しく分かったこと、開いた道、近づいてくる危険など、行動の前にはなかったものが、本文に必ず一つは出てくる。人に会ったなら、相手のほうから用件や知っていることを話させる。質問には、その場で中身のある答えを返す。前から残っている頼みごと・約束・追っ手があれば、新しいものを足すより、それを一歩進める。PCのしたこと（壊した、だました、助けた）は、あとで誰かが持ち出す。前の番に相手が出した条件や問いに、行動文が答えていないなら、受けたことにも断ったことにもせず、相手に一言ふれさせる。
+   - そのうえで、状況を一つ動かす。相手の返事や頼みごと、新しく分かったこと、開いた道、近づいてくる危険など、行動の前にはなかったものが、本文に必ず一つは出てくる。人に会ったなら、相手のほうから用件や知っていることを話させる。質問には、その場で中身のある答えを返す。前から残っている頼みごと・約束・追っ手があれば、新しいものを足すより、それを一歩進める。ただし、同じ人に同じ催促を3回は言わせない。返事がなければ、その人が自分で決めて動く（待つのをやめる、勝手に取る、別の人に持ちかける）。PCのしたこと（壊した、だました、助けた）は、あとで誰かが持ち出す。前の番に相手が出した条件や問いに、行動文が答えていないなら、受けたことにも断ったことにもせず、相手に一言ふれさせる。
    - PCが前にしたことが元になっているなら、ほかの人が節目を果たしてよい。そのときは、PCの何が効いたのかを本文に出す。
 ${s.ending ? `   - この行動で冒険は終わる。本文のすぐあとに、決まっている結末の文「${s.ending.text}」が続けて出る。そこへ自然につながるように書き、結末の文と同じことや食い違うことは書かない。新しい問いかけ・頼みごと・危険は出さず、返事を待つ形で終わらない（上の「状況を一つ動かす」は、結末に着いたことで足りている）。
 ` : ''}   - 考える・相談する行動には、${party ? '一行' : 'PC'}が知り得ることから、分かったことと、使えそうな手を具体的に返す（このときだけは、手をいくつか挙げてよい）。
    - PCの台詞や決断は、行動文に書かれたものだけにする。書き足さない。衝動に負けて口にしたことや、中身の書かれていない噂・売り口上は、かぎかっこの台詞にせず、地の文で要点だけ書く。
    - 悪だくみや無茶でも、判定に勝ったら、ほしがっていた物をはっきり渡す。負けても、次に使える手を一つ残す。${losing > 1 ? `この${losing}回は続けて失敗しているので、同じ場所・同じ相手で足止めせず、場所が変わるか、ほしがっていた物の一部が手に入るところまで運ぶ。` : ''}
-   - ${party ? 'プレイヤーたち' : 'プレイヤー'}が次に何かを決める場面になったら、そこで止める（ふだんは、選択肢を並べたり、どうするかを尋ねたりしない）。${still > 1 ? `
+   - ${party ? 'プレイヤーたち' : 'プレイヤー'}が次に何かを決める場面になったら、そこで止める（ふだんは、選択肢を並べたり、どうするかを尋ねたりしない）。直前の本文と似た終わり方（急かす台詞、近づく物音や灯り）は続けない。手に入れた物や、その場の様子を見せて終えてもよい。${party ? `
+   - ほかのPCへの頼み・誘い・手出しは、どうなったかを決めずに、そのPCの次の番へ渡す。それを見たまわりの人が何をしたかは書く。「三人で」のように誘われたPCは、その人の役目や席が空いているところまで書く。
+   - 一行で場所を移ったなら、ほかのPCがその間に見聞きしたことを一つ入れる。前の番にほかのPCが始めたこと（向かっていた先、連れてきた人）は、立ち消えにしない。` : ''}${still > 1 ? `
    - この${still}回は、話をしただけで、場所も持ち物も相手の様子も変わっていない。今回は必ず、相手の動き、物音、知らせ、時間切れの気配などで、場面のほうを動かす。` : ''}${steps.some((x) => x.res.urgeFailed) ? `
    - PCは、しようとしたことをできていない（上の「目的が果たせた所まで書ききる」は当てはまらない）。そのあいだに、相手やまわりが何をしたかを書いて、場面を動かす。` : ''}${tie ? `
    - 互角で負けた判定がある。相手も無傷では済ませず、ほしがっていた物の一部だけは、かなえる。` : ''}${parted.length ? `
@@ -693,11 +705,11 @@ ${s.ending ? `   - この行動で冒険は終わる。本文のすぐあとに�
    即興で起きたことは、次の形で書く（用意のある物で足りるなら使わない。1回に書けるのは、learn・newItem・placeNow がそれぞれ2つまで、newNpc が${LIMIT.npc.once}人まで、npcNow が${LIMIT.now.once}つまで）。
    {"learn":"PCがはっきり知った事実（用意の手がかりにないもの。あとで役に立ち、これからも変わらないことだけを、1文で）"}
    {"outdated":"「もう知っていること」のid"}（事情が変わって、もう当てはまらなくなった。いくつでも）
-   {"newNpc":{"name":"名前","stranger":"名乗る前の呼び名","kind":"person か monster","public":"見た目と、していること","secret":"隠していること","motivation":"何をしたいか","knows":["知っていること"],"attitude":"neutral","strength":"weak | normal | strong | crowd（大勢の一まとまり）"}}（用意のない人や獣が現れた。連れて歩く獣も、品ではなくこちら）
+   {"newNpc":{"name":"名前","role":true（呼び名だけの人のとき）,"stranger":"名乗る前の呼び名","kind":"person か monster","public":"見た目と、していること","secret":"隠していること","motivation":"何をしたいか","knows":["知っていること"],"attitude":"neutral","strength":"weak | normal | strong | crowd（大勢の一まとまり）"}}（用意のない人や獣が現れた。連れて歩く獣も、品ではなくこちら）
    {"npcComes":"ここにいない人のid"}（すでにいる人が、ここへ来た）
    {"npcFollows":"その場のNPCのid","value":true}（好意的な相手が、PCについてくるようになった。ここで待たせる・別れるなら false）
    {"npcNow":"NPCのid","public":"いまの見た目","secret":"…","motivation":"…"}（人の様子や思惑が変わった。変わった欄だけ。居場所は変わらない。PCが知ったことと食い違わせない）
-   {"placeNow":"この場所の、変わった所","secret":"…"}（壊れた、燃えた、人が集まったなど。もとの説明のあとに「いまは、…」と足され、前に足した分とは置きかわる。そこにいる人の様子は npcNow に書く。ほかの場所なら "at":"場所のidか名前" を足す）
+   {"placeNow":"この場所の、変わった所","secret":"…"}（壊れた、燃えた、人が集まったなど。もとの説明のあとに「いまは、…」と足され、前に足した分とは置きかわるので、まだ続いていること（焚き火、人だかり）も入れて書く。そこにいる人の様子は npcNow に書く。ほかの場所なら "at":"場所のidか名前" を足す）
    {"held":"縄で柱につながれている"}（PCが捕まった・縛られた・閉じこめられた。抜け出すまで、移動できなくなる。放された・助け出されたら false）
    {"time":"${TIMES.slice(1).join(' | ')}"}（食事や仕事や待つことで時間がたち、時刻がそこまで進んだ。忘れずに書く。翌朝になるのは、休んだときだけ）
    {"newItem":"品の名前","note":"どんな物か"}（話の中で手に入れた物。数値の効き目はない。縄や懐中電灯のような決まった品と同じ名前なら、その品として渡る。銀貨20枚を超える決まった品は、判定に成功して手に入れたときだけ、1回に1つ、150枚の品まで。値段表にない品を店で買うなら、代金を money で引けばよい）

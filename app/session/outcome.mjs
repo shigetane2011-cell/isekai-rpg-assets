@@ -4,7 +4,7 @@
 import { partyOf, isParty, presentNpcs, follows, exitsOf, npcDef, currentLocation, neededFoe, pcCombat } from '../../engine/resolve.mjs';
 import { derivedValues, skillDef } from '../../engine/points.mjs';
 import { parseDice } from '../../engine/dice.mjs';
-import { coins } from '../../engine/gear.mjs';
+import { coins, moneyWent } from '../../engine/gear.mjs';
 import { callings, nameNow } from '../../engine/chronicle.mjs';
 import { conditionName } from './prompts.mjs';
 import { WHY_STOP } from '../../engine/steps.mjs';
@@ -244,7 +244,7 @@ function changes(rules, was, s, eff, told, here = was) {
     for (const k of old.keepsakes ?? []) if (!(pc.keepsakes ?? []).some((x) => x.name === k.name && x.scenarioId === k.scenarioId)) add(`${to}${k.name}を手放した`);
     const money = (pc.money ?? 0) - (old.money ?? 0);
     const bills = (eff?.applied ?? []).filter((x) => 'money' in x && x.for && (!party || (x.to ?? s.actor) === id)); // 何の代金かが分かるものは、分けて書く
-    if (money && bills.reduce((n, x) => n + x.money, 0) === money) bills.forEach((x, i) => add(`${to}${x.for}：${coins(s.world, Math.abs(x.money))}${x.money > 0 ? 'を受け取った' : 'を払った'}${i === bills.length - 1 ? `（残り ${coins(s.world, pc.money ?? 0)}）` : ''}`, x.money > 0 ? 'good' : ''));
+    if (money && bills.reduce((n, x) => n + x.money, 0) === money) bills.forEach((x, i) => add(`${to}${x.for}：${coins(s.world, Math.abs(x.money))}${moneyWent(x.money, x.for)}${i === bills.length - 1 ? `（残り ${coins(s.world, pc.money ?? 0)}）` : ''}`, x.money > 0 ? 'good' : moneyWent(x.money, x.for) === 'を失った' ? 'bad' : ''));
     else if (money) add(`${to}${coins(s.world, Math.abs(money))}${money > 0 ? 'を受け取った' : 'が減った'}（残り ${coins(s.world, pc.money ?? 0)}）`, money > 0 ? 'good' : '');
   }
   for (const id of s.revealedClues) {

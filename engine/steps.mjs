@@ -2,7 +2,7 @@
 // GMは続きの段を then に並べて返す。ここでは、行き先までの道をつなぎ、形とルールを確かめ、選び直しになる所で止める。
 // サイコロ・危険・敵の手番は、段ごとに resolve.mjs がふだんどおり扱う。画面にも保存先にも触れない。
 import {
-  sanitizeAdjudication, resolveAction, runEvents, blankResult, exitsOf, presentNpcs, cluesHere, follows, isParty, hasHostile, standing, moveTo, partyOf, release,
+  sanitizeAdjudication, resolveAction, runEvents, blankResult, exitsOf, presentNpcs, cluesHere, cluesToldOf, follows, isParty, hasHostile, standing, moveTo, partyOf, release,
 } from './resolve.mjs';
 import { evalCond } from './cond.mjs';
 import { derivedValues } from './points.mjs';
@@ -44,13 +44,13 @@ export function stepName(s, adj) {
   return exitsOf(s).find((x) => x.to === adj.move.to && (x.open || x.hidden === false))?.label ?? '続きの行動'; // まだ見つけていない道の名前は出さない
 }
 
-/** 離れた場所への移動を、出口を1つずつ通る段に分ける。途中の段には hop の印を付ける。道がなければそのまま返し、点検に任せる。 */
-function hops(s, raw) {
+/** 離れた場所への移動を、出口を1つずつ通る段に分ける。途中の段には hop の印を付ける。道がなければそのまま返し、点検に任せる。判定に成功した続きで、わざと別の道を行くなら（via）、分けずに直に着く。 */
+function hops(s, raw, rolled = false) {
   if (raw?.kind !== 'move' || s.clash) return [raw];
   const to = placeTo(s, raw.move) ?? String(raw.move?.to);
   if (exitsOf(s).some((x) => x.to === to && x.open)) return [{ ...raw, move: { ...raw.move, to } }];
   const way = reachable(s).find((x) => x.id === to)?.path;
-  if (!way) return [raw];
+  if (!way || (rolled && raw.move.via && !lastPlace(s, to))) return [raw];
   const { power, urges, breaksPact, used, satisfies, cast, ...rest } = raw; // 添えた力や、欠点の衝動は、最初の一歩にだけはたらく。着いた先に出てくる人は、最後の一歩で
   return way.map((id, i) => ({ ...rest, ...(i ? {} : { power, urges, breaksPact, used, satisfies }), ...(i < way.length - 1 ? { summary: '', sets: undefined, hop: true } : { cast }), move: { to: id, ...(raw.move.with ? { with: raw.move.with } : {}), ...(raw.move.without && !i ? { without: raw.move.without } : {}) } }));
 }
@@ -62,11 +62,11 @@ function supposing(rules, s, adj) {
   if (adj.made) install(v, adj.made);
   if (adj.kind === 'move') { moveTo(v, adj.move.to, adj.move.with, adj.move.without); res.moved = adj.move.to; }
   for (const f of adj.sets ?? []) v.flags[f] = true;
-  if (adj.frees) release(v, adj.frees);
+  if (adj.frees) { release(v, adj.frees); v.loosed = adj.frees; }
   for (const x of adj.trade?.buy ?? []) gain(rules, v.pc, x.id, x.qty, false);
   const foe = adj.attack?.target ?? (adj.spell?.form === 'attack' ? adj.spell.target : null);
   if (v.npcs[foe]) v.npcs[foe].status = 'defeated'; // 倒せなければ、そこで止まる（whyStop）
-  if (adj.check?.clue) { const c = cluesHere(v).find((x) => x.id === adj.check.clue); if (c?.setsFlag) v.flags[c.setsFlag] = true; }
+  if (adj.check?.clue) { const c = [...cluesHere(v), ...cluesToldOf(v)].find((x) => x.id === adj.check.clue); if (c?.setsFlag) v.flags[c.setsFlag] = true; }
   try { runEvents(rules, v, res, () => 0.5); } catch { /* 下書きなので、出来事が進められなくても、そのまま点検へ */ }
   return v;
 }
@@ -97,7 +97,7 @@ export function sanitizeSteps(rules, s, raw, { lenient = false } = {}) {
   const add = (r) => {
     if (r.kind === 'move' && v.pc.state.held && ![first.adj, ...steps].some((x) => x.frees)) { // 抜け出す判定のつもりで、印（frees）を書き忘れたもの
       const last = [first.adj, ...steps].at(-1);
-      if (ROLLED.includes(last.kind)) { last.frees = partyOf(v).filter((x) => x.pc === v.pc).map((x) => x.id); release(v, last.frees); }
+      if (['check', 'contest'].includes(last.kind)) { last.frees = partyOf(v).filter((x) => x.pc === v.pc).map((x) => x.id); release(v, last.frees); }
     }
     const { adj, problems } = inspect(v, tried ? { ...r, urges: [] } : r, rolled);
     if (problems.length || !adj) {
@@ -121,7 +121,7 @@ export function sanitizeSteps(rules, s, raw, { lenient = false } = {}) {
     if (!r || typeof r !== 'object' || ['ooc', 'refuse'].includes(r.kind)) break;
     if (n >= most || (rested && isParty(s))) { cut(r, '', rested ? 'rest' : 'long'); break; } // 卓では、休んだら一区切り（ほかの人にも、したいことがあるため）
     if (rested) n = most - 1; // 1人なら、休んだあとに、目的の一歩だけは続けてよい
-    ok = hops(v, own(r)).every(add);
+    ok = hops(v, own(r), rolled).every(add);
     n += 1;
   }
   return { adj: steps.length ? { ...first.adj, then: steps } : first.adj, problems: [], later };

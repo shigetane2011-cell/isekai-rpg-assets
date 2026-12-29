@@ -86,6 +86,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   const states = [was]; // 段ごとの、前の状態
   let here = was; // いまの場所に着いたときの状態。そこにいる人や道の変化を調べるのに使う
   let stopped = null;
+  let owed = false; // 失うものを払って先へ進んでいるので、この先に閉じた道があれば、よけて通れるか
   for (let step = first; step; step = more.shift()) {
     const tried = done.findLast((x) => ROLLED.includes(x.adj.kind));
     if (step.ways && !ROLLED.includes(step.kind) && tried && !won(tried)) { // 別のやり方で節目を成り立たせるのは、その手前の判定がうまくいったときだけ
@@ -117,11 +118,13 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     if (more.length) {
       const paid = paidFor(step, res); // 失うものと引きかえに、先へ進む
       const bound = paid && step.frees ? structuredClone(s) : null;
-      if (paid) more[0] = squeeze(s, more[0]);
+      owed ||= paid;
+      const next = owed ? squeeze(s, more[0]) : more[0];
       if (bound) release(s, step.frees);
-      const why = signal?.aborted ? 'over' : whyStop(rules, from, s, step, res, more[0], { told: texts.length, seen, secret, rolled: paid || done.some(won) });
+      const why = signal?.aborted ? 'over' : whyStop(rules, from, s, step, res, next, { told: texts.length, seen, secret, rolled: owed || done.some(won) });
       if (why && bound) s = bound; // 進めないなら、捕まったまま
       if (!why && paid) res.paid = step.anyway;
+      if (!why && next !== more[0]) { more[0] = next; owed = false; }
       if (why) { stopped = { why, left: more.filter((x) => !x.hop).map((x) => stepName(s, x)).filter(Boolean) }; break; }
     }
     seen.add(s.location);

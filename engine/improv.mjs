@@ -41,33 +41,46 @@ const nearest = (s, list, at = [s.location]) => list.find((n) => s.npcs[n.id]?.s
 const called = (s, w) => s.scenario.npcs.filter((n) => same(n.name, w) || (n.stranger && same(n.stranger, w)));
 /** idか名前（名乗る前の呼び名も）から、用意のある人や魔物を見つける。 */
 export const personOf = (s, q) => { const w = text(q, 60); return w ? s.scenario.npcs.find((n) => n.id === w) ?? nearest(s, called(s, w)) : null; };
-/** 役目や見た目で呼んでいるだけの名前（村人、警備員、隣の男）。よそにも、同じ呼び名の別人がいる。 */
-const ROLE = new RegExp(`(?:${[
-  '[員客兵番官隊者師達衆]', 'たち|ども|連中|仲間|一味|一団|群れ|野次馬|群衆|人々', '[村町隊団店局部課係船会社番班校署所組頭族酋駅市学院園館室艦機]長|番頭|女将|主人|店主|亭主|家主|地主|坊主',
-  '[村町商旅老詩役職狩番住隣軍浪病囚芸武巨]人|(?:管理|案内|見物|使用|仲介|通行|世話|料理|怪我|けが|付き添い|雇い|目撃|密売|代理|支配|保証)人',
-  '(?:^|[のいたなるん大])[男女娘子母父兄弟姉妹婆爺]|[母父]親|息子|子ども|子供|赤ん坊|少年|少女|青年|若者|老婆|老爺', '屋さん|(?:^|[おのなたい])(?:婆|爺|ばあ|じい|ば|じ|姉|兄|母|父|奥)(?:さん|ちゃん|さま|様)|おっちゃん',
-  '(?:兵|騎|戦|剣|弁護|消防|修道|魔導|魔術|力|棋|運転|税理)士|博士|(?:盗|山|海|馬)賊|野盗|僧侶|神父|司祭|司教|巫女|(?:^|[のな国女魔大帝])王|王子|王女|(?:^|[のな])姫|貴族|領主|記者|先生|学生|生徒|巡査|刑事|警察',
+/** 名前につく肩書き。「ガルド隊長」のように人の名前についていれば、その人の名前とみなす。 */
+const TITLE = '[村町隊団店局部課係船会社番班校署所組頭族酋駅市学院園館室艦機]長|先生|教授|博士|神父|司祭|司教|僧侶|王|女王|王子|王女|姫|公爵|伯爵|男爵|騎士|刑事|巡査|警部|警官|記者|親方|親分|棟梁|番頭|女将|主人|店主|亭主|大家|隊員|兵士?|番?兵|医師|弁護士';
+/** 肩書きの前にあっても、人の名前ではない言葉。 */
+const GROUP = '消防|警備|警察|救助|救急|自衛|自警|騎士|傭兵|衛兵|守備|親衛|護衛|近衛|見回り|探検|調査|捜索|討伐|開拓|盗賊|山賊|海賊|商人?|町内会|生徒会|研究|配信|新聞|雑誌|テレビ|週刊誌|高校|中学|小学|大学|酒場|宿屋?|食堂|料理|鍛冶|ギルド|工房|漁師|石工|大工|門番|見張り|見習い|新人|若手|年寄り|ベテラン|国|城|村|町|女|男|若|老|大|小|副|元|前|新|敵|味方|王国|帝国';
+/** 役目や見た目で呼んでいるだけの言葉。名前の終わりがこれなら、呼び名とみなす。 */
+const ROLE = [
+  '[^ァ-ヶー][員客官]|[衛門番警歩騎傭新水敵味守哨老]兵|[漁猟医教牧調絵占庭石薬]師|者|番|衆|用心棒|頭領|馬丁|(?:^|[のいたな])[客頭嬢坊]|怪我人|けが人|たち|ども|連中|仲間|一味|一団|一行|群れ|野次馬|群衆|人々|人影|影|幽霊|亡霊',
+  '[村町商旅老詩役職狩番住隣軍浪病囚芸武巨住地客達]人|(?:管理|案内|見物|使用|仲介|通行|世話|料理|怪我|けが|付き添い|雇い|目撃|密売|代理|支配|保証)人|[農村町住市島漁国]民|(?:高校|大学|中学|小学|留学|門下|研究|転校)生|[門守護近]衛|看守|武士|部下|手下|子分|追っ手|刺客|密偵|斥候|受付|執事|給仕|侍女|女中|下男|助手|司書|秘書|奴隷|捕虜|人質|黒服|地主|家主|坊主',
+  '[の若大老美赤黒白金銀髪髭毛服目い][男女娘母父兄弟姉妹婆爺人]|の子|(?:^|の)[婆爺]|[なたる][男女娘子人]|[母父]親|息子|子ども|子供|赤ん坊|少年|少女|青年|若者|老婆|老爺|老女|老夫婦|夫婦|親子|兄弟|姉妹|双子|家族',
+  '屋さん|(?:お|[のなたい]お?)(?:婆|爺|姉|兄|母|父|奥|客|嬢|坊)(?:さん|ちゃん|さま|様)|お(?:ばあ|じい|ば|じ)(?:さん|ちゃん|さま|様)|おっちゃん|おっさん|おやじ',
+  '(?:剣|消防|修道|魔導|魔術|力|棋|運転|税理|操縦|整備)士|運転手|操縦手|(?:盗|山|海|馬)賊|野盗|泥棒|強盗|巫女|魔女|修道女|貴族|領主|学生|生徒',
   '[ァ-ヶーぁ-ん]屋|(?:酒|花|肉|魚|八百|宿|薬|本|米|服|靴|床|鍛冶|道具|武器|防具|情報|飯|茶|質|両替|材木)屋',
-  'ガードマン|スタッフ|マスター|オーナー|ボス|リーダー|ドライバー|ウェイター|ウェイトレス|バーテンダー|メイド|コック|シェフ|[レリ]ポーター|アナウンサー|キャスター|カメラマン|ディレクター|プロデューサー|マネージャー|サラリーマン|ホームレス|シスター|ハンター|ヤンキー|チンピラ|ヤクザ|パイロット|ナース|ドクター|コーチ|ファン|アイドル|カップル|グループ|ママ|パパ|メンバー|バイト',
-].join('|')})$`);
-/** 名前で見分けられる人か。用意のある人、名乗る前の呼び名がある人、人の名前が付いている人。作り足した「ゴブリン」や「警備員」は、同じ呼び名の別の者がいてよい。 */
+  '[一-龠々][ぁ-ん]{0,3}[りいきぎち]', // 見張り、船乗り、魔法使い、賞金稼ぎ、酔っぱらい
+].join('|');
+/** 前に片仮名が続かないときだけ、役目とみなす言葉（「ステファン」は人の名前）。 */
+const KANA = 'ガードマン|スタッフ|マスター|オーナー|ボス|リーダー|ドライバー|ウェイター|ウェイトレス|バーテンダー|メイド|コック|シェフ|[レリ]ポーター|アナウンサー|キャスター|カメラマン|ディレクター|プロデューサー|マネージャー|サラリーマン|ホームレス|シスター|ハンター|ヤンキー|チンピラ|ごろつき|ヤクザ|パイロット|ナース|ドクター|コーチ|ファン|アイドル|カップル|グループ|ママ|パパ|メンバー|バイト';
+const CALLED = [new RegExp(`(?:^|.)(?:${ROLE})$`), new RegExp(`(?:^|[^ァ-ヶー])(?:${KANA})$`), new RegExp(`(?:^|[のいたなる]|${GROUP})(?:${TITLE})$`), new RegExp(`^(?:${ROLE})$`)];
+/**
+ * 名前で見分けられる人か。用意のある人、名乗る前の呼び名がある人、人の名前が付いている人。作り足した「ゴブリン」や「警備員」は、同じ呼び名の別の者がいてよい。
+ * 呼び名だけの人には、GMが role の印を付ける。印がなければ、名前の形で見分ける。
+ */
 export function isNamed(n) {
   if (!n.made || n.stranger) return true;
+  if (n.role || n.kind === 'monster') return false;
   const plain = n.name.replace(/[\sA-Za-zＡ-Ｚ0-9０-９①-⑳甲乙丙]+$/, '') || n.name;
-  return n.kind !== 'monster' && ![plain, plain.replace(/(さん|さま|様|くん|君|ちゃん)$/, '')].some((x) => ROLE.test(x));
+  return ![plain, plain.replace(/(さん|さま|様|くん|君|ちゃん)$/, '')].some((x) => CALLED.some((re) => re.test(x)));
 }
 /** 出口を1つ通るだけで行き来できる場所か。 */
 const beside = (s, a, b) => a === b || !!placeOf(s, a)?.exits?.some((x) => x.to === b);
 /**
  * GMが「この人を出す」と書いた相手が、もういる人なら、その人。at は現れる場所。
- * 見た目まで書いて新しく作ろうとしているなら、同じ名前でも、同じ場所にいる者か、名前で見分けられる人のときだけ本人とみなす。
+ * 見た目まで書いて新しく作ろうとしているなら、同じ名前でも、そこにいる者か、一緒に来る者か、名前で見分けられる人のときだけ本人とみなす（見張りを抜けて入った先の「見張り」は、別の人）。
  * 名前で見分けられる人が死んでいれば、それも本人とみなして、出てこられないと断る（同じ名前の別人として、生き返らせない）。
  */
+const comesAlong = (n, rt, s) => !!rt.tamed || (rt.follows ?? (!!n.follow && evalCond(n.follow, s.flags)));
 function castOf(s, x, at) {
   if (typeof x === 'string' || x?.npc || x?.id) return personOf(s, x?.npc ?? x?.id ?? x);
   const list = called(s, text(x?.name, 60));
   if (!text(x?.public, 200)) return nearest(s, list, [at, s.location]);
-  const here = list.filter((n) => s.npcs[n.id]?.status === 'active' && [at, s.location].includes(s.npcs[n.id].location));
+  const here = list.filter((n) => { const rt = s.npcs[n.id]; return rt?.status === 'active' && (rt.location === at || (rt.location === s.location && comesAlong(n, rt, s))); });
   return nearest(s, here.length ? here : list.filter(isNamed), [at, s.location]);
 }
 
@@ -88,28 +101,29 @@ function draftPerson(s, x, id, along = []) {
   const stranger = text(raw.stranger, 24);
   return {
     def: {
-      id, name, kind: monster ? 'monster' : 'npc', made: strong ? 'strong' : true, ...(stranger && !same(stranger, name) ? { stranger } : {}),
+      id, name, kind: monster ? 'monster' : 'npc', made: strong ? 'strong' : true, ...(stranger && !same(stranger, name) ? { stranger } : {}), ...(raw.role === true ? { role: true } : {}),
       public: text(raw.public, 200) || name, secret: text(raw.secret, 240) || null, motivation: text(raw.motivation, 160) || null,
       knows: [raw.knows ?? []].flat().map((x) => text(x, 160)).filter(Boolean).slice(0, 4),
       attitude: ATTITUDES.includes(raw.attitude) ? raw.attitude : 'neutral',
-      statblock: { ...body, attacks: [{ name: text(raw.attack, 16) || (monster ? '牙' : '拳'), skill, damage, reach: ['engaged'] }], skills: {}, tags: monster ? ['animal'] : ['human'] },
+      statblock: { ...body, attacks: [{ name: text(raw.attack, 16) || (monster ? '体当たり' : '拳'), skill, damage, reach: ['engaged'] }], skills: {}, tags: monster ? ['animal'] : ['human'] },
       ...(Object.keys(FACES).includes(raw.face) && !monster ? { face: raw.face } : {}),
     },
   };
 }
 
-/** 新しい場所。いまの場所（from）と行き来できる。{ place, label } か { why }。 */
-function draftPlace(s, raw, from) {
+/** 新しい場所。いまの場所（from）と行き来できる。隣り合う場所（near）が書いてあれば、いま行ける所にかぎって、そことも行き来できる。{ place, label } か { why }。 */
+function draftPlace(s, raw, from, canGo) {
   const name = text(raw?.name, 30);
   if (!name) return { why: '作り足す場所に、名前（place の name）がない' };
   if (!text(raw.public, 300)) return { why: `「${name}」に、着いたときに見えるもの（place の public）がない` };
   const id = nextId('place', s.scenario.locations);
+  const near = [...new Set([raw.near ?? []].flat().map((q) => placeTo(s, { to: typeof q === 'string' ? q : '' })))].filter((to) => to && to !== from && canGo(to) && !lastPlace(s, to)).slice(0, 2);
   const scene = scenesOf(s).includes(raw.background) ? raw.background : placeOf(s, from)?.background;
   return {
     place: {
       id, name, made: true, public: text(raw.public, 300), secret: text(raw.secret, 300) || null, ...(scene ? { background: scene } : {}), npcs: [],
       clues: [raw.clues ?? []].flat().map((x) => text(x?.text ?? x, 160)).filter(Boolean).slice(0, 2).map((t, i) => ({ id: `${id}_c${i + 1}`, text: t, made: true })),
-      exits: [{ to: from, label: text(raw.back, 30) || `${placeOf(s, from)?.name ?? '前の場所'}へ戻る`, made: true }],
+      exits: [{ to: from, label: text(raw.back, 30) || `${placeOf(s, from)?.name ?? '前の場所'}へ戻る`, made: true }, ...near.map((to) => ({ to, label: `${placeOf(s, to).name}へ`, made: true }))],
     },
     label: text(raw.label, 30) || `${name}へ`,
   };
@@ -187,11 +201,11 @@ export function improvise(s, raw, { rolled = false, canGo = () => false, tally =
         if (lastPlace(s, to)) problems.push(`「${known.name}」は話の終わりの場所で、用意された道でだけ着く。途中で立ち寄るなら、別の名前の新しい場所として作る`);
         else if (rolled) made.link = { to, label: text(raw.move.via, 30) || `${known.name}へ` };
         else problems.push(`「${known.name}」へは、まだ通れない。別のやり方で行くなら、先に判定のある段（check など）を置き、その続きの move に via を書く`);
-      }
+      } else if (rolled && text(raw.move.via, 30) && !(placeOf(s, s.location)?.exits ?? []).some((x) => x.to === to && evalCond(x.condition, s.flags)) && !lastPlace(s, to)) made.link = { to, label: text(raw.move.via, 30) }; // 途中の場所を、わざとよけて行く
     } else if (known) problems.push(`いまいる場所が「${known.name}」である`);
     else if (asked && (countMade(s.scenario.locations) >= LIMIT.place.all || tally.place >= LIMIT.place.once)) problems.push(tally.place ? '1回の行動で作れる場所は1つまで。続きは次の行動に回す' : 'この冒険で作り足せる場所は、もういっぱい。すでにある場所のどれかで話を進める');
     else if (asked) {
-      const { place, label, why } = draftPlace(s, typeof raw.move.place === 'string' ? { name: raw.move.place } : raw.move.place, s.location);
+      const { place, label, why } = draftPlace(s, typeof raw.move.place === 'string' ? { name: raw.move.place } : raw.move.place, s.location, canGo);
       if (why) problems.push(why); else { Object.assign(made, { place, label }); to = place.id; tally.place = 1; }
     }
   }
@@ -228,7 +242,10 @@ export function install(s, made) {
   /** 出口を足す。同じ行き先の、まだ通れない出口があれば置き換える。 */
   const open = (loc, exit) => { loc.exits = [...(loc.exits ?? []).filter((x) => x.to !== exit.to), { ...exit, made: true }]; };
   if (made.place) {
-    if (!placeOf(s, made.place.id)) sc.locations.push(structuredClone(made.place));
+    if (!placeOf(s, made.place.id)) {
+      sc.locations.push(structuredClone(made.place));
+      for (const x of made.place.exits) if (x.to !== here.id && placeOf(s, x.to)) open(placeOf(s, x.to), { to: made.place.id, label: `${made.place.name}へ` });
+    }
     open(here, { to: made.place.id, label: made.label });
   }
   if (made.link) {
@@ -386,7 +403,7 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     const next = text(e.plan?.next, 240);
     const open = Array.isArray(e.plan?.open) ? e.plan.open.map((x) => text(x, 60)).filter(Boolean).slice(0, 6) : null; // 片づけば、空の列で書いてくる
     if (!aim && !next && !open) return { why: '手帳が空' };
-    s.plan = { ...(s.plan ?? {}), ...(next ? { next } : {}), ...(open ? { open } : {}), ...(aim ? { aims: { ...(s.plan?.aims ?? {}), [s.actor ?? 'pc']: aim } } : {}) };
+    s.plan = { ...(s.plan ?? {}), ...(next ? { next } : {}), ...(open ? { open } : {}), ...(aim ? { aims: { ...(s.plan?.aims ?? {}), [s.actor ?? 'pc']: aim }, aimAt: { ...(s.plan?.aimAt ?? {}), [s.actor ?? 'pc']: s.location } } : {}) };
     return { applied: { plan: true } };
   }
   if ('offerEnding' in e) {
