@@ -200,6 +200,7 @@ function overlap(a, b) {
 
 /** 文 t の中で、言葉 w が出てくる場所。1文字の言葉（猫、船など）は、「日本」の「本」のような熟語の一部を拾わないように、前後が漢字でないときだけ数える。 */
 function places(t, w) {
+  if (!w) return []; // 名前の空いた物は、どこにもない
   const kanji = (c) => KANJI.test(c ?? '');
   const at = [];
   for (let i = t.indexOf(w); i >= 0; i = t.indexOf(w, i + 1)) if (w.length > 1 || !(kanji(t[i - 1]) || kanji(t[i + 1]))) at.push(i);

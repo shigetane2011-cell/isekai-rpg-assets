@@ -118,7 +118,8 @@ function takeBack(now, given, was) {
     for (const id of Object.keys(now[k])) if ((now[k][id] ?? 0) === (given[k][id] ?? 0)) { if (was[k][id] === undefined) delete out[k][id]; else out[k][id] = was[k][id]; }
   }
   for (const k of ['traits', 'reincarnation']) out[k] = now[k].flatMap((e) => (given[k].some((x) => entryKey(x) === entryKey(e)) ? was[k].filter((x) => x.id === e.id) : [e]));
-  // 残した技能や力の前提になる特徴は、AIが足したものでも残す
+  // 残した技能のもとになる力（前世の知識）と、残した技能や力の前提になる特徴は、AIが足したものでも残す
+  out.reincarnation.push(...now.reincarnation.filter((e) => out.skills[e.customSkillId] > 0 && !out.reincarnation.some((x) => x.id === e.id)));
   const needs = [...Object.keys(out.skills).filter((id) => out.skills[id] > 0).map((id) => skillDef(state.rules, now, id)?.requires), ...out.reincarnation.map((e) => state.rules.reincarnation.get(e.id)?.requiresTrait)];
   out.traits.push(...now.traits.filter((e) => needs.includes(e.id) && !out.traits.some((x) => x.id === e.id)));
   out.customSkills = now.customSkills.filter((x) => out.reincarnation.some((e) => e.customSkillId === x.id));
