@@ -1,6 +1,6 @@
 // ポイント計算とキャラクター検証。ルールデータ（data/rules/*.json）を受け取り、
 // コストと技能値を計算する。AIはここで決まった数値を変えられない。
-import { activeGear } from './gear.mjs';
+import { modGear } from './gear.mjs';
 
 const TIERS = ['easy', 'average', 'hard'];
 
@@ -67,9 +67,10 @@ export function detailText(rules, def, entry) {
   return targetsOf(rules, def)?.find((t) => t.id === entry.detail)?.name ?? entry.detail ?? '';
 }
 
-/** 特徴1つのコスト。options / cost + costPerLevel * level のどちらか。 */
+/** 特徴1つのコスト。options / cost + costPerLevel * level のどちらか。選ぶ物をまだ選んでいなければ（option が空）0。 */
 export function traitCost(def, entry) {
   if (def.options) {
+    if (entry.option === '') return 0;
     const opt = def.options.find((o) => o.id === entry.option);
     if (!opt) throw new Error(`${def.name}: 選択肢 "${entry.option}" がありません`);
     return opt.cost;
@@ -167,7 +168,7 @@ export function derivedValues(rules, ch) {
     }
   }
   // 身に着けている品（ゆかりの品など）
-  for (const { def } of activeGear(rules, ch)) {
+  for (const { def } of modGear(rules, ch)) {
     for (const [k, n] of Object.entries(def.mods ?? {})) if (k in v) v[k] += n;
   }
   // 冒険中の反動や一時的な強化（engine/powers.mjs の印）

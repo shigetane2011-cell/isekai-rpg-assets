@@ -39,7 +39,9 @@ app/               画面のコード
     propose.mjs        AIに頼む所（経緯の空欄、能力と持ち物、おまかせ）。suggest.mjs は依頼文と、返ってきた案の点検
     summary.mjs        集計、確認事項から直す欄への移動、保存と出発のボタン
     library.mjs        保存したキャラクターの一覧と削除
-    fate.mjs           転生ガチャ　lists.mjs・gear.mjs・records.mjs：選ぶ欄、装備の欄、冒険の記録の欄
+    fate.mjs           転生ガチャ
+    lists.mjs          能力値・技能・特徴・転生技能の欄　gear.mjs：装備の欄　records.mjs：冒険の記録の欄
+    picks.mjs          選ぶ欄の共通の部品　words.mjs：言い換え表と検索　advice.mjs：おすすめと値の内訳
   session/           冒険画面
     main.mjs           画面の組み立て（冒険の一覧、1人用の進行、描き直し）
     turn.mjs           行動1回分の進行（裁定 → 解決 → 描写）。1人用と複数人で共通

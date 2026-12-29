@@ -47,7 +47,7 @@
 `kind` は `advantage`（有利）、`disadvantage`（欠点）、`reincarnation`（転生技能）のいずれか。コストは次の2形のどちらか一方で書く。
 
 - **固定またはレベル制**：コストは `cost + costPerLevel × レベル`。固定なら `cost` だけを書く。魔法適性のように「基本5pt＋1レベル10pt、レベル0から」というものは、`cost` と `costPerLevel` の両方を書き、`minLevel: 0` にする。
-- **選択式**：`options: [{ id, label, cost }]`。
+- **選択式**：`options: [{ id, label, cost }]`。付けたばかりで選んでいない間は、キャラクターの側の `option` を空文字にする。選ぶまで0ポイントで効き目もなく、点検でエラーになる。
 
 `chosenSkill` と `skillCostTier` は、対象を選ぶまで効かない。`detail` には技能や分類の **id** を入れ、選んでいなければ点検でエラーになる（選択肢は `engine/points.mjs` の `targetsOf`、名前で書かれたものを id に直すのは `targetId`）。
 
@@ -91,7 +91,7 @@
 | `sense` | 行ける場所の先の危険を、足を踏み入れる前に知覚判定で知らせる（危険感知） | コード |
 | `narrative` | 数値を持たない効果 | AIが描写で扱う（説明文をそのままGMに渡すので、回数や条件は説明文に書く） |
 
-`power` の主な項目：`uses`（1つの冒険での回数）、`mp` / `hp` / `money`（支払い）、`bonus`（添えた行動への修正）、`skill`（力の判定に使う技能か能力値）、`target`（any／monster／defeated）、`resist`（相手の抵抗）、`onSuccess`（成功したときに起きることの列）、`backlash`（反動）、`versus`（PC相手のときの置き換え）、`when`（AIに渡す使いどころ）。帳簿（残り回数・支払い・印）は `engine/powers.mjs`、解決は `engine/resolve.mjs` が受け持つ。
+`power` の主な項目：`uses`（1つの冒険での回数）、`mp` / `hp` / `money`（支払い）、`bonus`（添えた行動への修正）、`skill`（力の判定に使う技能か能力値）、`target`（any／monster／defeated）、`resist`（相手の抵抗）、`onSuccess`（成功したときに起きることの列）、`backlash`（反動）、`versus`（PC相手のときの置き換え）、`when`（AIに渡す使いどころ）、`note`（`when` に指定の書き方が混じるとき、代わりに画面へ出す使いどころ）。帳簿（残り回数・支払い・印）は `engine/powers.mjs`、解決は `engine/resolve.mjs` が受け持つ。
 
 `against` に書ける言葉は `poison`（毒）・`disease`（病気）・`mind`（心を操る）・`fear`（恐怖）・`food`（傷んだ食べ物）・`weather`（悪天候）・`cold`（寒さ）・`magic`（魔法）・`dark`（暗がり）・`footing`（足場の悪さ）・`fall`（高い所から落ちる）・`numb`（体が痺れて動けなくなる）。`applies` に「抵抗」「耐える」「恐怖」と書いて `against` がないと、コードが振る判定に届かないので、点検でエラーになる。
 
@@ -161,6 +161,7 @@
 | `purse` / `carried` | 冒険から持ち帰ったお金と持ち物。これがあれば、買い物はこのお金でする |
 | `returned` | 持ち帰りが済んだ冒険のid。同じ冒険から2度は受け取らない。途中で抜けて戻った卓では、2度目の分に `+` を付けたidが入る |
 | `before` | 初めて冒険から帰ったときの特徴と転生技能。「作成時だけ」の決まりは、これと比べて確かめる |
+| `traits` の並び | ゆかりの品や呪われた品の武器を2つ以上持っているとき、先に並んでいるほうを手に持って冒険に出る（`engine/gear.mjs` の `outfit`） |
 | `traits[].lost` | ゆかりの品を失くしている印。効き目が止まる |
 | `gaveUp` | 失くして、あきらめた品の特徴。もう取れない |
 | `freed` / `pointsDebt` | 解けた呪いの特徴と、成長ポイントで返す残り |
