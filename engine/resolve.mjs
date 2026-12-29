@@ -1,9 +1,9 @@
 // セッションの解決エンジン。AIの裁定（ai-gm.md の形式）を受け取り、ダイス・ダメージ・移動・出来事・結末を確定させる。
 // AIは数値を決めない。ここで決まった結果だけが状態を変える。ブラウザ・Node 両対応の純粋なES module。
 import { check, rollDice, defaultRng } from './dice.mjs';
-import { buildRules, derivedValues, skillValue, skillDef, grantedTraits } from './points.mjs';
+import { buildRules, derivedValues, skillValue, skillDef, grantedTraits, chosenParry } from './points.mjs';
 import { worldExtension } from './validate.mjs';
-import { ownedEffect, usesLeft, markUsed, powersOf, whyNot, pay, addMark, rollMod, tickMarks, passNight, betterRoll } from './powers.mjs';
+import { ownedEffect, checkBonus, usesLeft, markUsed, powersOf, whyNot, pay, addMark, rollMod, tickMarks, passNight, betterRoll } from './powers.mjs';
 
 export const ATTR_IDS = ['st', 'dx', 'iq', 'ht', 'will', 'per'];
 const ATTR_NAME = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
@@ -249,13 +249,13 @@ export function pcCombat(rules, pc) {
   const weapon = weapons[0] ?? rules.equipment.get('unarmed');
   const shield = equipped.find((e) => e.kind === 'shield');
   const armor = equipped.filter((e) => e.kind === 'armor');
-  const dr = armor.filter((a) => a.location !== 'head').reduce((m, a) => Math.max(m, a.dr), 0);
-  const drHead = armor.filter((a) => a.location === 'head').reduce((m, a) => Math.max(m, a.dr), 0);
+  const dr = armor.filter((a) => a.location !== 'head').reduce((m, a) => Math.max(m, a.dr), 0) + d.dr;
+  const drHead = armor.filter((a) => a.location === 'head').reduce((m, a) => Math.max(m, a.dr), 0) + d.dr;
   const dodgePenalty = armor.reduce((s2, a) => s2 + (a.dodgePenalty ?? 0), 0);
   const dodge = d.dodge + dodgePenalty + (shield?.dodgeBonus ?? 0);
   const weaponSkill = skillValue(rules, pc, weapon.skill, d);
   const parry = weapon.ranged || weaponSkill === null ? null
-    : Math.floor(weaponSkill / 2) + 3 + d.parry + (weapon.id === 'quarterstaff' ? 1 : 0) + (weapon.skill === 'dagger' ? -1 : 0);
+    : Math.floor(weaponSkill / 2) + 3 + d.parry + chosenParry(rules, pc, weapon.skill) + (weapon.id === 'quarterstaff' ? 1 : 0) + (weapon.skill === 'dagger' ? -1 : 0);
   const shieldSkill = shield ? skillValue(rules, pc, 'shield', d) : null;
   const block = shieldSkill === null ? null : Math.floor(shieldSkill / 2) + 3 + (shield.blockBonus ?? 0) + d.block;
   return { derived: d, weapons, weapon, weaponSkill, dodge, parry, block, dr, drHead };
@@ -294,7 +294,7 @@ function usableSkill(rules, pc, id) {
   if (ATTR_IDS.includes(id)) return { ok: true };
   const def = skillDef(rules, pc, id);
   if (!def) return { ok: false, why: `技能 "${id}" は存在しない` };
-  if (skillValue(rules, pc, id) === null) return { ok: false, why: `${def.name}は未修得では使えない` };
+  if (skillValue(rules, pc, id) === null) return { ok: false, why: `${def.name}は習得していないので使えない` };
   return { ok: true };
 }
 
@@ -371,7 +371,7 @@ export function sanitizeAdjudication(rules, s, raw) {
     const scales = rules.core.magic.scales.map((x) => x.id);
     const school = String(sp.school);
     const sd = rules.skills.get(school);
-    if (!sd || !(sd.tags ?? []).includes('magic') || skillValue(rules, pc, school) === null) problems.push(`魔法 "${school}" は使えない（未修得か魔法適性がない）`);
+    if (!sd || !(sd.tags ?? []).includes('magic') || sd.cast === false || skillValue(rules, pc, school) === null) problems.push(`魔法 "${school}" は使えない（未習得か魔法適性がない）`);
     const scale = scales.includes(sp.scale) ? sp.scale : 'minor';
     const sc = rules.core.magic.scales.find((x) => x.id === scale);
     if (pc.state.mp < sc.mp) problems.push(`MPが足りない（必要 ${sc.mp}、残り ${pc.state.mp}）`);
@@ -588,11 +588,11 @@ function pcConsciousness(rules, s, pc, res, rng, by = null) {
   }
   if (hp <= -2 * max) { fall('dead'); return; }
   if (hp <= -max) {
-    const r = roll(rules, `${whose(s, pc)}死亡判定（体力）`, ht, rng);
+    const r = roll(rules, `${whose(s, pc)}死亡判定（体力）`, ht + checkBonus(rules, pc, 'survive'), rng);
     res.rolls.push(r);
     if (!r.success) { fall('dead'); return; }
   }
-  const r = roll(rules, `${whose(s, pc)}意識判定（体力）`, ht, rng);
+  const r = roll(rules, `${whose(s, pc)}意識判定（体力）`, ht + checkBonus(rules, pc, 'awake'), rng);
   res.rolls.push(r);
   if (!r.success) fall('unconscious');
 }
@@ -652,7 +652,7 @@ function woundPc(rules, s, id, raw, location, res, rng, opts) {
   const dmg = damagePc(rules, s, pc, raw, location, res, opts);
   const { hp: max, ht } = derivedValues(rules, pc);
   if (dmg > max * rules.core.combat.majorWoundRatio && pc.state.hp > 0) {
-    const r = roll(rules, `${whose(s, pc)}重傷の朦朧判定（体力）`, ht, rng);
+    const r = roll(rules, `${whose(s, pc)}重傷の朦朧判定（体力）`, ht + checkBonus(rules, pc, 'stun'), rng);
     res.rolls.push(r);
     if (!r.success) hinder(s, id, '大けがの朦朧', -4, res);
   }
@@ -746,7 +746,7 @@ function hostileTurns(rules, s, res, rng) {
         act.damageRoll = dmgRoll.rolls;
         const { hp: max, ht } = derivedValues(rules, pc);
         if (dmg > max * rules.core.combat.majorWoundRatio && pc.state.hp > 0) {
-          const r = roll(rules, `${whose(s, pc)}重傷の朦朧判定（体力）`, ht, rng);
+          const r = roll(rules, `${whose(s, pc)}重傷の朦朧判定（体力）`, ht + checkBonus(rules, pc, 'stun'), rng);
           res.rolls.push(r);
           if (!r.success) act.stunned = true;
         }
@@ -810,7 +810,7 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null) {
   // 欠点の衝動：失敗すると、その行動はとれない
   for (const id of reroll ? [] : adj.urges ?? []) {
     const u = urgeTraits(rules, pc).find((t) => t.id === id);
-    const r = roll(rules, `${whose(s, pc)}${u.name}の衝動（${ATTR_NAME[u.check]}）`, baseValue(rules, pc, u.check) + u.modifier, rng);
+    const r = roll(rules, `${whose(s, pc)}${u.name}の衝動（${ATTR_NAME[u.check]}）`, baseValue(rules, pc, u.check) + u.modifier + checkBonus(rules, pc, 'urge'), rng);
     res.rolls.push(r);
     if (!r.success) { res.urgeFailed = id; res.outcome = 'urge'; break; }
   }
@@ -1055,7 +1055,7 @@ function resolveKind(rules, s, adj, ctx) {
   } else if (adj.kind === 'rest') {
     const hostile = presentNpcs(s).some((n) => n.rt.attitude === 'hostile');
     if (hostile) { res.outcome = 'failure'; res.notes.push('敵がいるので休めない'); }
-    else { for (const x of partyOf(s)) restPc(rules, s, x.pc, adj.rest.kind === 'night', res); res.outcome = 'success'; }
+    else { for (const x of partyOf(s)) restPc(rules, s, x.pc, adj.rest.kind === 'night', res, rng); res.outcome = 'success'; }
   } else if (adj.kind === 'use_item') {
     const def = rules.equipment.get(adj.item.id);
     removeItem(pc, adj.item.id);
@@ -1110,7 +1110,7 @@ function healPc(rules, s, pc, amount, res) {
 }
 
 /** 休む。一晩なら、一晩で消えるもの（反動・真似た技能・作った物）も片づける。 */
-function restPc(rules, s, pc, night, res) {
+function restPc(rules, s, pc, night, res, rng) {
   if (pc.state.conditions.includes('dead')) return;
   if (night) {
     const gone = passNight(rules, pc);
@@ -1124,8 +1124,15 @@ function restPc(rules, s, pc, night, res) {
   const regen = ownedEffect(rules, pc, 'regen').map((x) => x.eff);
   const mult = Math.max(1, ...regen.map((e) => e.restMultiplier ?? 1));
   const hpWant = !night ? 0 : regen.some((e) => e.nightFull) ? d.hp : Math.floor(d.ht / 3) * mult;
-  const hpGain = Math.max(0, Math.min(hpWant, d.hp - pc.state.hp));
-  const mpGain = Math.max(0, night ? d.mp - pc.state.mp : Math.min(Math.floor(d.iq / 4), d.mp - pc.state.mp));
+  // 悪夢・不眠：よく眠れなかった夜は、戻る量が半分になる
+  const poor = new Set();
+  for (const { def, eff } of night ? ownedEffect(rules, pc, 'restless') : []) {
+    const r = roll(rules, `${whose(s, pc)}${def.name}（${ATTR_NAME[eff.check]}）`, d[eff.check], rng);
+    res.rolls.push(r);
+    if (!r.success) { poor.add(eff.lose); res.notes.push(`${subject(s, pc)}${def.name}でよく眠れなかった`); }
+  }
+  const hpGain = Math.max(0, Math.min(poor.has('hp') ? Math.floor(hpWant / 2) : hpWant, d.hp - pc.state.hp));
+  const mpGain = Math.max(0, night ? (poor.has('mp') ? Math.floor((d.mp - pc.state.mp) / 2) : d.mp - pc.state.mp) : Math.min(Math.floor(d.iq / 4), d.mp - pc.state.mp));
   pc.state.hp += hpGain;
   pc.state.mp += mpGain;
   if (hpGain) res.hpChanges.push({ ...hpOf(s, pc), delta: hpGain });
@@ -1276,7 +1283,7 @@ function enterLocation(rules, s, res, rng) {
     if (s.triggeredHazards.includes(hz.id)) continue;
     s.triggeredHazards.push(hz.id);
     const id = hz.check?.skill ?? 'per';
-    const v = (baseValue(rules, s.pc, id) ?? (derivedValues(rules, s.pc)[skillDef(rules, s.pc, id)?.attr] ?? 10) - 5) + (hz.check?.modifier ?? 0);
+    const v = (baseValue(rules, s.pc, id) ?? (derivedValues(rules, s.pc)[skillDef(rules, s.pc, id)?.attr] ?? 10) - 5) + (hz.check?.modifier ?? 0) + checkBonus(rules, s.pc, 'hazard');
     const r = roll(rules, `${hz.text}（${whose(s, s.pc)}${ATTR_LABEL(rules, s.pc, id)}）`, v, rng);
     res.rolls.push(r);
     res.hazards.push({ id: hz.id, text: hz.text, success: r.success });

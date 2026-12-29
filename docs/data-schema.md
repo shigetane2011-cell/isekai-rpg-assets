@@ -48,7 +48,11 @@
 - **固定またはレベル制**：コストは `cost + costPerLevel × レベル`。固定なら `cost` だけを書く。魔法適性のように「基本5pt＋1レベル10pt、レベル0から」というものは、`cost` と `costPerLevel` の両方を書き、`minLevel: 0` にする。
 - **選択式**：`options: [{ id, label, cost }]`。
 
+`chosenSkill` と `skillCostTier` は、対象を選ぶまで効かない。`detail` には技能や分類の **id** を入れ、選んでいなければ点検でエラーになる（選択肢は `engine/points.mjs` の `targetsOf`、名前で書かれたものを id に直すのは `targetId`）。
+
 欠点のコストは負の数で書く。内容を自分で書く必要があるもの（誓い、宿敵など）には `requiresDetail: true` をつける。他の特徴が前提のもの（魔力過多には魔法適性が要る）には `requiresTrait`、一緒に取れないものには `excludes`（idの配列）を書く。
+
+特徴と欠点の `group` は、登録票で絞り込むための分類（ファイル先頭の `groups` のid）。数値には関わらない。
 
 転生技能は、このほかに分類 `group`（ファイル先頭の `groups` のid）、元になった記事のチート `cheat: { name, note }`、PVPでの扱い `pvp` を持つ。相手のPCに効くものは `pvp` が必須。代償は説明文に「代償：…」と書く（画面はここで区切って色を変える）。装備で `summonOnly: true` のものは、技能で呼び出したときだけ手に入り、作成時には買えない。
 
@@ -60,9 +64,9 @@
 |---|---|---|
 | `skill` | 特定の技能に常に±値 | コード |
 | `tag` | 分類の技能すべてに常に±値 | コード |
-| `derived` | 派生値（回避・受け・反応など）に±値 | コード |
+| `derived` | 派生値（回避・受け・反応・防護点 `dr` など）に±値 | コード |
 | `derivedMultiplier` | 派生値を倍にする（魔力過多） | コード |
-| `chosenSkill` | 本人が選んだ技能1つに±値（`detail` に技能id） | コード |
+| `chosenSkill` | 本人が選んだ技能1つに±値（`detail` に技能id）。`parry` を書くと、その武器での受けにも足す | コード |
 | `skillCostTier` | 選んだ分類の技能の難度を軽くする（天賦の才） | コード |
 | `customSkill` | 独自の技能を持ち込む（前世の知識） | コード |
 | `resource` | 所持金などの倍率 | コード |
@@ -72,11 +76,13 @@
 | `regen` / `income` | 休んだときの回復の倍率や自動回復／冒険の始めと一晩ごとの収入 | コード |
 | `skillFloor` | 分類の技能すべてを、最低でも決まった値で使える（武器マスター） | コード |
 | `growthBonus` | 成長ポイントの増加 | コード |
-| `unlock` | 技能群を習得可能にする | コード |
+| `unlock` | 分類（`magic`）か技能（`flight`）を習得可能にする。技能の側にも `requires` を書く | コード |
+| `check` | コードが振る判定に±値。`target` は `stun`（大けがの朦朧）・`awake`（意識）・`survive`（死亡）・`hazard`（場所の危険）・`urge`（欠点の衝動） | コード |
+| `restless` | 一晩休むたびに `check` で判定し、失敗すると `lose`（hp / mp）が半分しか戻らない | コード |
 | `situational` | 条件（`applies`）に当てはまる判定で±値 | **AIが該当を判断**し、数値はコードが足す |
 | `urge` | 決まった場面（`when`）で衝動判定を求める | **AIが場面を判断**し、判定はコードが振る |
 | `companion` | 同行するNPC（契約精霊） | AIがNPCとして動かす |
-| `narrative` | 数値を持たない効果 | AIが描写で扱う |
+| `narrative` | 数値を持たない効果 | AIが描写で扱う（説明文をそのままGMに渡すので、回数や条件は説明文に書く） |
 
 `power` の主な項目：`uses`（1つの冒険での回数）、`mp` / `hp` / `money`（支払い）、`bonus`（添えた行動への修正）、`skill`（力の判定に使う技能か能力値）、`target`（any／monster／defeated）、`resist`（相手の抵抗）、`onSuccess`（成功したときに起きることの列）、`backlash`（反動）、`versus`（PC相手のときの置き換え）、`when`（AIに渡す使いどころ）。帳簿（残り回数・支払い・印）は `engine/powers.mjs`、解決は `engine/resolve.mjs` が受け持つ。
 

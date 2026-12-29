@@ -12,6 +12,12 @@ export function ownedEffect(rules, pc, type) {
   return out;
 }
 
+/** コードが振る判定（重傷の朦朧・意識・死亡・危険・衝動）への、特徴による修正の合計。 */
+export function checkBonus(rules, pc, target) {
+  return ownedEffect(rules, pc, 'check').filter((x) => x.eff.target === target)
+    .reduce((n, { def, entry, eff }) => n + eff.value * (eff.perLevel ? entry.level ?? def.minLevel ?? 1 : 1), 0);
+}
+
 /** 1つの冒険での残り回数。回数の決まりがなければ null。 */
 export function usesLeft(pc, id, eff) {
   if (!eff.uses) return null;

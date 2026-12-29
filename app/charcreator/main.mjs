@@ -1,6 +1,6 @@
 // 転生者登録票（キャラクター作成画面）。
 // 数値はすべて engine/points.mjs で計算し、保存とAI呼び出しは app/adapters を通す。
-import { validateCharacter, skillValue, derivedValues, skillDef, traitCost, buildRules, hasPastLife, canTakeSpecial } from '../../engine/points.mjs';
+import { validateCharacter, skillValue, derivedValues, skillDef, traitCost, buildRules, hasPastLife, canTakeSpecial, effectiveDifficulty, targetsOf, detailText } from '../../engine/points.mjs';
 import { worldExtension } from '../../engine/validate.mjs';
 import { incidentsOf, withIncidents } from '../../engine/incident.mjs';
 import { listWorlds, getWorld, characterGacha } from '../catalog.mjs';
@@ -59,6 +59,7 @@ const state = {
   ownedOnly: false,
   traitKind: 'advantage',
   traitQuery: '',
+  traitGroup: 'all',
   reincGroup: 'all',
   reincQuery: '',
   fate: blankFate(),
@@ -115,10 +116,10 @@ function normalize(ch) {
 
 function moneyBudget(ch) {
   const start = state.data.core.creation.startingMoney;
-  const wealth = ch.traits.find((t) => t.id === 'wealth');
-  const def = state.rules.traits.get('wealth');
-  const mult = wealth ? def.effects[0].multiplierByOption[wealth.option] ?? 1 : 1;
-  return start * mult;
+  // 裕福・貧乏・浪費家
+  const mult = ch.traits.reduce((m, t) => m * (state.rules.traits.get(t.id)?.effects ?? []).filter((e) => e.type === 'resource' && e.target === 'money')
+    .reduce((n, e) => n * (e.multiplierByOption?.[t.option] ?? e.multiplier ?? 1), 1), 1);
+  return Math.floor(start * mult);
 }
 function moneySpent(ch) {
   return ch.equipment.reduce((s, e) => s + (state.rules.equipment.get(e.id)?.price ?? 0) * (e.qty ?? 1), 0);
@@ -243,6 +244,9 @@ function evaluate() {
     const def = state.rules.equipment.get(e.id);
     if (def?.minSt && e.equipped && ch.attributes.st < def.minSt) {
       result.warnings.push(`${def.name}は筋力${def.minSt}以上が必要です（現在${ch.attributes.st}）`);
+    }
+    if (def?.skill && e.equipped && skillValue(state.rules, ch, def.skill) === null) {
+      result.warnings.push(`${def.name}は、技能「${skillDef(state.rules, ch, def.skill)?.name}」を習得しないと扱えません`);
     }
   }
   if (!ch.name.trim()) result.warnings.push('名前が未記入です');
@@ -395,6 +399,13 @@ function renderPanel() {
   $('#panel').replaceChildren(...fn().filter((n) => n !== null && n !== undefined && n !== false));
 }
 
+/** ほかのタブの中身へ移る。移った先の先頭が見える位置まで動かす。 */
+function goPanel(change) {
+  Object.assign(state, change);
+  renderPanel();
+  $('#panel').scrollIntoView({ block: 'start' });
+}
+
 function stepper(id, value, min, max, onChange, label) {
   return h('span', { class: 'stepper' },
     h('button', { type: 'button', 'aria-label': `${label}を1下げる`, disabled: value <= min, onclick: () => onChange(value - 1) }, '−'),
@@ -433,14 +444,10 @@ function panelOrigin() {
       const owned = hasTrait(id);
       const tab = state.rules.reincarnation.has(id) ? 'reinc' : 'traits';
       return h('button', { type: 'button', class: `filter${owned ? ' owned-chip' : ''}`, title: owned ? '取得済み' : `${tab === 'reinc' ? '転生技能' : '特徴・欠点'}のタブで取れます`,
-        onclick: () => {
-          state.tab = tab;
-          if (tab === 'traits') { state.traitKind = def.kind; state.traitQuery = def.name; } else { state.reincGroup = 'all'; state.reincQuery = def.name; }
-          renderPanel();
-        } }, `${owned ? '✓ ' : ''}${def?.name ?? id}`);
+        onclick: () => goPanel(tab === 'traits' ? { tab, traitKind: def.kind, traitGroup: 'all', traitQuery: def.name } : { tab, reincGroup: 'all', reincQuery: def.name }) }, `${owned ? '✓ ' : ''}${def?.name ?? id}`);
     });
     const skillChips = (fate?.skills ?? []).map((id) => state.rules.skills.get(id)).filter(Boolean).map((s) => h('button', { type: 'button', class: `filter${ch.skills[s.id] ? ' owned-chip' : ''}`, title: '技能のタブで取れます',
-      onclick: () => { state.tab = 'skills'; state.skillTag = 'all'; state.ownedOnly = false; state.skillQuery = s.name; renderPanel(); } }, `${ch.skills[s.id] ? '✓ ' : ''}${s.name}`));
+      onclick: () => goPanel({ tab: 'skills', skillTag: 'all', ownedOnly: false, skillQuery: s.name }) }, `${ch.skills[s.id] ? '✓ ' : ''}${s.name}`));
     suggestion = [
       h('div', { class: 'filters' }, h('span', { class: 'hint' }, `${fate ? 'この運命' : 'この型'}によくある特徴（取るかは自由）：`), chips),
       skillChips.length ? h('div', { class: 'filters' }, h('span', { class: 'hint' }, `「${fate.job.name}」らしい技能：`), skillChips) : null,
@@ -593,11 +600,27 @@ function panelSkills() {
   };
   listEl.replaceChildren(...(shown.length ? shown.map((s) => skillRow(s, d)) : [h('p', { class: 'empty' }, '条件に合う技能はありません')]));
   return [
-    h('p', { class: 'hint' }, `使うポイントを選びます。1・2・4pt、以降4ptごとに技能値が上がります。作成時の技能値は${state.data.core.creation.skillValueCap}までです。灰色の数字は未修得のまま使ったときの値です。`),
+    h('p', { class: 'hint' }, `技能の右の欄で使うポイントを選ぶと、習得できます。1・2・4pt、以降4ptごとに技能値が上がります。作成時の技能値は${state.data.core.creation.skillValueCap}までです。灰色の数字は、習得しないまま使ったときの値です。「未習得」の技能は、習得するまで使えません。`),
+    unlockBanner(),
     h('div', { class: 'filters' }, filterBtns),
     h('div', { class: 'filters' }, search, h('label', { class: 'toggle', for: 'f-owned' }, owned, '習得済みのみ')),
     listEl,
   ];
+}
+
+/** 見ている分類に、前提の特徴がなくて習得できない技能があるとき。その場で特徴を付けられるようにする。 */
+function unlockBanner() {
+  if (state.skillTag === 'all') return null;
+  const need = [...state.rules.skills.values()].find((s) => s.requires && (s.tags ?? []).includes(state.skillTag) && !hasTrait(s.requires))?.requires;
+  const def = need ? state.rules.traits.get(need) : null;
+  if (!def) return null;
+  return h('div', { class: 'reinc-banner unlock' }, h('span', {}, `ここには、特徴「${def.name}」を付けると習得できる技能があります。`), addNeedButton(def, 'btn-unlock'));
+}
+
+/** 前提になっている特徴を、その場で付けるボタン。 */
+function addNeedButton(def, id) {
+  const cost = traitCost(def, { level: def.minLevel ?? 1, option: def.options?.[0]?.id });
+  return h('button', { type: 'button', class: 'btn small primary', id, onclick: () => { addTrait(def, 'traits'); commit(); } }, `「${def.name}」を付ける（${cost}pt）`);
 }
 
 /** その技能に p ポイント使ったときの技能値（試算）。 */
@@ -616,7 +639,7 @@ function skillRow(s, d) {
   for (const p of POINT_STEPS) {
     const v = p ? valueWithPoints(s.id, p) : null;
     const over = p > 0 && p !== pts && v !== null && v > cap;
-    sel.append(h('option', { value: p, selected: p === pts, disabled: over }, p ? `${p}pt${v !== null ? `（${v}）` : ''}${over ? ' 上限超え' : ''}` : '—'));
+    sel.append(h('option', { value: p, selected: p === pts, disabled: over }, p ? `${p}pt${v !== null ? `（${v}）` : ''}${over ? ' 上限超え' : ''}` : pts ? '習得をやめる' : '習得する'));
   }
   sel.addEventListener('change', () => {
     const v = Number(sel.value);
@@ -624,13 +647,15 @@ function skillRow(s, d) {
     commit();
   });
   const reqName = s.requires ? state.rules.traits.get(s.requires)?.name : null;
+  const tier = effectiveDifficulty(state.rules, ch, s);
+  const eased = tier !== s.difficulty;
   return h('div', { class: `item${pts ? ' owned' : ''}${locked ? ' locked' : ''}` },
     h('div', { class: 'title' }, s.name,
-      h('span', { class: 'meta' }, `${ATTR_NAME[s.attr]}・${DIFF_NAME[s.difficulty]}`),
+      h('span', { class: 'meta' }, `${ATTR_NAME[s.attr]}・${DIFF_NAME[s.difficulty]}${eased ? `→${DIFF_NAME[tier]}（天賦の才）` : ''}`),
       s.source === 'past_knowledge' ? h('span', { class: 'meta' }, '前世の知識（4ptまで無償）') : null,
-      locked ? h('span', { class: 'meta' }, `「${reqName}」が必要`) : null),
+      locked ? h('span', { class: 'meta' }, `先に特徴「${reqName}」が必要`) : null),
     h('div', { class: 'controls' },
-      h('span', { class: `value${pts ? '' : ' untrained'}` }, value === null ? (pts ? '—' : '不可') : value),
+      h('span', { class: `value${pts ? '' : ' untrained'}` }, value === null ? (pts ? '—' : '未習得') : value),
       sel),
     h('p', { class: 'desc' }, s.description ?? ''),
   );
@@ -638,6 +663,9 @@ function skillRow(s, d) {
 
 function effectNotes(def) {
   const notes = [];
+  // 説明文に書いていない技能への修正も、付ける前に分かるようにする
+  const hidden = (def.effects ?? []).filter((e) => e.type === 'skill').map((e) => [state.rules.skills.get(e.target)?.name, e]).filter(([n]) => n && !def.description.includes(n));
+  if (hidden.length) notes.push(`技能：${hidden.map(([n, e]) => `${n}${e.value > 0 ? '+' : '−'}${Math.abs(e.value)}${e.perLevel ? '×レベル' : ''}`).join('、')}`);
   for (const e of def.effects ?? []) {
     if (e.type === 'situational') notes.push(`条件付き：${e.applies}`);
     if (e.type === 'power') notes.push(`使いどころ：${e.when}`);
@@ -683,35 +711,63 @@ function traitRow(def, listKey) {
       sub.push(sel);
     }
     if (def.requiresDetail) sub.push(detailControl(def, entry));
+    const need = def.requiresTrait && !hasTrait(def.requiresTrait) ? state.rules.traits.get(def.requiresTrait) : null;
+    if (need) sub.push(addNeedButton(need, `need-${def.id}`));
+    sub.push(...skillLinks(def, entry));
   }
   const notes = effectNotes(def);
+  const rival = [...state.ch.traits, ...state.ch.reincarnation].map((e) => traitDef(e.id)).find((x) => x && x.id !== def.id && (def.excludes?.includes(x.id) || x.excludes?.includes(def.id)));
   return h('div', { class: `item${owned ? ' owned' : ''}${listKey === 'reincarnation' ? ' reinc' : ''}` },
     h('div', { class: 'title' },
       h('label', { class: 'check', for: `tr-${def.id}` }, checkbox, def.name),
       def.cheat && def.cheat.name !== def.name ? h('span', { class: 'meta' }, `記事の「${def.cheat.name}」`) : null,
       h('span', { class: `cost${(cost ?? def.cost ?? def.costPerLevel ?? def.options?.[0]?.cost ?? 0) < 0 ? ' neg' : ''}` }, owned ? `${cost}pt` : costText(def)),
-      def.requiresTrait ? h('span', { class: 'meta' }, `「${state.rules.traits.get(def.requiresTrait)?.name}」が必要`) : null),
+      def.requiresTrait && !hasTrait(def.requiresTrait) ? h('span', { class: 'meta' }, `特徴「${state.rules.traits.get(def.requiresTrait)?.name}」も必要`) : null,
+      rival ? h('span', { class: 'meta' }, `「${rival.name}」とは一緒に取れません`) : null),
     h('div', { class: 'controls' }),
     h('p', { class: 'desc' }, def.description, ...notes.map((n) => [h('br'), n]), def.pvp ? [h('br'), `PVP：${def.pvp}`] : null),
     sub.length ? h('div', { class: 'sub-controls' }, sub) : null,
   );
 }
 
-function detailControl(def, entry) {
+const traitDef = (id) => state.rules.traits.get(id) ?? state.rules.reincarnation.get(id);
+
+/**
+ * 特徴が効く技能への案内。付けただけでは習得したことにならないので、どの技能に何が付くか、
+ * いま使えるかを見せて、その技能を選ぶ場所へ移れるようにする。
+ */
+function skillLinks(def, entry) {
+  const level = entry.level ?? (def.costPerLevel ? def.minLevel ?? 1 : 0);
+  const sign = (n) => (n > 0 ? `+${n}` : `−${-n}`);
+  const link = (key, text, change) => h('button', { type: 'button', class: 'filter', 'data-link': key, onclick: () => goPanel({ tab: 'skills', skillTag: 'all', skillQuery: '', ownedOnly: false, ...change }) }, text);
+  const toTag = (tag, text) => link(tag, text, { skillTag: tag });
+  const toSkill = (id, value) => {
+    const sk = skillDef(state.rules, state.ch, id);
+    if (!sk || !value) return null;
+    const now = state.ch.skills[id] ? '' : skillValue(state.rules, state.ch, id) === null ? '：習得すると使える' : '：未習得でも使える';
+    return link(id, `${sk.name} ${sign(value)}${now}`, { skillQuery: sk.name });
+  };
   const tags = state.data.skills.tags;
-  if (def.id === 'weapon_talent') {
-    const sel = h('select', { 'aria-label': '対象の武器技能' });
-    sel.append(h('option', { value: '' }, '武器技能を選ぶ'));
-    for (const s of [...state.rules.skills.values()].filter((x) => (x.tags ?? []).includes('melee'))) {
-      sel.append(h('option', { value: s.id, selected: entry.detail === s.id }, s.name));
-    }
-    sel.addEventListener('change', () => { entry.detail = sel.value; commit(); });
-    return sel;
-  }
-  if (def.id === 'gifted') {
-    const sel = h('select', { 'aria-label': '対象の分類' });
-    sel.append(h('option', { value: '' }, '分類を選ぶ'));
-    for (const [id, name] of Object.entries(tags)) sel.append(h('option', { value: id, selected: entry.detail === id }, name));
+  const out = (def.effects ?? []).map((e) => {
+    const v = e.perLevel ? (e.value ?? 0) * level : e.value ?? 0;
+    if (e.type === 'unlock' && !tags[e.target]) return link(e.target, `${skillDef(state.rules, state.ch, e.target)?.name}${state.ch.skills[e.target] ? '' : '：習得すると使える'}`, { skillQuery: skillDef(state.rules, state.ch, e.target)?.name ?? '' });
+    if (e.type === 'unlock') return h('button', { type: 'button', class: 'btn small', id: `btn-to-${e.target}`, onclick: () => goPanel({ tab: 'skills', skillTag: e.target, skillQuery: '', ownedOnly: false }) }, `習得する${tags[e.target] ?? '技能'}を選ぶ`);
+    if (e.type === 'skill') return toSkill(e.target, v);
+    if (e.type === 'chosenSkill' && entry.detail) return toSkill(entry.detail, v);
+    if (e.type === 'tag' && v) return toTag(e.target, `${tags[e.target]}の技能すべて ${sign(v)}`);
+    if (e.type === 'skillCostTier' && tags[entry.detail]) return toTag(entry.detail, `${tags[entry.detail]}の技能が習得しやすくなる`);
+    if (e.type === 'customSkill' && entry.customSkillId) return link(entry.customSkillId, `${skillDef(state.rules, state.ch, entry.customSkillId)?.name ?? '前世の専門'}にポイントを使う`, { skillQuery: skillDef(state.rules, state.ch, entry.customSkillId)?.name ?? '' });
+    return null;
+  }).filter(Boolean);
+  return out;
+}
+
+function detailControl(def, entry) {
+  const targets = targetsOf(state.rules, def);
+  if (targets) {
+    const sel = h('select', { id: `target-${def.id}`, 'aria-label': `${def.name}の対象` });
+    sel.append(h('option', { value: '' }, '対象を選ぶ（選ぶまで効きません）'));
+    for (const t of targets) sel.append(h('option', { value: t.id, selected: entry.detail === t.id }, t.name));
     sel.addEventListener('change', () => { entry.detail = sel.value; commit(); });
     return sel;
   }
@@ -750,21 +806,24 @@ function removeTrait(def, listKey) {
     state.ch.customSkills = state.ch.customSkills.filter((s) => s.id !== sid);
     delete state.ch.skills[sid];
   }
-  if (def.id === 'magery') {
-    for (const s of state.rules.skills.values()) if (s.requires === 'magery') delete state.ch.skills[s.id];
-  }
+  // この特徴が前提だった技能は、もう使えないので外す
+  for (const s of state.rules.skills.values()) if (s.requires === def.id) delete state.ch.skills[s.id];
 }
 
 function panelTraits() {
   const kinds = [['advantage', '有利な特徴'], ['disadvantage', '欠点']];
-  const btns = kinds.map(([k, name]) => h('button', { type: 'button', class: 'filter', 'aria-pressed': String(state.traitKind === k), onclick: () => { state.traitKind = k; renderPanel(); } },
+  const btns = kinds.map(([k, name]) => h('button', { type: 'button', class: 'filter', 'aria-pressed': String(state.traitKind === k), onclick: () => { state.traitKind = k; state.traitGroup = 'all'; renderPanel(); } },
     name, h('span', { class: 'meta' }, ` ${state.ch.traits.filter((t) => state.rules.traits.get(t.id)?.kind === k).length}`)));
+  const count = (g) => [...state.rules.traits.values()].filter((t) => !t.grantedBy && t.kind === state.traitKind && (g === 'all' || t.group === g)).length;
+  const groups = [['all', `すべて ${count('all')}`], ['owned', '取得済み'], ...Object.entries(state.data.traits.groups ?? {}).filter(([g]) => count(g)).map(([g, name]) => [g, `${name} ${count(g)}`])]
+    .map(([id, name]) => h('button', { type: 'button', class: 'filter', 'data-group': id, 'aria-pressed': String(state.traitGroup === id), onclick: () => { state.traitGroup = id; renderPanel(); } }, name));
   const search = h('input', { class: 'inline-input', id: 'f-trait-q', type: 'search', placeholder: '特徴を探す', value: state.traitQuery });
   const listEl = h('div', { class: 'list' });
   const fill = () => {
     const q = state.traitQuery.trim();
     const rows = [...state.rules.traits.values()].filter((t) => !t.grantedBy)
       .filter((t) => t.kind === state.traitKind)
+      .filter((t) => state.traitGroup === 'all' || (state.traitGroup === 'owned' ? hasTrait(t.id) : t.group === state.traitGroup))
       .filter((t) => !q || t.name.includes(q) || t.description.includes(q))
       .map((t) => traitRow(t, 'traits'));
     listEl.replaceChildren(...(rows.length ? rows : [h('p', { class: 'empty' }, '条件に合う特徴はありません')]));
@@ -777,6 +836,7 @@ function panelTraits() {
       ? '有利な特徴はポイントで買います。「条件付き」の効果は、判定のたびにGMが当てはまるかを判断し、数値はシステムが足します。'
       : `欠点を取るとポイントが戻ります（合計 ${lim} まで）。「衝動」のある欠点は、決まった場面で意志判定を求められます。`),
     h('div', { class: 'filters' }, btns, search),
+    h('div', { class: 'filters' }, groups),
     listEl,
   ];
 }
@@ -812,6 +872,13 @@ function panelReinc() {
   ];
 }
 
+/** 持っている武器・盾の技能値と、その技能を選ぶ場所への案内。 */
+function gearSkill(sk) {
+  const v = skillValue(state.rules, state.ch, sk.id);
+  const text = v === null ? `「${sk.name}」を習得する（いまは扱えません）` : `「${sk.name}」${v}${state.ch.skills[sk.id] ? '' : '（未習得）'}`;
+  return h('button', { type: 'button', class: 'filter', 'data-link': sk.id, onclick: () => goPanel({ tab: 'skills', skillTag: 'all', skillQuery: sk.name, ownedOnly: false }) }, text);
+}
+
 function panelGear() {
   const ch = state.ch;
   const budget = moneyBudget(ch);
@@ -837,6 +904,8 @@ function panelGear() {
     if (def.dodgePenalty) facts.push(`回避 ${def.dodgePenalty}`);
     if (def.stealthPenalty) facts.push(`隠密 ${def.stealthPenalty}`);
     if (def.minSt) facts.push(`筋力${def.minSt}以上`);
+    const sk = def.skill ? skillDef(state.rules, ch, def.skill) : null;
+    if (sk && !sk.default) facts.push(`技能「${sk.name}」を習得しないと扱えない`);
     if (def.notes) facts.push(def.notes);
     let equip = null;
     if (entry && ['weapon', 'armor', 'shield'].includes(def.kind)) {
@@ -848,6 +917,7 @@ function panelGear() {
       h('div', { class: 'title' }, def.name, h('span', { class: 'cost' }, `${def.price} 銀貨`)),
       h('div', { class: 'controls' }, equip, stepper(`q-${def.id}`, qty, 0, 99, setQty, `${def.name}の数`)),
       h('p', { class: 'desc' }, facts.filter(Boolean).join('、')),
+      sk && qty ? h('div', { class: 'sub-controls' }, gearSkill(sk)) : null,
     );
   };
   return [
@@ -936,7 +1006,7 @@ function renderProposal() {
   const names = (list, map) => list.map((e) => {
     const def = map.get(e.id);
     const opt = def.options?.find((o) => o.id === e.option)?.label;
-    return `${def.name}${e.level !== undefined && def.costPerLevel ? ` Lv${e.level}` : ''}${opt ? `（${opt}）` : ''}${e.detail ? `：${e.detail}` : ''}`;
+    return `${def.name}${e.level !== undefined && def.costPerLevel ? ` Lv${e.level}` : ''}${opt ? `（${opt}）` : ''}${e.detail ? `：${detailText(state.rules, def, e)}` : ''}`;
   });
   const a = r.character.attributes;
   // 反映する前の配分にあって、案にはないもの

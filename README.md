@@ -28,7 +28,7 @@ claude.ai のArtifactとして公開すると、AI（GM・配分案）とアカ�
 
 ## データとコード
 
-- `data/rules/`：技能75種、特徴71種、転生技能56種、装備44種、基本定数
+- `data/rules/`：技能111種、特徴141種、転生技能56種、装備44種、基本定数
 - `engine/`：判定（`dice.mjs`）、ポイント計算・キャラクター検証（`points.mjs`）、セッションの解決（`resolve.mjs`）、ルールデータ・ワールド・シナリオの点検（`validate.mjs`）、日常の世界に重ねる異変（`incident.mjs`）
 - `engine/pvp.mjs`・`app/session/clash.mjs`：PC同士の対決（封をした行動、共同の乱数、裁定への異議、記録の検算）
 - `app/`：画面のコード。保存先とAI呼び出しは `app/adapters/` だけが扱う（将来のサーバー移行に備えた境界）

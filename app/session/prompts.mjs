@@ -1,6 +1,6 @@
 // AI GM に渡すプロンプトの組み立てと、返答の読み取り（docs/ai-gm.md の実装）。
 // ブラウザ・Node 両対応。将来サーバーへ移すときも、このファイルはそのまま使う。
-import { derivedValues, skillValue, skillDef } from '../../engine/points.mjs';
+import { derivedValues, skillValue, skillDef, detailText } from '../../engine/points.mjs';
 import { currentLocation, presentNpcs, exitsOf, follows, situationalTraits, urgeTraits, pcCombat, borrowable, isParty, partyOf, pvpHere, standing } from '../../engine/resolve.mjs';
 import { powersOf, costLine, markLine, ownedEffect } from '../../engine/powers.mjs';
 
@@ -77,7 +77,13 @@ function pcBlock(rules, data, s) {
     .filter((x) => x.def && x.v !== null)
     .sort((a, b) => b.v - a.v)
     .map((x) => `${x.id}(${x.def.name})=${x.v}`);
-  const traitName = (e) => rules.traits.get(e.id)?.name + (e.detail ? `：${e.detail}` : '');
+  const traitName = (e) => rules.traits.get(e.id)?.name + (e.detail ? `：${detailText(rules, rules.traits.get(e.id), e)}` : '');
+  // 数値だけでは効き目が決まらない特徴は、GMが守れるように説明ごと渡す
+  const told = (pc.traits ?? []).map((e) => [e, rules.traits.get(e.id)]).filter(([, def]) => def?.effects?.some((x) => ['narrative', 'companion', 'power'].includes(x.type)))
+    .map(([e, def]) => `- ${def.name}${e.level && def.costPerLevel ? ` Lv${e.level}` : ''}${e.detail ? `（${detailText(rules, def, e)}）` : ''}：${def.description}`);
+  // 習得していなくても試せる技能（特徴の修正込みの値）
+  const untrained = [...rules.skills.values()].filter((x) => !(pc.skills?.[x.id] > 0)).map((x) => [x, skillValue(rules, pc, x.id)]).filter(([, v]) => v !== null)
+    .map(([x, v]) => `${x.id}(${x.name})=${v}`);
   // 転生技能は、できることと代償が分かるように説明ごと渡す
   const powers = new Map(powersOf(rules, pc).map((p) => [p.id, p]));
   const special = (pc.reincarnation ?? []).map((e) => {
@@ -85,7 +91,7 @@ function pcBlock(rules, data, s) {
     if (!def) return null;
     const p = powers.get(e.id);
     const use = p ? `\n  使い方: ${p.eff.mode === 'act' ? 'kind を power にして使う' : '有利にしたい行動に power を添える'}。${p.eff.when}。${[costLine(p.eff), p.left !== null ? `残り${p.left}回` : null].filter(Boolean).join('、')}` : '';
-    return `- ${e.id}: ${def.name}${e.level && def.costPerLevel ? ` Lv${e.level}` : ''}${e.detail ? `（${e.detail}）` : ''}。${def.description}${pvpHere(s) && def.pvp ? `　相手がPCのとき: ${def.pvp}` : ''}${use}`;
+    return `- ${e.id}: ${def.name}${e.level && def.costPerLevel ? ` Lv${e.level}` : ''}${e.detail ? `（${detailText(rules, def, e)}）` : ''}。${def.description}${pvpHere(s) && def.pvp ? `　相手がPCのとき: ${def.pvp}` : ''}${use}`;
   }).filter(Boolean);
   const marks = [...(pc.state.marks ?? []).map(markLine), pc.state.borrowed ? `${pc.state.borrowed.from}から得た技能「${pc.state.borrowed.name}」` : null].filter(Boolean);
   const sit = situationalTraits(rules, pc).map((t) => `${t.id}（${t.name} ${t.value > 0 ? '+' : ''}${t.value}：${t.applies}）`);
@@ -113,8 +119,9 @@ ${originLines.join('\n')}
 HP ${pc.state.hp}/${d.hp}　MP ${pc.state.mp}/${d.mp}　状態: ${[...(pc.state.conditions ?? []), ...marks].join('、') || 'なし'}
 能力値: 筋力${d.st} 敏捷${d.dx} 知力${d.iq} 体力${d.ht} 意志${d.will} 知覚${d.per}　回避${prof.dodge}${prof.parry !== null ? ` 受け${prof.parry}` : ''}
 技能（id=技能値）: ${skills.join('、') || 'なし'}
+習得していないが試せる技能（id=技能値）: ${untrained.join('、') || 'なし'}
 特徴: ${(pc.traits ?? []).map(traitName).join('、') || 'なし'}
-${data.origins?.origins.find((o) => o.id === og.type)?.id === 'awakened' ? '覚醒スキル' : '転生技能'}（PCだけが持つ特別な力。書かれた効果と代償の範囲で認め、それ以上のことはさせない）:
+${told.length ? `そのうち、説明のとおりに扱うもの（回数や条件も守る）:\n${told.join('\n')}\n` : ''}${data.origins?.origins.find((o) => o.id === og.type)?.id === 'awakened' ? '覚醒スキル' : '転生技能'}（PCだけが持つ特別な力。書かれた効果と代償の範囲で認め、それ以上のことはさせない）:
 ${special.join('\n') || '- なし'}
 状況依存の特徴（判定に当てはまれば appliedTraits に id を入れる）: ${sit.join('、') || 'なし'}
 欠点の衝動（場面に当てはまれば urges に id を入れる）: ${urges.join('、') || 'なし'}
@@ -265,7 +272,7 @@ kind は次のどれか。
 - power: 転生技能そのものを使う（使い方に「kind を power にして使う」とあるものだけ）。power に、技能の id と、要るものだけ target（相手のid）、to（見る出口のid）、skill（奪う・真似る技能のid）、item（作る物に近い装備のid）、consent（相手が約束に同意しているか）、promise（約束の中身）、modifier と modifierReason を入れる${party && !clash ? '。約束を結ぶ力は、ほかのPCを target にしてもよい（promise に中身を書く。同意するかは、相手のプレイヤーが画面で決める）' : ''}
 - ooc: 行動の意図が曖昧で、プレイヤーに確認が必要（question に質問）
 - refuse: キャラクターにはできない（reason に理由）
-skill には上の「技能」の id か、能力値 st / dx / iq / ht / will / per を使う。持っていない難しい技能は使えないので、代わりの技能か能力値（修正を厳しく）にする。
+skill には上の「技能」か「習得していないが試せる技能」の id、または能力値 st / dx / iq / ht / will / per を使う。行動に合う技能があれば、習得していなくてもその技能で判定する（値に不慣れな分がもう入っているので、そのための修正は足さない）。能力値は、合う技能がない単純な力比べや我慢に使う。どちらの一覧にもない技能は使えないので、代わりの技能か能力値（修正を厳しく）にする。
 転生技能は、行動文がその力を使うと読めるときだけ使う（書かれていないのに勝手に使わせない）。「有利にしたい行動に power を添える」とあるものは、check / contest / attack / spell / move / no_roll に "power":{"id":"技能id"} を足す。有利の数値はシステムが足すので、modifier には入れない。残り0回のものや、条件（暗がりがいるなど）に合わない場面では使えない。
 修正値の目安: ${ladder}（範囲 -6〜+4。距離や負傷などはシステムが別に足す）。
 summary・modifierReason・question・reason は参加者の画面にそのまま出る。【GMのみ】の情報や、まだ見つけていないこと（隠し事・未発見の手がかり・見えていない道・フラグ）を書かない。隠れた事情で修正するときは「何かが引っかかる」のようにぼかす。

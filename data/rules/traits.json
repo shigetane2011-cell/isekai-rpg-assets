@@ -1,10 +1,21 @@
 {
   "rulesVersion": "0.1.0",
+  "groups": {
+    "mind": "心",
+    "body": "体",
+    "sense": "感覚",
+    "combat": "戦い",
+    "skill": "技と知識",
+    "social": "人づきあい",
+    "standing": "立場と持ち物",
+    "magic": "魔法と運"
+  },
   "traits": [
     {
       "id": "local_born",
       "name": "土地の者",
       "kind": "advantage",
+      "group": "standing",
       "cost": 0,
       "grantedBy": "native",
       "effects": [
@@ -40,6 +51,7 @@
       "id": "night_vision",
       "name": "夜目",
       "kind": "advantage",
+      "group": "sense",
       "cost": 5,
       "effects": [
         {
@@ -52,6 +64,7 @@
       "id": "acute_hearing",
       "name": "鋭い聴覚",
       "kind": "advantage",
+      "group": "sense",
       "costPerLevel": 2,
       "minLevel": 1,
       "maxLevel": 4,
@@ -69,6 +82,7 @@
       "id": "acute_vision",
       "name": "鋭い視覚",
       "kind": "advantage",
+      "group": "sense",
       "costPerLevel": 2,
       "minLevel": 1,
       "maxLevel": 4,
@@ -86,6 +100,7 @@
       "id": "acute_smell",
       "name": "鋭い嗅覚",
       "kind": "advantage",
+      "group": "sense",
       "costPerLevel": 2,
       "minLevel": 1,
       "maxLevel": 4,
@@ -103,6 +118,7 @@
       "id": "magery",
       "name": "魔法適性",
       "kind": "advantage",
+      "group": "magic",
       "cost": 5,
       "costPerLevel": 10,
       "minLevel": 0,
@@ -119,12 +135,13 @@
           "perLevel": true
         }
       ],
-      "description": "魔法技能を習得できる。レベルごとに魔法技能+1。レベル0（5pt）は使えるだけ。"
+      "description": "魔法技能を習得できるようになる。どの魔法を使えるかは、技能のほうでポイントを使って選ぶ。レベルごとに魔法技能+1（レベル0では付かない）。"
     },
     {
       "id": "luck",
       "name": "強運",
       "kind": "advantage",
+      "group": "magic",
       "cost": 15,
       "effects": [
         {
@@ -139,6 +156,7 @@
       "id": "ambidexterity",
       "name": "両手利き",
       "kind": "advantage",
+      "group": "combat",
       "cost": 5,
       "effects": [
         {
@@ -151,6 +169,7 @@
       "id": "combat_reflexes",
       "name": "戦闘反射",
       "kind": "advantage",
+      "group": "combat",
       "cost": 15,
       "effects": [
         {
@@ -180,18 +199,25 @@
       "id": "high_pain_threshold",
       "name": "痛覚鈍麻",
       "kind": "advantage",
+      "group": "combat",
       "cost": 10,
       "effects": [
         {
           "type": "narrative"
+        },
+        {
+          "type": "check",
+          "target": "stun",
+          "value": 3
         }
       ],
-      "description": "痛みによる技能ペナルティを受けない。重傷の朦朧判定+3。"
+      "description": "痛みによる技能ペナルティを受けない。大けがをしたときの朦朧判定+3。"
     },
     {
       "id": "poison_resistance",
       "name": "毒耐性",
       "kind": "advantage",
+      "group": "body",
       "cost": 5,
       "effects": [
         {
@@ -206,6 +232,7 @@
       "id": "disease_resistance",
       "name": "病気耐性",
       "kind": "advantage",
+      "group": "body",
       "cost": 3,
       "effects": [
         {
@@ -220,6 +247,7 @@
       "id": "curse_resistance",
       "name": "呪詛耐性",
       "kind": "advantage",
+      "group": "magic",
       "costPerLevel": 3,
       "minLevel": 1,
       "maxLevel": 4,
@@ -237,6 +265,7 @@
       "id": "attractive",
       "name": "魅力的な容姿",
       "kind": "advantage",
+      "group": "social",
       "options": [
         {
           "id": "1",
@@ -271,6 +300,7 @@
       "id": "charisma",
       "name": "カリスマ",
       "kind": "advantage",
+      "group": "social",
       "costPerLevel": 5,
       "minLevel": 1,
       "maxLevel": 4,
@@ -300,6 +330,7 @@
       "id": "voice",
       "name": "美声",
       "kind": "advantage",
+      "group": "social",
       "cost": 10,
       "effects": [
         {
@@ -324,6 +355,7 @@
       "id": "status",
       "name": "高い身分",
       "kind": "advantage",
+      "group": "standing",
       "costPerLevel": 5,
       "minLevel": 1,
       "maxLevel": 3,
@@ -341,6 +373,7 @@
       "id": "wealth",
       "name": "裕福",
       "kind": "advantage",
+      "group": "standing",
       "options": [
         {
           "id": "comfortable",
@@ -375,6 +408,7 @@
       "id": "contacts",
       "name": "縁故",
       "kind": "advantage",
+      "group": "standing",
       "costPerLevel": 5,
       "minLevel": 1,
       "maxLevel": 3,
@@ -390,6 +424,7 @@
       "id": "patron",
       "name": "後援者",
       "kind": "advantage",
+      "group": "standing",
       "costPerLevel": 10,
       "minLevel": 1,
       "maxLevel": 2,
@@ -405,6 +440,7 @@
       "id": "animal_empathy",
       "name": "動物の友",
       "kind": "advantage",
+      "group": "social",
       "costPerLevel": 5,
       "minLevel": 1,
       "maxLevel": 2,
@@ -428,6 +464,7 @@
       "id": "intuition",
       "name": "直感",
       "kind": "advantage",
+      "group": "mind",
       "cost": 15,
       "effects": [
         {
@@ -440,6 +477,7 @@
       "id": "direction_sense",
       "name": "方向感覚",
       "kind": "advantage",
+      "group": "sense",
       "cost": 5,
       "effects": [
         {
@@ -454,6 +492,7 @@
       "id": "time_sense",
       "name": "体内時計",
       "kind": "advantage",
+      "group": "mind",
       "cost": 2,
       "effects": [
         {
@@ -466,6 +505,7 @@
       "id": "eidetic_memory",
       "name": "完全記憶",
       "kind": "advantage",
+      "group": "skill",
       "cost": 10,
       "effects": [
         {
@@ -480,6 +520,7 @@
       "id": "language_talent",
       "name": "語学の才",
       "kind": "advantage",
+      "group": "skill",
       "cost": 10,
       "effects": [
         {
@@ -494,6 +535,7 @@
       "id": "nimble_fingers",
       "name": "器用な指先",
       "kind": "advantage",
+      "group": "skill",
       "costPerLevel": 5,
       "minLevel": 1,
       "maxLevel": 2,
@@ -523,6 +565,7 @@
       "id": "fleet_footed",
       "name": "俊足",
       "kind": "advantage",
+      "group": "body",
       "costPerLevel": 5,
       "minLevel": 1,
       "maxLevel": 3,
@@ -546,6 +589,7 @@
       "id": "light_body",
       "name": "身軽",
       "kind": "advantage",
+      "group": "body",
       "cost": 5,
       "effects": [
         {
@@ -568,6 +612,7 @@
       "id": "flexibility",
       "name": "柔軟",
       "kind": "advantage",
+      "group": "body",
       "cost": 5,
       "effects": [
         {
@@ -587,6 +632,7 @@
       "id": "mighty",
       "name": "剛力",
       "kind": "advantage",
+      "group": "body",
       "costPerLevel": 5,
       "minLevel": 1,
       "maxLevel": 3,
@@ -610,6 +656,7 @@
       "id": "short_sleeper",
       "name": "短眠",
       "kind": "advantage",
+      "group": "body",
       "cost": 5,
       "effects": [
         {
@@ -622,6 +669,7 @@
       "id": "rapid_healing",
       "name": "高速治癒",
       "kind": "advantage",
+      "group": "body",
       "cost": 10,
       "effects": [
         {
@@ -635,6 +683,7 @@
       "id": "amphibious",
       "name": "水中適応",
       "kind": "advantage",
+      "group": "body",
       "cost": 10,
       "effects": [
         {
@@ -652,18 +701,25 @@
       "id": "danger_sense",
       "name": "危険感知",
       "kind": "advantage",
+      "group": "sense",
       "cost": 15,
       "effects": [
         {
           "type": "narrative"
+        },
+        {
+          "type": "check",
+          "target": "hazard",
+          "value": 3
         }
       ],
-      "description": "罠や待ち伏せの直前に、知覚判定で虫の知らせを受ける（GMが秘密裏に振る）。"
+      "description": "罠や待ち伏せの直前に、知覚判定で虫の知らせを受ける（GMが秘密裏に振る）。足を踏み入れた場所の危険をよける判定+3。"
     },
     {
       "id": "empathy",
       "name": "共感",
       "kind": "advantage",
+      "group": "social",
       "cost": 10,
       "effects": [
         {
@@ -678,6 +734,7 @@
       "id": "divine_favor",
       "name": "神の加護",
       "kind": "advantage",
+      "group": "magic",
       "costPerLevel": 10,
       "minLevel": 1,
       "maxLevel": 2,
@@ -705,6 +762,7 @@
       "id": "single_minded",
       "name": "集中力",
       "kind": "advantage",
+      "group": "mind",
       "cost": 5,
       "effects": [
         {
@@ -719,6 +777,7 @@
       "id": "iron_will",
       "name": "鋼の意志",
       "kind": "advantage",
+      "group": "mind",
       "costPerLevel": 3,
       "minLevel": 1,
       "maxLevel": 3,
@@ -736,18 +795,15 @@
       "id": "weapon_talent",
       "name": "武芸の才",
       "kind": "advantage",
+      "group": "combat",
       "cost": 10,
       "requiresDetail": true,
       "effects": [
         {
           "type": "chosenSkill",
           "tag": "melee",
-          "value": 1
-        },
-        {
-          "type": "derived",
-          "target": "parry",
-          "value": 1
+          "value": 1,
+          "parry": 1
         }
       ],
       "description": "選んだ近接武器技能1つ+1、その武器での受け+1。"
@@ -756,6 +812,7 @@
       "id": "shadow_talent",
       "name": "隠形の才",
       "kind": "advantage",
+      "group": "skill",
       "costPerLevel": 5,
       "minLevel": 1,
       "maxLevel": 2,
@@ -779,6 +836,7 @@
       "id": "business_acumen",
       "name": "商才",
       "kind": "advantage",
+      "group": "skill",
       "costPerLevel": 5,
       "minLevel": 1,
       "maxLevel": 2,
@@ -799,9 +857,674 @@
       "description": "交渉・目利き+レベル。"
     },
     {
+      "id": "thick_skin",
+      "name": "頑丈な皮膚",
+      "kind": "advantage",
+      "group": "combat",
+      "costPerLevel": 10,
+      "minLevel": 1,
+      "maxLevel": 2,
+      "effects": [
+        {
+          "type": "derived",
+          "target": "dr",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "うろこ、甲羅、分厚い皮。体のどこに当たっても、受けるダメージがレベルの分だけ減る（鎧と重なる）。"
+    },
+    {
+      "id": "keen_dodge",
+      "name": "見切り",
+      "kind": "advantage",
+      "group": "combat",
+      "cost": 15,
+      "effects": [
+        {
+          "type": "derived",
+          "target": "dodge",
+          "value": 1
+        }
+      ],
+      "description": "紙一重でかわす。回避+1。"
+    },
+    {
+      "id": "shield_training",
+      "name": "盾の心得",
+      "kind": "advantage",
+      "group": "combat",
+      "cost": 5,
+      "effects": [
+        {
+          "type": "derived",
+          "target": "block",
+          "value": 1
+        }
+      ],
+      "description": "盾防御+1。"
+    },
+    {
+      "id": "marksman_talent",
+      "name": "射手の才",
+      "kind": "advantage",
+      "group": "combat",
+      "cost": 8,
+      "requiresDetail": true,
+      "effects": [
+        {
+          "type": "chosenSkill",
+          "tag": "ranged",
+          "value": 1
+        }
+      ],
+      "description": "選んだ射撃の技能1つ+1。"
+    },
+    {
+      "id": "hard_to_kill",
+      "name": "しぶとい",
+      "kind": "advantage",
+      "group": "combat",
+      "costPerLevel": 5,
+      "minLevel": 1,
+      "maxLevel": 2,
+      "effects": [
+        {
+          "type": "check",
+          "target": "awake",
+          "value": 2,
+          "perLevel": true
+        },
+        {
+          "type": "check",
+          "target": "survive",
+          "value": 2,
+          "perLevel": true
+        }
+      ],
+      "description": "簡単には倒れない。倒れそうなときの意識判定と、死にかけたときの死亡判定に+レベル×2。"
+    },
+    {
+      "id": "self_control",
+      "name": "自制心",
+      "kind": "advantage",
+      "group": "mind",
+      "cost": 5,
+      "effects": [
+        {
+          "type": "check",
+          "target": "urge",
+          "value": 2
+        }
+      ],
+      "description": "欠点の衝動に流されそうになったときの判定+2。"
+    },
+    {
+      "id": "minor_luck",
+      "name": "小さな幸運",
+      "kind": "advantage",
+      "group": "magic",
+      "cost": 6,
+      "excludes": [
+        "luck"
+      ],
+      "effects": [
+        {
+          "type": "reroll",
+          "uses": 1
+        }
+      ],
+      "description": "1つの冒険で1回だけ、自分の行動の判定に失敗したとき、振り直して良い方を採用できる。"
+    },
+    {
+      "id": "cautious",
+      "name": "用心深い",
+      "kind": "advantage",
+      "group": "sense",
+      "cost": 5,
+      "effects": [
+        {
+          "type": "check",
+          "target": "hazard",
+          "value": 2
+        },
+        {
+          "type": "situational",
+          "value": 1,
+          "applies": "罠や待ち伏せに気づく判定"
+        }
+      ],
+      "description": "石橋をたたいて渡る。足を踏み入れた場所の危険をよける判定+2。"
+    },
+    {
+      "id": "acute_touch",
+      "name": "鋭い触覚",
+      "kind": "advantage",
+      "group": "sense",
+      "costPerLevel": 2,
+      "minLevel": 1,
+      "maxLevel": 4,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 1,
+          "perLevel": true,
+          "applies": "手ざわりや振動で気づく知覚・観察判定"
+        }
+      ],
+      "description": "わずかな段差や震えも指先で分かる。"
+    },
+    {
+      "id": "mana_sense",
+      "name": "魔力感知",
+      "kind": "advantage",
+      "group": "magic",
+      "cost": 5,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 3,
+          "applies": "魔法や魔力の気配に気づく判定"
+        }
+      ],
+      "description": "魔力の流れを肌で感じる。魔法適性がなくても持てる。"
+    },
+    {
+      "id": "perfect_balance",
+      "name": "平衡感覚",
+      "kind": "advantage",
+      "group": "body",
+      "cost": 5,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "climbing",
+          "value": 1
+        },
+        {
+          "type": "situational",
+          "value": 4,
+          "applies": "細い足場や揺れる船の上で姿勢を保つ判定"
+        }
+      ],
+      "description": "どこに立ってもふらつかない。登攀+1。"
+    },
+    {
+      "id": "wings",
+      "name": "翼",
+      "kind": "advantage",
+      "group": "body",
+      "cost": 15,
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "flight"
+        },
+        {
+          "type": "narrative"
+        }
+      ],
+      "description": "背に翼がある。高い所から滑空でき、技能「飛翔」を習得すれば短い間なら飛べる。長くは飛べず、重い荷や鎧があると飛べない。人目を引く。"
+    },
+    {
+      "id": "iron_stomach",
+      "name": "鉄の胃袋",
+      "kind": "advantage",
+      "group": "body",
+      "cost": 3,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 3,
+          "applies": "傷んだ食べ物・酒・食あたりへの抵抗判定"
+        }
+      ],
+      "description": "何を食べても腹を壊さない。"
+    },
+    {
+      "id": "weatherproof",
+      "name": "暑さ寒さに強い",
+      "kind": "advantage",
+      "group": "body",
+      "cost": 3,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 3,
+          "applies": "暑さ・寒さ・雨風に耐える判定"
+        }
+      ],
+      "description": "裸足で雪の上を歩ける。"
+    },
+    {
+      "id": "artistic",
+      "name": "芸術の才",
+      "kind": "advantage",
+      "group": "skill",
+      "costPerLevel": 5,
+      "minLevel": 1,
+      "maxLevel": 2,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "performance",
+          "value": 1,
+          "perLevel": true
+        },
+        {
+          "type": "skill",
+          "target": "drawing",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "芸能・絵画・製図+レベル。"
+    },
+    {
+      "id": "artisan_talent",
+      "name": "職人の才",
+      "kind": "advantage",
+      "group": "skill",
+      "cost": 8,
+      "requiresDetail": true,
+      "effects": [
+        {
+          "type": "chosenSkill",
+          "tag": "craft",
+          "value": 2
+        }
+      ],
+      "description": "選んだ技術の技能1つ+2。"
+    },
+    {
+      "id": "scholar_talent",
+      "name": "学者の才",
+      "kind": "advantage",
+      "group": "skill",
+      "cost": 8,
+      "requiresDetail": true,
+      "effects": [
+        {
+          "type": "chosenSkill",
+          "tag": "knowledge",
+          "value": 2
+        }
+      ],
+      "description": "選んだ知識の技能1つ+2。"
+    },
+    {
+      "id": "healing_hands",
+      "name": "癒やしの手",
+      "kind": "advantage",
+      "group": "skill",
+      "costPerLevel": 5,
+      "minLevel": 1,
+      "maxLevel": 2,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "first_aid",
+          "value": 1,
+          "perLevel": true
+        },
+        {
+          "type": "skill",
+          "target": "medicine",
+          "value": 1,
+          "perLevel": true
+        },
+        {
+          "type": "skill",
+          "target": "counseling",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "応急手当・医術・聞き上手+レベル。"
+    },
+    {
+      "id": "green_thumb",
+      "name": "緑の手",
+      "kind": "advantage",
+      "group": "skill",
+      "cost": 5,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "farming",
+          "value": 2
+        },
+        {
+          "type": "skill",
+          "target": "herbalism",
+          "value": 1
+        }
+      ],
+      "description": "植物がよく育つ。農耕+2、薬草学+1。"
+    },
+    {
+      "id": "hunters_instinct",
+      "name": "狩人の勘",
+      "kind": "advantage",
+      "group": "skill",
+      "costPerLevel": 5,
+      "minLevel": 1,
+      "maxLevel": 2,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "hunting",
+          "value": 1,
+          "perLevel": true
+        },
+        {
+          "type": "skill",
+          "target": "tracking",
+          "value": 1,
+          "perLevel": true
+        },
+        {
+          "type": "skill",
+          "target": "harvesting",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "狩猟・釣り、追跡、素材採取+レベル。"
+    },
+    {
+      "id": "detective_eye",
+      "name": "探偵の目",
+      "kind": "advantage",
+      "group": "skill",
+      "costPerLevel": 5,
+      "minLevel": 1,
+      "maxLevel": 2,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "forensics",
+          "value": 1,
+          "perLevel": true
+        },
+        {
+          "type": "skill",
+          "target": "research",
+          "value": 1,
+          "perLevel": true
+        },
+        {
+          "type": "skill",
+          "target": "insight",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "検分・調べもの・人を読む+レベル。"
+    },
+    {
+      "id": "delver",
+      "name": "迷宮慣れ",
+      "kind": "advantage",
+      "group": "skill",
+      "cost": 5,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "dungeoneering",
+          "value": 2
+        },
+        {
+          "type": "skill",
+          "target": "traps",
+          "value": 1
+        }
+      ],
+      "description": "もぐった回数だけは誰にも負けない。迷宮探索+2、罠+1。"
+    },
+    {
+      "id": "speed_reader",
+      "name": "速読",
+      "kind": "advantage",
+      "group": "skill",
+      "cost": 3,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "research",
+          "value": 2
+        }
+      ],
+      "description": "分厚い本も一晩で読み切る。調べもの+2。"
+    },
+    {
+      "id": "voice_mimicry",
+      "name": "声まね",
+      "kind": "advantage",
+      "group": "social",
+      "cost": 5,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "acting",
+          "value": 1
+        },
+        {
+          "type": "situational",
+          "value": 3,
+          "applies": "誰かの声や動物の鳴き声をまねる判定"
+        }
+      ],
+      "description": "一度聞いた声をまねられる。演技+1。"
+    },
+    {
+      "id": "unassuming",
+      "name": "目立たない顔",
+      "kind": "advantage",
+      "group": "social",
+      "cost": 5,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "shadowing",
+          "value": 2
+        },
+        {
+          "type": "situational",
+          "value": 2,
+          "applies": "顔や姿を覚えられずに済む判定"
+        }
+      ],
+      "description": "会った人が顔を思い出せない。尾行+2。"
+    },
+    {
+      "id": "trusted_face",
+      "name": "信用される顔",
+      "kind": "advantage",
+      "group": "social",
+      "cost": 5,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 2,
+          "applies": "初対面の相手に信じてもらう判定"
+        }
+      ],
+      "description": "なぜか疑われない。"
+    },
+    {
+      "id": "kids_friend",
+      "name": "子どもに好かれる",
+      "kind": "advantage",
+      "group": "social",
+      "cost": 2,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "caretaking",
+          "value": 1
+        },
+        {
+          "type": "situational",
+          "value": 3,
+          "applies": "子どもへの反応判定"
+        }
+      ],
+      "description": "泣いている子も寄ってくる。世話+1。"
+    },
+    {
+      "id": "drinking_champion",
+      "name": "酒豪",
+      "kind": "advantage",
+      "group": "social",
+      "cost": 3,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "carousing",
+          "value": 2
+        }
+      ],
+      "description": "いくら飲んでも顔色ひとつ変わらない。酒の席+2。"
+    },
+    {
+      "id": "gamblers_luck",
+      "name": "勝負運",
+      "kind": "advantage",
+      "group": "skill",
+      "cost": 5,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "gambling",
+          "value": 2
+        }
+      ],
+      "description": "ここ一番の札が来る。賭博+2。"
+    },
+    {
+      "id": "good_reputation",
+      "name": "名声",
+      "kind": "advantage",
+      "group": "social",
+      "costPerLevel": 5,
+      "minLevel": 1,
+      "maxLevel": 3,
+      "excludes": [
+        "bad_reputation"
+      ],
+      "effects": [
+        {
+          "type": "derived",
+          "target": "reaction",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "よい評判が広まっている。反応判定+レベル。"
+    },
+    {
+      "id": "guild_credit",
+      "name": "組合の信用",
+      "kind": "advantage",
+      "group": "standing",
+      "costPerLevel": 5,
+      "minLevel": 1,
+      "maxLevel": 2,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 1,
+          "perLevel": true,
+          "applies": "冒険者組合・同業者・依頼人への反応判定・社会判定"
+        }
+      ],
+      "description": "冒険者や職人の組合で名が通っている。"
+    },
+    {
+      "id": "legal_authority",
+      "name": "公務の権限",
+      "kind": "advantage",
+      "group": "standing",
+      "cost": 10,
+      "effects": [
+        {
+          "type": "situational",
+          "value": 2,
+          "applies": "取り調べ・立ち入り・協力を求める判定"
+        },
+        {
+          "type": "narrative"
+        }
+      ],
+      "description": "役人、騎士団、捜査官などの身分証がある。ふつうの人は入れない所へ入れるが、務めと報告もついてくる。"
+    },
+    {
+      "id": "steady_income",
+      "name": "定収入",
+      "kind": "advantage",
+      "group": "standing",
+      "cost": 10,
+      "effects": [
+        {
+          "type": "income",
+          "start": 50,
+          "night": 5
+        }
+      ],
+      "description": "店や土地、印税からのあがりがある。冒険の始めに銀貨50枚、一晩ごとに銀貨5枚が増える。"
+    },
+    {
+      "id": "safehouse",
+      "name": "隠れ家",
+      "kind": "advantage",
+      "group": "standing",
+      "cost": 5,
+      "effects": [
+        {
+          "type": "narrative"
+        }
+      ],
+      "description": "追っ手に知られていない寝場所が1つある。どこにあるかは、はじめて使うときに決めてよい。"
+    },
+    {
+      "id": "animal_companion",
+      "name": "相棒の獣",
+      "kind": "advantage",
+      "group": "standing",
+      "cost": 10,
+      "requiresDetail": true,
+      "effects": [
+        {
+          "type": "narrative"
+        },
+        {
+          "type": "skill",
+          "target": "animal_handling",
+          "value": 1
+        }
+      ],
+      "description": "よく慣れた獣が1頭ついてくる（犬、鷹、馬など）。簡単な頼みは聞くが、GMが動かし、傷つけば怯える。動物使い+1。"
+    },
+    {
+      "id": "retainer",
+      "name": "従者",
+      "kind": "advantage",
+      "group": "standing",
+      "cost": 10,
+      "requiresDetail": true,
+      "effects": [
+        {
+          "type": "narrative"
+        }
+      ],
+      "description": "身のまわりの世話をする者が1人ついてくる。荷物番や使いは引き受けるが、戦いには向かない。GMが動かす。"
+    },
+    {
       "id": "cowardice",
       "name": "臆病",
       "kind": "disadvantage",
+      "group": "mind",
       "cost": -10,
       "effects": [
         {
@@ -822,6 +1545,7 @@
       "id": "bad_temper",
       "name": "短気",
       "kind": "disadvantage",
+      "group": "mind",
       "cost": -10,
       "effects": [
         {
@@ -837,6 +1561,7 @@
       "id": "greed",
       "name": "強欲",
       "kind": "disadvantage",
+      "group": "mind",
       "cost": -15,
       "effects": [
         {
@@ -852,6 +1577,7 @@
       "id": "honesty",
       "name": "正直すぎる",
       "kind": "disadvantage",
+      "group": "mind",
       "cost": -10,
       "effects": [
         {
@@ -872,6 +1598,7 @@
       "id": "vow",
       "name": "誓い",
       "kind": "disadvantage",
+      "group": "mind",
       "requiresDetail": true,
       "options": [
         {
@@ -896,6 +1623,7 @@
       "id": "enemy",
       "name": "宿敵",
       "kind": "disadvantage",
+      "group": "standing",
       "requiresDetail": true,
       "options": [
         {
@@ -920,6 +1648,7 @@
       "id": "debt",
       "name": "借金",
       "kind": "disadvantage",
+      "group": "standing",
       "options": [
         {
           "id": "small",
@@ -948,6 +1677,7 @@
       "id": "gullible",
       "name": "お人好し",
       "kind": "disadvantage",
+      "group": "mind",
       "cost": -10,
       "effects": [
         {
@@ -962,6 +1692,7 @@
       "id": "curious",
       "name": "好奇心過剰",
       "kind": "disadvantage",
+      "group": "mind",
       "cost": -5,
       "effects": [
         {
@@ -977,6 +1708,7 @@
       "id": "overconfidence",
       "name": "自信過剰",
       "kind": "disadvantage",
+      "group": "mind",
       "cost": -5,
       "effects": [
         {
@@ -992,6 +1724,7 @@
       "id": "fanaticism",
       "name": "狂信",
       "kind": "disadvantage",
+      "group": "mind",
       "cost": -15,
       "requiresDetail": true,
       "effects": [
@@ -1005,6 +1738,7 @@
       "id": "vengeful",
       "name": "復讐心",
       "kind": "disadvantage",
+      "group": "mind",
       "cost": -10,
       "effects": [
         {
@@ -1020,6 +1754,7 @@
       "id": "lovestruck",
       "name": "惚れっぽい",
       "kind": "disadvantage",
+      "group": "mind",
       "cost": -5,
       "effects": [
         {
@@ -1035,6 +1770,7 @@
       "id": "jealousy",
       "name": "嫉妬深い",
       "kind": "disadvantage",
+      "group": "mind",
       "cost": -10,
       "effects": [
         {
@@ -1047,6 +1783,7 @@
       "id": "laziness",
       "name": "怠惰",
       "kind": "disadvantage",
+      "group": "mind",
       "cost": -10,
       "effects": [
         {
@@ -1062,6 +1799,7 @@
       "id": "bad_reputation",
       "name": "悪名",
       "kind": "disadvantage",
+      "group": "social",
       "costPerLevel": -5,
       "minLevel": 1,
       "maxLevel": 3,
@@ -1080,6 +1818,7 @@
       "id": "nearsighted",
       "name": "近視",
       "kind": "disadvantage",
+      "group": "sense",
       "cost": -10,
       "effects": [
         {
@@ -1094,6 +1833,7 @@
       "id": "hard_of_hearing",
       "name": "難聴",
       "kind": "disadvantage",
+      "group": "sense",
       "cost": -10,
       "effects": [
         {
@@ -1108,6 +1848,7 @@
       "id": "one_eye",
       "name": "隻眼",
       "kind": "disadvantage",
+      "group": "sense",
       "cost": -10,
       "effects": [
         {
@@ -1127,6 +1868,7 @@
       "id": "frail",
       "name": "虚弱体質",
       "kind": "disadvantage",
+      "group": "body",
       "cost": -10,
       "effects": [
         {
@@ -1141,6 +1883,7 @@
       "id": "unlucky",
       "name": "不運",
       "kind": "disadvantage",
+      "group": "magic",
       "cost": -10,
       "effects": [
         {
@@ -1153,6 +1896,7 @@
       "id": "no_sense_of_direction",
       "name": "方向音痴",
       "kind": "disadvantage",
+      "group": "sense",
       "cost": -5,
       "effects": [
         {
@@ -1167,6 +1911,7 @@
       "id": "phobia",
       "name": "恐怖症",
       "kind": "disadvantage",
+      "group": "mind",
       "requiresDetail": true,
       "options": [
         {
@@ -1203,6 +1948,7 @@
       "id": "squeamish",
       "name": "血が苦手",
       "kind": "disadvantage",
+      "group": "mind",
       "cost": -5,
       "effects": [
         {
@@ -1218,18 +1964,25 @@
       "id": "nightmares",
       "name": "悪夢",
       "kind": "disadvantage",
+      "group": "body",
       "cost": -5,
       "effects": [
         {
           "type": "narrative"
+        },
+        {
+          "type": "restless",
+          "check": "ht",
+          "lose": "mp"
         }
       ],
-      "description": "夜ごとにうなされる。一晩の休息で体力判定、失敗するとMPが全快しない。"
+      "description": "夜ごとにうなされる。一晩休むたびに体力判定をし、失敗するとMPが半分しか戻らない。"
     },
     {
       "id": "addiction",
       "name": "依存症",
       "kind": "disadvantage",
+      "group": "mind",
       "requiresDetail": true,
       "options": [
         {
@@ -1254,6 +2007,7 @@
       "id": "outsider",
       "name": "よそ者",
       "kind": "disadvantage",
+      "group": "standing",
       "options": [
         {
           "id": "stranger",
@@ -1282,6 +2036,7 @@
       "id": "cursed",
       "name": "呪い",
       "kind": "disadvantage",
+      "group": "magic",
       "cost": -10,
       "requiresDetail": true,
       "effects": [
@@ -1295,6 +2050,7 @@
       "id": "night_blind",
       "name": "夜盲",
       "kind": "disadvantage",
+      "group": "sense",
       "cost": -5,
       "effects": [
         {
@@ -1309,6 +2065,7 @@
       "id": "secret",
       "name": "秘密",
       "kind": "disadvantage",
+      "group": "standing",
       "requiresDetail": true,
       "options": [
         {
@@ -1333,6 +2090,680 @@
         }
       ],
       "description": "隠している過去や正体がある。GMは露見の危機を時折作る。"
+    },
+    {
+      "id": "bloodlust",
+      "name": "血の気が多い",
+      "kind": "disadvantage",
+      "group": "mind",
+      "cost": -10,
+      "effects": [
+        {
+          "type": "urge",
+          "check": "will",
+          "when": "降参した敵や、逃げる敵を見逃そうとするとき"
+        }
+      ],
+      "description": "倒しきるまで止まれない。"
+    },
+    {
+      "id": "cannot_kill",
+      "name": "殺せない",
+      "kind": "disadvantage",
+      "group": "mind",
+      "cost": -15,
+      "effects": [
+        {
+          "type": "urge",
+          "check": "will",
+          "when": "人の姿をした相手に、とどめを刺すか、死ぬような攻撃をするとき"
+        }
+      ],
+      "description": "どんな悪人でも、命は奪えない。"
+    },
+    {
+      "id": "hero_complex",
+      "name": "放っておけない",
+      "kind": "disadvantage",
+      "group": "mind",
+      "cost": -10,
+      "effects": [
+        {
+          "type": "urge",
+          "check": "will",
+          "when": "困っている人や助けを求める人を、見捨てて先へ行くとき"
+        }
+      ],
+      "description": "損だと分かっていても、手を出してしまう。"
+    },
+    {
+      "id": "gluttony",
+      "name": "食いしん坊",
+      "kind": "disadvantage",
+      "group": "mind",
+      "cost": -5,
+      "effects": [
+        {
+          "type": "urge",
+          "check": "will",
+          "when": "うまそうな食べ物や酒を前にしたとき"
+        }
+      ],
+      "description": "食べ物が目に入ると、ほかのことを忘れる。"
+    },
+    {
+      "id": "kleptomania",
+      "name": "盗み癖",
+      "kind": "disadvantage",
+      "group": "mind",
+      "cost": -10,
+      "effects": [
+        {
+          "type": "urge",
+          "check": "will",
+          "when": "持ち主が目を離した、手ごろな品があるとき"
+        }
+      ],
+      "description": "欲しいわけでもないのに、手が伸びる。"
+    },
+    {
+      "id": "talkative",
+      "name": "口が軽い",
+      "kind": "disadvantage",
+      "group": "mind",
+      "cost": -5,
+      "effects": [
+        {
+          "type": "urge",
+          "check": "will",
+          "when": "秘密や手柄を黙っていなければならないとき"
+        }
+      ],
+      "description": "黙っていると、むずむずする。"
+    },
+    {
+      "id": "show_off",
+      "name": "目立ちたがり",
+      "kind": "disadvantage",
+      "group": "mind",
+      "cost": -5,
+      "effects": [
+        {
+          "type": "urge",
+          "check": "will",
+          "when": "人前で、地味で安全なやり方を選ぶとき"
+        }
+      ],
+      "description": "見せ場があると、派手なほうを選んでしまう。"
+    },
+    {
+      "id": "stubborn",
+      "name": "頑固",
+      "kind": "disadvantage",
+      "group": "mind",
+      "cost": -5,
+      "effects": [
+        {
+          "type": "urge",
+          "check": "will",
+          "when": "一度決めたことや言ったことを引っ込めるとき"
+        }
+      ],
+      "description": "自分が間違っていても、なかなか認められない。"
+    },
+    {
+      "id": "spendthrift",
+      "name": "浪費家",
+      "kind": "disadvantage",
+      "group": "standing",
+      "cost": -10,
+      "excludes": [
+        "wealth"
+      ],
+      "effects": [
+        {
+          "type": "resource",
+          "target": "money",
+          "multiplier": 0.5
+        },
+        {
+          "type": "urge",
+          "check": "will",
+          "when": "珍しい品や、気前のよさを見せる場面で、財布をしまうとき"
+        }
+      ],
+      "description": "金が手元に残らない。初期所持金が半分になる。"
+    },
+    {
+      "id": "poverty",
+      "name": "貧乏",
+      "kind": "disadvantage",
+      "group": "standing",
+      "cost": -10,
+      "excludes": [
+        "wealth",
+        "spendthrift"
+      ],
+      "effects": [
+        {
+          "type": "resource",
+          "target": "money",
+          "multiplier": 0.2
+        }
+      ],
+      "description": "初期所持金が5分の1になる。"
+    },
+    {
+      "id": "shy",
+      "name": "人見知り",
+      "kind": "disadvantage",
+      "group": "social",
+      "cost": -5,
+      "effects": [
+        {
+          "type": "situational",
+          "value": -2,
+          "applies": "初対面の相手と話す社会判定"
+        }
+      ],
+      "description": "知らない人の前では、うまく言葉が出ない。"
+    },
+    {
+      "id": "low_empathy",
+      "name": "人の心が分からない",
+      "kind": "disadvantage",
+      "group": "social",
+      "cost": -10,
+      "excludes": [
+        "empathy"
+      ],
+      "effects": [
+        {
+          "type": "skill",
+          "target": "insight",
+          "value": -3
+        },
+        {
+          "type": "skill",
+          "target": "counseling",
+          "value": -3
+        },
+        {
+          "type": "situational",
+          "value": -2,
+          "applies": "相手の気持ちをくむ必要がある判定"
+        }
+      ],
+      "description": "なぜ怒らせたのかが、いつも分からない。人を読む・聞き上手−3。"
+    },
+    {
+      "id": "grim_face",
+      "name": "人相が悪い",
+      "kind": "disadvantage",
+      "group": "social",
+      "cost": -5,
+      "effects": [
+        {
+          "type": "derived",
+          "target": "reaction",
+          "value": -1
+        },
+        {
+          "type": "skill",
+          "target": "intimidation",
+          "value": 1
+        }
+      ],
+      "description": "笑うと余計に怖い。反応判定−1、威圧+1。"
+    },
+    {
+      "id": "wanted",
+      "name": "お尋ね者",
+      "kind": "disadvantage",
+      "group": "standing",
+      "options": [
+        {
+          "id": "local",
+          "label": "この地方で追われている",
+          "cost": -10
+        },
+        {
+          "id": "nation",
+          "label": "国じゅうで追われている",
+          "cost": -15
+        }
+      ],
+      "effects": [
+        {
+          "type": "situational",
+          "valueByOption": {
+            "local": -2,
+            "nation": -4
+          },
+          "applies": "役人・衛兵・賞金稼ぎに正体を隠す、または見逃してもらう判定"
+        },
+        {
+          "type": "narrative"
+        }
+      ],
+      "description": "手配書が出回っている。GMは追っ手や密告を時折登場させる。"
+    },
+    {
+      "id": "duty",
+      "name": "務め",
+      "kind": "disadvantage",
+      "group": "standing",
+      "options": [
+        {
+          "id": "sometimes",
+          "label": "ときどき呼び出される",
+          "cost": -5
+        },
+        {
+          "id": "always",
+          "label": "いつも縛られている",
+          "cost": -10
+        }
+      ],
+      "requiresDetail": true,
+      "effects": [
+        {
+          "type": "narrative"
+        }
+      ],
+      "description": "主君、教団、組織などへの務めがある。GMは、都合の悪いときに命令や呼び出しを入れてよい。"
+    },
+    {
+      "id": "dependent",
+      "name": "守るべき人",
+      "kind": "disadvantage",
+      "group": "standing",
+      "options": [
+        {
+          "id": "far",
+          "label": "離れて暮らしている",
+          "cost": -5
+        },
+        {
+          "id": "near",
+          "label": "いつもそばにいる",
+          "cost": -10
+        }
+      ],
+      "requiresDetail": true,
+      "effects": [
+        {
+          "type": "narrative"
+        }
+      ],
+      "description": "自分では身を守れない、大切な人がいる。GMは、その人を時折あぶない目にあわせてよい。"
+    },
+    {
+      "id": "amnesia",
+      "name": "記憶喪失",
+      "kind": "disadvantage",
+      "group": "mind",
+      "cost": -5,
+      "effects": [
+        {
+          "type": "narrative"
+        }
+      ],
+      "description": "自分が何者だったかを思い出せない。GMは、昔の知り合いや手がかりを時折登場させる。"
+    },
+    {
+      "id": "odd_habit",
+      "name": "変わった癖",
+      "kind": "disadvantage",
+      "group": "mind",
+      "cost": -1,
+      "requiresDetail": true,
+      "effects": [
+        {
+          "type": "narrative"
+        }
+      ],
+      "description": "害はないが、つい出てしまう癖やこだわりがある。"
+    },
+    {
+      "id": "clumsy",
+      "name": "不器用",
+      "kind": "disadvantage",
+      "group": "body",
+      "cost": -5,
+      "excludes": [
+        "nimble_fingers"
+      ],
+      "effects": [
+        {
+          "type": "skill",
+          "target": "crafting",
+          "value": -2
+        },
+        {
+          "type": "skill",
+          "target": "lockpicking",
+          "value": -2
+        },
+        {
+          "type": "skill",
+          "target": "sleight",
+          "value": -2
+        },
+        {
+          "type": "skill",
+          "target": "concealment",
+          "value": -2
+        }
+      ],
+      "description": "細かい手仕事が苦手。細工・錠前・手品・隠し持ち−2。"
+    },
+    {
+      "id": "klutz",
+      "name": "うっかり者",
+      "kind": "disadvantage",
+      "group": "sense",
+      "cost": -5,
+      "excludes": [
+        "cautious"
+      ],
+      "effects": [
+        {
+          "type": "check",
+          "target": "hazard",
+          "value": -2
+        },
+        {
+          "type": "situational",
+          "value": -1,
+          "applies": "物音を立てない、壊さない、こぼさないための判定"
+        }
+      ],
+      "description": "何もない所でもつまずく。足を踏み入れた場所の危険をよける判定−2。"
+    },
+    {
+      "id": "absent_minded",
+      "name": "上の空",
+      "kind": "disadvantage",
+      "group": "mind",
+      "cost": -10,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "observation",
+          "value": -2
+        },
+        {
+          "type": "situational",
+          "value": -2,
+          "applies": "見張りや、長く注意を保つ判定"
+        }
+      ],
+      "description": "考えごとをしていて、まわりが目に入らない。観察−2。"
+    },
+    {
+      "id": "sluggish",
+      "name": "動きが鈍い",
+      "kind": "disadvantage",
+      "group": "combat",
+      "cost": -10,
+      "excludes": [
+        "keen_dodge"
+      ],
+      "effects": [
+        {
+          "type": "derived",
+          "target": "dodge",
+          "value": -1
+        }
+      ],
+      "description": "回避−1。"
+    },
+    {
+      "id": "fragile",
+      "name": "打たれ弱い",
+      "kind": "disadvantage",
+      "group": "combat",
+      "cost": -10,
+      "excludes": [
+        "high_pain_threshold",
+        "hard_to_kill"
+      ],
+      "effects": [
+        {
+          "type": "check",
+          "target": "stun",
+          "value": -3
+        },
+        {
+          "type": "check",
+          "target": "awake",
+          "value": -2
+        }
+      ],
+      "description": "大けがをしたときの朦朧判定−3、倒れそうなときの意識判定−2。"
+    },
+    {
+      "id": "thin_mana",
+      "name": "魔力が薄い",
+      "kind": "disadvantage",
+      "group": "magic",
+      "cost": -5,
+      "effects": [
+        {
+          "type": "derived",
+          "target": "mp",
+          "value": -3
+        }
+      ],
+      "description": "MP−3。"
+    },
+    {
+      "id": "weak_willed",
+      "name": "流されやすい",
+      "kind": "disadvantage",
+      "group": "mind",
+      "costPerLevel": -5,
+      "minLevel": 1,
+      "maxLevel": 2,
+      "excludes": [
+        "iron_will"
+      ],
+      "effects": [
+        {
+          "type": "derived",
+          "target": "will",
+          "value": -1,
+          "perLevel": true
+        }
+      ],
+      "description": "押しに弱い。意志−レベル。"
+    },
+    {
+      "id": "magic_weak",
+      "name": "魔法に弱い",
+      "kind": "disadvantage",
+      "group": "magic",
+      "cost": -5,
+      "excludes": [
+        "curse_resistance"
+      ],
+      "effects": [
+        {
+          "type": "situational",
+          "value": -2,
+          "applies": "魔法に抵抗する判定"
+        }
+      ],
+      "description": "魔法がよく効いてしまう体質。"
+    },
+    {
+      "id": "insomnia",
+      "name": "不眠",
+      "kind": "disadvantage",
+      "group": "body",
+      "cost": -10,
+      "excludes": [
+        "short_sleeper"
+      ],
+      "effects": [
+        {
+          "type": "narrative"
+        },
+        {
+          "type": "restless",
+          "check": "will",
+          "lose": "hp"
+        }
+      ],
+      "description": "寝つきが悪く、眠りも浅い。一晩休むたびに意志判定をし、失敗するとHPが半分しか戻らない。"
+    },
+    {
+      "id": "heavy_sleeper",
+      "name": "寝起きが悪い",
+      "kind": "disadvantage",
+      "group": "body",
+      "cost": -3,
+      "effects": [
+        {
+          "type": "situational",
+          "value": -4,
+          "applies": "眠っているときに物音や異変に気づく判定"
+        }
+      ],
+      "description": "耳元で鐘が鳴っても起きない。"
+    },
+    {
+      "id": "lame",
+      "name": "足が悪い",
+      "kind": "disadvantage",
+      "group": "body",
+      "cost": -10,
+      "excludes": [
+        "fleet_footed"
+      ],
+      "effects": [
+        {
+          "type": "skill",
+          "target": "running",
+          "value": -4
+        },
+        {
+          "type": "skill",
+          "target": "jumping",
+          "value": -3
+        },
+        {
+          "type": "situational",
+          "value": -2,
+          "applies": "逃走・追跡の対抗判定"
+        }
+      ],
+      "description": "速く走れない。疾走−4、跳躍−3。"
+    },
+    {
+      "id": "cannot_swim",
+      "name": "かなづち",
+      "kind": "disadvantage",
+      "group": "body",
+      "cost": -3,
+      "excludes": [
+        "amphibious"
+      ],
+      "effects": [
+        {
+          "type": "skill",
+          "target": "swimming",
+          "value": -4
+        }
+      ],
+      "description": "水に入ると沈む。水泳−4。"
+    },
+    {
+      "id": "motion_sickness",
+      "name": "乗り物酔い",
+      "kind": "disadvantage",
+      "group": "body",
+      "cost": -5,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "riding",
+          "value": -2
+        },
+        {
+          "type": "skill",
+          "target": "boating",
+          "value": -2
+        },
+        {
+          "type": "skill",
+          "target": "teamster",
+          "value": -2
+        }
+      ],
+      "description": "揺れるとすぐ酔う。騎乗・操船・御者−2。"
+    },
+    {
+      "id": "sun_weak",
+      "name": "日差しに弱い",
+      "kind": "disadvantage",
+      "group": "body",
+      "cost": -5,
+      "effects": [
+        {
+          "type": "situational",
+          "value": -2,
+          "applies": "強い日差しの下での体力・知覚を使う判定"
+        }
+      ],
+      "description": "日なたにいると、肌が焼け、目がくらむ。"
+    },
+    {
+      "id": "cold_weak",
+      "name": "寒さに弱い",
+      "kind": "disadvantage",
+      "group": "body",
+      "cost": -5,
+      "excludes": [
+        "weatherproof"
+      ],
+      "effects": [
+        {
+          "type": "situational",
+          "value": -3,
+          "applies": "寒さに耐える判定"
+        },
+        {
+          "type": "situational",
+          "value": -1,
+          "applies": "寒い場所で体を動かす判定"
+        }
+      ],
+      "description": "冷えると動きが鈍る。"
+    },
+    {
+      "id": "illiterate",
+      "name": "読み書きができない",
+      "kind": "disadvantage",
+      "group": "skill",
+      "cost": -5,
+      "effects": [
+        {
+          "type": "skill",
+          "target": "research",
+          "value": -5
+        },
+        {
+          "type": "skill",
+          "target": "ancient_lang",
+          "value": -5
+        },
+        {
+          "type": "narrative"
+        }
+      ],
+      "description": "この世界の文字が読めない。手紙や看板は、誰かに読んでもらうしかない。調べもの・古代語−5。"
     }
   ]
 }

@@ -22,9 +22,36 @@ export function buildRules(data, ...extensions) {
     traits: new Map(merged('traits', data.traits.traits).map((t) => [t.id, t])),
     reincarnation: new Map(merged('reincarnation', data.reincarnation.reincarnation).map((t) => [t.id, t])),
     equipment: new Map(merged('equipment', data.equipment.equipment).map((e) => [e.id, e])),
+    skillTags: data.skills.tags ?? {},
     origins: new Map((data.origins?.origins ?? []).map((o) => [o.id, o])),
     allowedOrigins: allowed,
   };
+}
+
+/**
+ * 対象を選んで初めて効く特徴（武芸の才・天賦の才など）の選択肢 [{ id, name }]。そうでない特徴なら null。
+ * 選んだものは entry.detail に id で入れる。
+ */
+export function targetsOf(rules, def) {
+  for (const e of def?.effects ?? []) {
+    if (e.type === 'chosenSkill') return [...rules.skills.values()].filter((s) => (s.tags ?? []).includes(e.tag)).map(({ id, name }) => ({ id, name }));
+    if (e.type === 'skillCostTier') return Object.entries(rules.skillTags).map(([id, name]) => ({ id, name }));
+  }
+  return null;
+}
+
+/** 名前で書かれた対象を id に直す（AIは「魔法」「剣術」のように書くことがある）。見つからなければ null。 */
+export function targetId(rules, def, detail) {
+  const list = targetsOf(rules, def) ?? [];
+  const q = String(detail ?? '').trim();
+  if (!q) return null;
+  return (list.find((t) => t.id === q || t.name === q)
+    ?? list.filter((t) => q.includes(t.name) || t.name.includes(q)).sort((a, b) => b.name.length - a.name.length)[0])?.id ?? null;
+}
+
+/** 特徴の中身を、人が読む言葉で返す（id で持っている対象は名前に直す）。 */
+export function detailText(rules, def, entry) {
+  return targetsOf(rules, def)?.find((t) => t.id === entry.detail)?.name ?? entry.detail ?? '';
 }
 
 /** 特徴1つのコスト。options / cost + costPerLevel * level のどちらか。 */
@@ -118,7 +145,7 @@ export function derivedValues(rules, ch) {
     speed: (a.dx + a.ht) / 4,
     dodge: Math.floor(a.dx / 2) + 3,
     str_bonus: Math.floor((a.st - 10) / 2),
-    parry: 0, block: 0, reaction: 0,
+    parry: 0, block: 0, reaction: 0, dr: 0,
   };
   for (const { def, entry, level } of ownedEffects(rules, ch)) {
     for (const eff of def.effects ?? []) {
@@ -164,6 +191,12 @@ function ownSkillValue(rules, ch, id, derived) {
     }
   }
   return value;
+}
+
+/** 選んだ武器だけに付く受けの修正（武芸の才）。 */
+export function chosenParry(rules, ch, skillId) {
+  return ownedEffects(rules, ch).reduce((n, { def, entry }) => n
+    + (def.effects ?? []).reduce((m, e) => m + (e.type === 'chosenSkill' && entry.detail === skillId ? e.parry ?? 0 : 0), 0), 0);
 }
 
 /** ポイント内訳。前世の知識の無償ポイントは技能コストから差し引く。 */
@@ -232,7 +265,9 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
       const lv = e.level ?? def.minLevel ?? 1;
       if (lv < (def.minLevel ?? 1) || lv > def.maxLevel) errors.push(`${def.name}: レベル ${lv} は ${def.minLevel ?? 1}〜${def.maxLevel} の外です`);
     }
-    if (def.requiresDetail && !e.detail) errors.push(`${def.name}: 内容（detail）を記入してください`);
+    const targets = targetsOf(rules, def);
+    if (targets) { if (!targets.some((t) => t.id === e.detail)) errors.push(`${def.name}: 対象を選んでください（選ぶまで効果がありません）`); }
+    else if (def.requiresDetail && !e.detail) errors.push(`${def.name}: 内容を書いてください`);
     if (def.requiresTrait && !owned.has(def.requiresTrait)) errors.push(`${def.name}には「${rules.traits.get(def.requiresTrait)?.name ?? def.requiresTrait}」が必要です`);
   };
   for (const e of ch.traits ?? []) {

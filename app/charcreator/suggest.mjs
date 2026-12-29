@@ -1,9 +1,16 @@
 // キャラクターの設定文から、AIにポイント配分案を作らせる。
 // AIの回答はそのまま使わず、sanitize() で定義済みのidと正しい値だけに正規化してから検証にかける。
-import { skillValue, hasPastLife, canTakeSpecial, traitCost } from '../../engine/points.mjs';
+import { skillValue, hasPastLife, canTakeSpecial, traitCost, targetsOf, targetId } from '../../engine/points.mjs';
 
 const DIFF = { easy: '易', average: '普', hard: '難' };
 const ATTR = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
+
+/** detail に何を書くかの指示。対象を選ぶ特徴では、選べるidを並べる。 */
+function detailHint(rules, t) {
+  const targets = targetsOf(rules, t);
+  if (targets) return `|detailは次のid1つ: ${targets.map((x) => x.id).join('/')}`;
+  return t.requiresDetail ? '|要detail' : '';
+}
 
 export function costLabel(def) {
   if (def.options) return def.options.map((o) => `${o.id}=${o.cost}`).join('/');
@@ -17,11 +24,11 @@ export function costLabel(def) {
 /** 候補の一覧は、選んだ世界のルール（ワールドの追加・制限を反映済み）から作る。 */
 function catalog(rules, originDef) {
   const skills = [...rules.skills.values()]
-    .map((s) => `${s.id}|${s.name}|${ATTR[s.attr]}|${DIFF[s.difficulty]}${s.requires ? '|要魔法適性' : ''}`).join('\n');
+    .map((s) => `${s.id}|${s.name}|${ATTR[s.attr]}|${DIFF[s.difficulty]}${s.requires ? `|要${rules.traits.get(s.requires)?.name ?? s.requires}` : ''}`).join('\n');
   const traits = [...rules.traits.values()].filter((t) => !t.grantedBy)
-    .map((t) => `${t.id}|${t.name}|${costLabel(t)}${t.requiresDetail ? '|要detail' : ''}|${t.description}`).join('\n');
+    .map((t) => `${t.id}|${t.name}|${costLabel(t)}${detailHint(rules, t)}${t.excludes ? `|${t.excludes.join('・')}とは同時に取れない` : ''}|${t.description}`).join('\n');
   const reinc = (canTakeSpecial(originDef) ? [...rules.reincarnation.values()] : []).filter((t) => hasPastLife(originDef) || !t.requiresPastLife)
-    .map((t) => `${t.id}|${t.name}|${costLabel(t)}${t.requiresDetail ? '|要detail' : ''}${t.requiresTrait ? `|要${t.requiresTrait}` : ''}|${t.description}`).join('\n');
+    .map((t) => `${t.id}|${t.name}|${costLabel(t)}${detailHint(rules, t)}${t.excludes ? `|${t.excludes.join('・')}とは同時に取れない` : ''}${t.requiresTrait ? `|要${t.requiresTrait}` : ''}|${t.description}`).join('\n');
   return { skills, traits, reinc };
 }
 
@@ -57,10 +64,11 @@ export function buildSuggestPrompt(data, rules, world, { name, concept, origin, 
 - 能力値 st(筋力) dx(敏捷) iq(知力) ht(体力)。基準10、1点10pt。作成時の範囲 ${c.attributeMin}〜${c.attributeMax}。
 - 派生値の購入 derivedBought: hp 1点2pt(0〜5) / mp 1点3pt(0〜10) / will 1点5pt(-4〜4) / per 1点5pt(-4〜4)。
 - 技能には使うポイントを書く。使える値は 1, 2, 4, 8, 12, 16 のみ。技能値 = 基準能力値 + 修正（易: 1pt=±0 2pt=+1 4pt=+2、普: 1pt=-1 2pt=±0 4pt=+1、難: 1pt=-2 2pt=-1 4pt=±0、以降4ptごとに+1）。技能値は${c.skillValueCap}以下。
-- 魔法技能は特徴 magery（魔法適性）がないと取れない。
+- 魔法技能は特徴 magery（魔法適性）がないと取れない。magery を取っただけでは魔法は使えないので、使わせたい魔法技能にもポイントを使う。
+- 難度が難の技能は、習得しないと使えない。特徴で難の技能に修正が付いても、その技能にポイントを使っていなければ役に立たない。
 ${keep.length ? `- 次の転生技能はプレイヤーが選んだもの。必ずそのまま reincarnation に入れ、コストも数に入れる: ${keep.map((e) => `${e.id}（${rules.reincarnation.get(e.id)?.name}、${traitCost(rules.reincarnation.get(e.id), e)}pt）`).join('、')}。ほかの転生技能は、合計の上限に収まるときだけ足してよい。その技能を活かせる能力値・技能・特徴を選ぶ。
 ` : ''}- 欠点（負のコスト）の合計は ${c.disadvantageLimit} まで。転生技能の合計は ${c.reincarnationLimit}pt まで。
-- 選択式の特徴は option に選択肢id、レベル制は level、要detail のものは detail に内容（日本語）を書く。weapon_talent の detail は近接武器の技能id、gifted の detail は分類（combat, magic, knowledge, social, survival, craft, body, covert, ranged, melee のいずれか）。
+- 選択式の特徴は option に選択肢id、レベル制は level、要detail のものは detail に内容（日本語）を書く。「detailは次のid1つ」とある特徴は、そこに並んだidから1つだけ書く。
 - この世界の技術と魔法の水準に合わない技能・装備・特徴は選ばない。
 ${!canTakeSpecial(originDef) ? '- このキャラクターは現地人（この世界の生まれ）なので、転生技能は選ばない（reincarnation は空配列）。\n' : ''}${canTakeSpecial(originDef) && !hasPastLife(originDef) ? '- このキャラクターは覚醒者で、前世はない。転生技能は「目覚めた力」として選ぶ。\n' : ''}- past_knowledge（前世の知識）を取る場合、detail に前世の分野名を書く。その分野の技能は customSkill として扱うので skills には含めず、customSkillPoints に使うポイント（4以上、4ptは無償）を書く。
 
@@ -101,6 +109,16 @@ const roundPoints = (p) => {
 };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v) || 0)));
 
+/** 対象が書かれていないか読み取れないとき：案の中でいちばんポイントを使っている技能（分類）を対象にする。 */
+function bestTarget(rules, def, skills) {
+  const sum = {};
+  const ids = new Set(targetsOf(rules, def).map((t) => t.id));
+  for (const [id, p] of Object.entries(skills ?? {})) {
+    for (const k of [id, ...(rules.skills.get(id)?.tags ?? [])]) if (ids.has(k)) sum[k] = (sum[k] ?? 0) + (Number(p) || 0);
+  }
+  return Object.entries(sum).sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+}
+
 /** AIの案を、定義済みのidと正しい値だけに正規化する。捨てたものは dropped に記録する。keep はプレイヤーが選んだ転生技能で、必ず残す。 */
 export function sanitizeProposal(rules, data, raw, base, keep = []) {
   const dropped = [];
@@ -130,7 +148,7 @@ export function sanitizeProposal(rules, data, raw, base, keep = []) {
       entry.option = def.options.some((o) => o.id === String(e.option)) ? String(e.option) : def.options[0].id;
     }
     if (def.costPerLevel) entry.level = clamp(e.level ?? def.minLevel ?? 1, def.minLevel ?? 1, def.maxLevel);
-    if (def.requiresDetail) entry.detail = String(e.detail ?? '').slice(0, 60);
+    if (def.requiresDetail) entry.detail = targetsOf(rules, def) ? targetId(rules, def, e.detail) ?? bestTarget(rules, def, raw?.skills) : String(e.detail ?? '').slice(0, 60);
     return entry;
   };
   const seen = new Set();

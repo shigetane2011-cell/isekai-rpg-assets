@@ -228,6 +228,8 @@ table.bd tr.total td { border-bottom: 0; font-weight: 700; }
 .item.owned { background: var(--accent-soft); border-radius: 10px; border-bottom-color: transparent; margin-block: 2px; }
 .item.reinc.owned { background: var(--gold-soft); }
 .item.locked { opacity: .55; }
+.filter[aria-pressed="true"] .meta { color: inherit; }
+.unlock { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
 .item .title { font-weight: 700; display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
 .item .desc { font-size: 14px; color: var(--muted); grid-column: 1; line-height: 1.6; }
 .item .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-end; grid-row: span 2; }

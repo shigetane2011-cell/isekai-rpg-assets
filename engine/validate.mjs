@@ -5,10 +5,11 @@ import { buildRules, validateCharacter } from './points.mjs';
 
 export const ATTRS = ['st', 'dx', 'iq', 'ht', 'will', 'per'];
 const TIERS = ['easy', 'average', 'hard'];
-const DERIVED = ['hp', 'mp', 'will', 'per', 'speed', 'dodge', 'str_bonus', 'parry', 'block', 'reaction'];
+const DERIVED = ['hp', 'mp', 'will', 'per', 'speed', 'dodge', 'str_bonus', 'parry', 'block', 'reaction', 'dr'];
+const CHECKS = ['stun', 'awake', 'survive', 'hazard', 'urge'];
 const EFFECTS = ['narrative', 'situational', 'unlock', 'tag', 'skill', 'derived', 'derivedMultiplier',
   'reroll', 'resource', 'chosenSkill', 'urge', 'customSkill', 'growthBonus', 'skillCostTier', 'companion',
-  'power', 'rewind', 'evade', 'regen', 'income', 'skillFloor', 'appraise'];
+  'power', 'rewind', 'evade', 'regen', 'income', 'skillFloor', 'appraise', 'check', 'restless'];
 /** 転生技能（type: power）が成功したときに起こせること。 */
 const POWER_RESULTS = ['narrate', 'slay', 'cow', 'damage', 'stun', 'create', 'mark', 'tame', 'secret', 'pact', 'scout', 'borrow', 'money', 'gacha', 'give', 'heal'];
 /** 相手がPCのときだけ起こせること（pc.onSuccess）。行動を失わせる・即死させるものは入れない。 */
@@ -63,6 +64,9 @@ function checkTraitList(list, kinds, ctx, errors) {
       if ((e.type === 'derived' || e.type === 'derivedMultiplier') && !DERIVED.includes(e.target)) errors.push(`${w}: 派生値 "${e.target}" が未定義`);
       if (e.type === 'chosenSkill' && !ctx.tagSet.has(e.tag)) errors.push(`${w}: タグ "${e.tag}" が未定義`);
       if (e.type === 'urge' && !ATTRS.includes(e.check)) errors.push(`${w}: urge の判定 "${e.check}" が不正`);
+      if (e.type === 'unlock' && !ctx.tagSet.has(e.target) && !ctx.skillIds.has(e.target)) errors.push(`${w}: unlock の対象 "${e.target}" が未定義`);
+      if (e.type === 'check' && !(CHECKS.includes(e.target) && Number.isInteger(e.value))) errors.push(`${w}: check には target（${CHECKS.join(' / ')}）と value が必要`);
+      if (e.type === 'restless' && !(ATTRS.includes(e.check) && ['hp', 'mp'].includes(e.lose))) errors.push(`${w}: restless には check（能力値）と lose（hp / mp）が必要`);
       if (e.type === 'situational' && !e.applies) errors.push(`${w}: situational には applies（適用条件）が必要`);
       if (e.type === 'skillFloor') for (const x of e.tags ?? []) if (!ctx.tagSet.has(x)) errors.push(`${w}: タグ "${x}" が未定義`);
       if (e.type === 'power') checkPower(e, w, ctx, errors);
@@ -155,6 +159,7 @@ export function checkRuleData(data, backgrounds) {
   const preTraitIds = new Set([...data.traits.traits, ...data.reincarnation.reincarnation].map((t) => t.id));
   ctx.skillIds = checkSkills(data.skills.skills, tagSet, preTraitIds, errors);
   checkTraitList(data.traits.traits, ['advantage', 'disadvantage'], ctx, errors);
+  for (const t of data.traits.traits) if (!(t.group in (data.traits.groups ?? {}))) errors.push(`特徴 ${t.id}: 分類 "${t.group}" が未定義`);
   checkTraitList(data.reincarnation.reincarnation, ['reincarnation'], ctx, errors);
   const nCheats = checkReincarnationList(data, errors);
   for (const t of [...data.traits.traits, ...data.reincarnation.reincarnation]) for (const x of t.excludes ?? []) if (!ctx.traitIds.has(x)) errors.push(`${t.id}: excludes "${x}" が未定義`);
