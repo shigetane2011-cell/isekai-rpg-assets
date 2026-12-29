@@ -156,7 +156,7 @@ export function createHome(env) {
         const ch = await findCh(H.ch.id);
         const { more: _m, ...had } = ch?.chronicle?.find((x) => x.sid === env.sid) ?? {};
         if (!had.sid) throw new Error('登録票に、この冒険の記録が見つかりません。');
-        H.ch = keepRecord(ch, { ...had, ...(env.s().ending?.told ? { scene: true } : {}) });
+        H.ch = keepRecord(ch, { ...had, ...(env.s().ending?.told ? { scene: true } : {}), edited: new Date().toISOString() });
         await env.store.characters.save(H.ch);
       } catch (e) {
         Object.assign(w, { saving: false, error: `登録票に残せませんでした。もう一度押してください。（${e.message ?? e.code}）` });
