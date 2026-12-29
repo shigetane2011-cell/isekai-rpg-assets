@@ -126,9 +126,9 @@
   .seats li { grid-template-columns: 56px minmax(0, 1fr) auto; gap: 10px; }
   .seats li img { width: 56px; height: 42px; }
 }
-/* 縦に低い画面では案内と候補を省き、書いている間は番の1行・書く欄・送るボタンだけにして、直前の話を見ながら書けるようにする */
+/* 縦に低い画面（文字盤が出ているときなど）では、書いている間だけ、番の1行・書く欄・送るボタンを残してほかを省き、直前の話を見ながら書けるようにする */
 @media (max-width: 960px) and (max-height: 700px) {
-  .act-box:is(.writing, .clash) > :is(.quick, .duel-hint, .fight-line, .clash-rule), .act-box.clash .steps-line, .act-box.writing .turn-more { display: none; }
+  .act-box:has(> textarea:focus) :is(.quick, .duel-hint, .fight-line, .clash-rule, .steps-line, .turn-more) { display: none; }
   .act-box.writing > textarea { max-height: 122px; overflow-y: auto; }
   .act-box.writing:has(> textarea:focus) :is(.mini-status, .act-label, .sealed-by, .clash-head) { display: none; }
 }
