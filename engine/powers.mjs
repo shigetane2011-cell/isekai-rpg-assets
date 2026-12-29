@@ -15,18 +15,25 @@ export function ownedEffect(rules, pc, type) {
 }
 
 /** コードが振る判定（重傷の朦朧・意識・死亡・危険・衝動）への、特徴による修正の合計。 */
-export function checkBonus(rules, pc, target) {
-  return ownedEffect(rules, pc, 'check').filter((x) => x.eff.target === target)
-    .reduce((n, { def, entry, eff }) => n + eff.value * (eff.perLevel ? entry.level ?? def.minLevel ?? 1 : 1), 0);
-}
+export const checkBonus = (rules, pc, target) => total(checkParts(rules, pc, target));
+
+/** 上と同じ修正を、効いた特徴ごとに分けたもの [{ n: 名前, v }]。判定の札に、何が効いたかを出すため。 */
+export const checkParts = (rules, pc, target) => traitParts(rules, pc, 'check', (eff) => eff.target === target);
+
+const traitParts = (rules, pc, type, hit) => ownedEffect(rules, pc, type).filter(({ eff }) => hit(eff))
+  .map(({ def, entry, eff }) => ({ n: def.name, v: eff.value * (eff.perLevel ? entry.level ?? def.minLevel ?? 1 : 1) }));
+const total = (parts) => parts.reduce((n, x) => n + x.v, 0);
 
 /** 心身への働きかけや場所の危険に耐える判定への、特徴の修正。against（毒・魔法など）が1つでも重なる特徴を足す。 */
-export function resistBonus(rules, pc, kinds = []) {
-  if (!kinds.length) return 0;
+export const resistBonus = (rules, pc, kinds) => total(resistParts(rules, pc, kinds));
+
+/** 上と同じ修正を、効いた特徴と品物ごとに分けたもの。品物は、いちばん効くもの1つだけ。 */
+export function resistParts(rules, pc, kinds = []) {
+  if (!kinds.length) return [];
   const hit = (x) => x.against?.some((k) => kinds.includes(k));
-  const items = activeGear(rules, pc).filter(({ def }) => !isExpendable(def)).flatMap(({ def }) => def.bonus ?? []).filter(hit).map((b) => b.value);
-  return ownedEffect(rules, pc, 'situational').filter(({ eff }) => hit(eff))
-    .reduce((n, { def, entry, eff }) => n + eff.value * (eff.perLevel ? entry.level ?? def.minLevel ?? 1 : 1), 0) + Math.max(0, ...items);
+  const items = activeGear(rules, pc).filter(({ def }) => !isExpendable(def)).flatMap(({ def }) => (def.bonus ?? []).filter(hit).map((b) => ({ n: def.name, v: b.value }))).filter((x) => x.v > 0);
+  const best = items.sort((x, y) => y.v - x.v)[0];
+  return [...traitParts(rules, pc, 'situational', hit), ...(best ? [best] : [])];
 }
 
 /** 落下などの傷を軽くする特徴（身軽）を持つか。kinds は、その危険の種類。 */

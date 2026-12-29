@@ -18,7 +18,7 @@
     {
       "id": "night",
       "file": "night.jpg",
-      "label": "夜",
+      "label": "夜の野営（たき火を囲む人たち）",
       "wide": "img/wide/night.jpg",
       "thumb": "img/thumb/night.jpg"
     },
@@ -376,8 +376,7 @@
     {
       "id": "bg_road",
       "file": "bg_road.jpg",
-      "label": "画面：霧の中へ続く道",
-      "scene": false,
+      "label": "霧の夜道と低い星",
       "wide": "img/wide/bg_road.jpg",
       "thumb": "img/thumb/bg_road.jpg"
     },

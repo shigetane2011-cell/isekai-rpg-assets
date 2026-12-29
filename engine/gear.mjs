@@ -451,11 +451,36 @@ export function unarmedSkills(rules, ch) {
 /** 説明文に「銀貨n枚」とあるのに、その世界では別のお金を使うとき、添える一言。 */
 export const silverNote = (world, text) => { const one = coins(world, 1); return one.startsWith('銀貨') || !String(text ?? '').includes('銀貨') ? '' : `（この世界では、銀貨1枚が${one}）`; };
 
+const DIGIT = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+const SCALE = { 十: 10, 百: 100, 千: 1000, 万: 10000 };
+/** 「1,000」「千」「2千5百」「一万」のような書き方を数にする。 */
+function amount(text) {
+  let sum = 0;
+  let cur = null;
+  for (const m of text.replace(/,/g, '').matchAll(/[\d.]+|[一二三四五六七八九十百千万]/g)) {
+    if (SCALE[m[0]]) { sum = m[0] === '万' ? (sum + (cur ?? (sum ? 0 : 1))) * SCALE.万 : sum + (cur ?? 1) * SCALE[m[0]]; cur = null; } else cur = DIGIT[m[0]] ?? Number(m[0]);
+  }
+  return sum + (cur ?? 0);
+}
+
+/**
+ * 世界の通貨の書き方から、お金の呼び名と、銀貨1枚がいくつ分かを読む。{ unit, rate, coin }。読めなければ null（銀貨のまま数える）。
+ * 「円（銀貨1枚＝1000円）」「銀貨1枚を千円として数える」なら { unit: '円', rate: 1000 }、「灯貨。銀貨1枚と同じ価値」なら { unit: '灯貨', rate: 1, coin: true }。
+ */
+export function moneyOf(world) {
+  const text = world?.currency ?? '';
+  const m = /銀貨1枚(?:[＝=]|を|は|が)\s*(?:約|およそ)?\s*([\d,.一二三四五六七八九十百千万]+)\s*([^\s\d（）()、。]+?)(?:として|換算|相当|程度|くらい|ぐらい|ほど|に|で|と(?=[考しす同み見])|$|[（）()、。])/.exec(text);
+  if (m && amount(m[1]) > 0) return { unit: m[2], rate: amount(m[1]) };
+  const name = /^([^\s（）()、。＝=がはをとで]+)/.exec(text)?.[1];
+  return name && name !== '銀貨' && /銀貨(?:1枚)?と(?:同じ|等しい|等価)/.test(text) ? { unit: name, rate: 1, coin: true } : null;
+}
+
 /** その世界の言い方で書いた金額。世界の通貨に「銀貨1枚＝100円」のような換算が書いてあれば、その世界のお金で書く。 */
 export function coins(world, n) {
-  const m = /銀貨1枚[＝=]\s*(?:約|およそ)?\s*([\d,.]+)\s*([^\s\d（）()、。]+?)(?:として|換算|相当|程度|くらい|ぐらい|ほど|に|で|と(?=[考しす同み見])|$|[（）()、。])/.exec(world?.currency ?? '');
+  const m = moneyOf(world) ?? { unit: '銀貨', rate: 1, coin: true };
   const minus = n < 0 ? '−' : '';
-  return m ? `${minus}${Math.round(Math.abs(n) * Number(m[1].replace(/,/g, ''))).toLocaleString('ja-JP')}${m[2]}` : `銀貨${minus}${Math.abs(n)}枚`;
+  const v = Math.round(Math.abs(n) * m.rate);
+  return m.coin ? `${m.unit}${minus}${m.unit === '銀貨' ? v : v.toLocaleString('ja-JP')}枚` : `${minus}${v.toLocaleString('ja-JP')}${m.unit}`;
 }
 
 /** その世界で選べるセットを、向いている順に並べる。jobKit は転生ガチャの境遇に決めてあるセット。 */
@@ -560,6 +585,11 @@ export function bringHome(rules, ch, pc, key, { nameOf = (id) => id, world = nul
     if (kept && cur && WEARABLE.includes(def.kind)) cur.equipped = !!kept.equipped;
   }
   out.equipment = out.equipment.filter((e) => (e.qty ?? 1) > 0);
+  for (const k of pc.state.parted ?? []) {
+    if (!(out.keepsakes ?? []).some((x) => x.name === k.name && x.scenarioId === k.scenarioId)) continue;
+    out.keepsakes = out.keepsakes.filter((x) => x.name !== k.name || x.scenarioId !== k.scenarioId);
+    changes.push(`${k.name}を手放した`);
+  }
   const earned = (pc.money ?? 0) - pc.state.brought.money;
   const gold = earned - twice;
   if (gold) changes.push(`お金が${coins(world, Math.abs(gold))}${gold > 0 ? '増えた' : '減った'}`);

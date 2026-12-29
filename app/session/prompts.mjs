@@ -2,7 +2,7 @@
 // ブラウザ・Node 両対応。将来サーバーへ移すときも、このファイルはそのまま使う。
 import { derivedValues, skillDef, detailText } from '../../engine/points.mjs';
 import { currentLocation, presentNpcs, exitsOf, follows, situationalTraits, urgeTraits, pcCombat, borrowable, isParty, partyOf, pvpHere, standing, playValue, hasHostile } from '../../engine/resolve.mjs';
-import { witnessed, metPeople, pastOf, lineOf, toldTo, matesOf } from '../../engine/chronicle.mjs';
+import { witnessed, metPeople, pastOf, lineOf, toldTo, matesOf, nameNow } from '../../engine/chronicle.mjs';
 import { gearFacts, relicItem, lostRelics, cursesOf, isGoods, coins } from '../../engine/gear.mjs';
 import { powersOf, costLine, markLine, ownedEffect, gmUses } from '../../engine/powers.mjs';
 
@@ -135,7 +135,7 @@ function pcBlock(rules, data, s) {
     relics.length ? `ゆかりの品（本人だけの大事な品）: ${relics.join('、')}。盗まれる・失くすのは、行動に失敗した流れでだけ起こしてよい（takeItem）。人には渡せず、ほかの人には力を貸さない。` : null,
     curses.length ? `呪われた品: ${curses.map((c) => `${c.item.name}（lift に書くid: ${c.entry.id}。本人も知っている、解けそうな手がかり: ${c.item.curse?.lift ?? '決まっていない。もっともなやり方なら認める'}）`).join('、')}。外す・捨てる・渡す・盗まれることはない。` : null,
     lost.length ? `失くしているゆかりの品: ${lost.map((x) => `${x.item.id}(${x.item.name})`).join('、')}。いまは効き目がない。この冒険の中で、取り返す手がかりか機会を一度は出す（取り返したら giveItem にそのidを書く）。` : null,
-    keepsakes.length ? `前の冒険から持っている思い出の品（数値の効き目はない）: ${keepsakes.map((k) => noted(k.name)).join('、')}` : null,
+    keepsakes.length ? `前の冒険から持っている思い出の品（数値の効き目はない）: ${keepsakes.map((k) => noted(k.name)).join('、')}。返した・渡した・失くしたときは takeItem に、その名前をそのまま書く` : null,
     taken.length ? `取り上げられた・手放した品: ${taken.map(([id, n]) => `${id}(${rules.equipment.get(id)?.name ?? id}${n > 1 ? `×${n}` : ''})`).join('、')}。取り返したら giveItem にそのidを書く（値段に関わらず戻る）。` : null,
   ].filter(Boolean);
   const og = pc.origin ?? {};
@@ -196,7 +196,7 @@ ${list(world.peoples, (p) => `- ${p.name}: ${p.description ?? ''}`) || '- —'}
 【GMのみ】世界の秘密: ${world.secrets ?? 'なし'}`;
 }
 
-function sceneBlock(rules, s) {
+function sceneBlock(rules, s, log = []) {
   const sc = s.scenario;
   const loc = currentLocation(s);
   const clues = (loc.clues ?? []).map((c) => {
@@ -213,7 +213,8 @@ function sceneBlock(rules, s) {
     const skills = canBorrow ? Object.entries(borrowable(rules, def)).map(([k, v]) => `${k}=${v}`) : [];
     if (rt.crippled) now.push('手足を傷めて動きが鈍い');
     return `- ${id}: ${def.name}（${def.kind === 'monster' ? '魔物' : '人物'}・${[ATTITUDE_NAME[rt.attitude] ?? rt.attitude, ...now].join('・')}・HP ${rt.hp}/${hpMax}）
-  見た目: ${def.public}
+  見た目: ${def.public}${nameNow(def, log) === def.name ? '' : `
+  名前: PCはまだ知らない（いまは「${def.stranger}」と呼んでいる）。名乗る・誰かに聞くなどで分かるまで、描写でも名前を書かない`}
   ${rt.secretKnown ? `【${isParty(s) ? rt.secretKnown.map((id) => nameOf(s, id)).join('と') : 'PC'}は心を読んで知っている】` : '【GMのみ】'}秘密: ${def.secret ?? 'なし'}　動機: ${def.motivation ?? '不明'}　知っていること: ${(def.knows ?? []).join('、') || 'なし'}${def.inventory?.length ? `　持ち物id: ${def.inventory.join('、')}` : ''}${sb?.attacks?.length ? `　攻撃: ${sb.attacks.map((a) => a.name).join('、')}` : ''}${skills.length ? `　技能: ${skills.join('、')}` : ''}`;
   });
   const fallen = canBorrow ? Object.entries(s.npcs).filter(([, rt]) => rt.location === s.location && rt.status === 'defeated')
@@ -302,7 +303,7 @@ ${recent.join('\n') || '- まだない'}`;
 }
 
 export function buildContext(rules, data, s, log) {
-  return [worldBlock(s.world), pastBlock(s), sceneBlock(rules, s), othersBlock(rules, s), pcBlock(rules, data, s), historyBlock(s, log)].filter(Boolean).join('\n\n');
+  return [worldBlock(s.world), pastBlock(s), sceneBlock(rules, s, log), othersBlock(rules, s), pcBlock(rules, data, s), historyBlock(s, log)].filter(Boolean).join('\n\n');
 }
 
 // ---------- ① 裁定 ----------
@@ -476,7 +477,7 @@ ${p.hold ? '（何もせず、身を守った）' : p.missing ? '（行動を明
 ${[p.adj?.summary ? `裁定: ${p.adj.summary}` : null, p.void ? `この行動は起きなかった: ${p.void}` : null, p.resultText || null].filter(Boolean).join('\n')}`);
   return `${gmRules(s)}
 
-${[worldBlock(s.world), sceneBlock(rules, s), othersBlock(rules, s), historyBlock(s, log)].filter(Boolean).join('\n\n')}
+${[worldBlock(s.world), sceneBlock(rules, s, log), othersBlock(rules, s), historyBlock(s, log)].filter(Boolean).join('\n\n')}
 
 ## PC同士の対決：同時に出された行動と、システムが確定した結果
 上から順に起きた。この通りに描写する。数値や成否を変えない。

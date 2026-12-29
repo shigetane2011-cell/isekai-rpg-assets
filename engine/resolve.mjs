@@ -5,7 +5,7 @@ import { check, rollDice, defaultRng } from './dice.mjs';
 import { buildRules, derivedValues, skillValue, skillDef, grantedTraits, chosenParry, traitCost } from './points.mjs';
 import { worldExtension } from './validate.mjs';
 import {
-  ownedEffect, checkBonus, usesLeft, markUsed, powersOf, whyNot, pay, addMark, rollMod, markLine, tickMarks, passNight, betterRoll, resistBonus,
+  ownedEffect, checkBonus, checkParts, resistParts, usesLeft, markUsed, powersOf, whyNot, pay, addMark, rollMod, markLine, tickMarks, passNight, betterRoll, resistBonus,
   softens, gmUses, renewGmUses, crave, satisfy,
 } from './powers.mjs';
 import {
@@ -235,7 +235,17 @@ export function leaveParty(rules, s, id, rng = defaultRng) {
   return res;
 }
 
-/** 倒れたPCを起こす。敵は去る。ids を省くと倒れている全員。 */
+/** 倒すことが結末や先の展開につながっていて、まだ倒していない相手か。いなくなると、話が終わらなくなる。 */
+export function neededFoe(s, id) {
+  const sc = s.scenario;
+  const flags = (sc.events ?? []).filter((e) => e.trigger?.type === 'npcDefeated' && e.trigger.npc === id && !s.firedEvents.includes(e.id))
+    .flatMap((e) => (e.effects ?? []).map((x) => x.setFlag)).filter((f) => f && !s.flags[f]);
+  if (!flags.length) return false;
+  const used = JSON.stringify([sc.endings, sc.events, sc.npcs.map((n) => n.follow), sc.locations.map((l) => l.exits)]);
+  return flags.some((f) => used.includes(`"flag":"${f}"`));
+}
+
+/** 倒れたPCを起こす。敵は去る。話に要る相手だけは、はじめの態度に戻ってその場に残る。ids を省くと倒れている全員。 */
 export function wakeParty(s, ids = null) {
   for (const { id, pc } of partyOf(s)) {
     if (standing(pc) || (ids && !ids.includes(id))) continue;
@@ -246,7 +256,11 @@ export function wakeParty(s, ids = null) {
   if (s.status !== 'down') return;
   s.status = 'active';
   if (isParty(s)) s.acted = [];
-  for (const n of presentNpcs(s)) if (n.rt.attitude === 'hostile') n.rt.status = 'gone';
+  for (const n of presentNpcs(s)) {
+    if (n.rt.attitude !== 'hostile') continue;
+    if (neededFoe(s, n.id)) n.rt.attitude = n.def.attitude && n.def.attitude !== 'hostile' ? n.def.attitude : 'unfriendly';
+    else n.rt.status = 'gone';
+  }
 }
 
 const pcId = (s, pc) => (isParty(s) ? s.members.find((id) => s.pcs[id] === pc) : undefined);
@@ -1839,7 +1853,7 @@ function enterLocation(rules, s, res, rng) {
     s.triggeredHazards.push(hz.id);
     const id = hz.check?.skill ?? 'per';
     const base = baseValue(rules, s.pc, id) ?? (derivedValues(rules, s.pc)[skillDef(rules, s.pc, id)?.attr] ?? 10) - 5;
-    const mods = [{ n: '場所', v: hz.check?.modifier ?? 0 }, { n: '特徴', v: checkBonus(rules, s.pc, 'hazard') }, { n: '耐性', v: resistBonus(rules, s.pc, hz.kinds) }];
+    const mods = [{ n: '場所', v: hz.check?.modifier ?? 0 }, ...checkParts(rules, s.pc, 'hazard'), ...resistParts(rules, s.pc, hz.kinds)];
     const r = roll(rules, `${hz.text}（${whose(s, s.pc)}${ATTR_LABEL(rules, s.pc, id)}）`, base + total(mods), rng, rollBy(s, s.pc, 'hazard', `${hz.text}（${ATTR_LABEL(rules, s.pc, id)}）`, base, mods));
     res.rolls.push(r);
     res.hazards.push({ id: hz.id, text: hz.text, success: r.success });
@@ -2025,6 +2039,13 @@ export function applyNarrationEffects(rules, s, effects) {
     } else if ('takeItem' in e) {
       const id = goods(e.takeItem);
       const def = rules.equipment.get(id);
+      const memento = s.pc.equipment.some((x) => x.id === id) ? null : (s.pc.keepsakes ?? []).find((k) => k.name === e.takeItem || k.name === def?.name);
+      if (memento) { // 前の冒険の思い出の品を、返した・渡した・失くした
+        s.pc.keepsakes = s.pc.keepsakes.filter((k) => k !== memento);
+        s.pc.state.parted = [...(s.pc.state.parted ?? []), { name: memento.name, scenarioId: memento.scenarioId }];
+        applied.push({ takeItem: memento.name, memento: true });
+        continue;
+      }
       if (def?.cursed) { drop('呪われた品は、離れない'); continue; }
       if (moved(s.pc).items.includes(id)) { drop('この行動の結果に、もう入っている'); continue; }
       if (def?.signature) { // 失くすのは、行動がうまくいかなかったときだけ。うまくいったのに取り上げることはできない

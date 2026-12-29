@@ -1,7 +1,7 @@
 // 行動の結論と、それで変わったことを、読む人の言葉にする。1人用と複数人の卓で共通。画面には触れない（turn.mjs が記録に残し、view.mjs が見せる）。
 // 解決の前と後の状態を比べて作るので、エンジンと描写のどちらが動かしたものも漏れない。
 // ここに書くのは、PCが知り得ることだけ。フラグや、その場にいない者の変化、相手の正確なHPは書かない。
-import { partyOf, isParty, presentNpcs, exitsOf, npcDef, currentLocation } from '../../engine/resolve.mjs';
+import { partyOf, isParty, presentNpcs, exitsOf, npcDef, currentLocation, neededFoe } from '../../engine/resolve.mjs';
 import { derivedValues, skillDef } from '../../engine/points.mjs';
 import { coins } from '../../engine/gear.mjs';
 import { callings } from '../../engine/chronicle.mjs';
@@ -198,6 +198,7 @@ function changes(rules, was, s, eff, told) {
       const left = b.get(item) ?? 0;
       if (left < n && !told.includes(gear(item))) add(`${to}${gear(item)}${eff?.applied.some((x) => x.takeItem === item) ? 'を失った' : 'が減った'}${left ? `（残り${left}）` : ''}`, eff?.applied.some((x) => x.takeItem === item) ? 'bad' : '');
     }
+    for (const k of old.keepsakes ?? []) if (!(pc.keepsakes ?? []).some((x) => x.name === k.name && x.scenarioId === k.scenarioId)) add(`${to}${k.name}を手放した`);
     const money = (pc.money ?? 0) - (old.money ?? 0);
     if (money) add(`${to}${coins(s.world, Math.abs(money))}を${money > 0 ? '受け取った' : '払った'}（残り ${coins(s.world, pc.money ?? 0)}）`, money > 0 ? 'good' : '');
   }
@@ -251,7 +252,6 @@ export const changesAfter = (rules, was, s, eff) => changes(rules, was, s, eff, 
 
 // ---------- 気を失ったあと ----------
 
-/** その場で敵対している者の名前。いなければ空。 */
 /**
  * この文で初めて名前の出た、顔の絵のある人物のid。記録の meets に控えておき、文のそばに顔を出す（view.mjs）。
  * states はその前後の状態で、その場にいる人だけを数える（うわさ話に出ただけの人の顔は出さない）。pid はひそかな行動のときだけ渡す。
@@ -262,10 +262,17 @@ export function firstMet(log, text, states, pid = null) {
   return [...here].filter(([id, def]) => def.face && !met.has(id) && callings(def.name).some((x) => text.includes(x))).map(([id]) => id);
 }
 
-export const foesAround = (s) => list(presentNpcs(s).filter((n) => n.rt.attitude === 'hostile' && !n.rt.tamed).map((n) => n.def.name));
+/** その場で敵対している者の名前。いなければ空。 */
+export const foesAround = (s, pick = () => true) => list(presentNpcs(s).filter((n) => n.rt.attitude === 'hostile' && !n.rt.tamed && pick(n)).map((n) => n.def.name));
 
 /** 倒れていた人が目を覚ました場面。敵がどうなったかまで書く。敵を去らせる wakeParty より前に呼ぶ。 */
 export function wakeLine(s, who, dead = false) {
-  const foes = foesAround(s);
-  return `${dead ? `止まっていたはずの息が、ふいに戻った。${who}は地面の上で目を開けた。` : `しばらくたってから、${who}は地面の上で目を覚ました。`}${foes ? `${foes}は、とどめを刺さずに立ち去ったらしく、あたりには姿も物音もない。` : ''}体じゅうが痛い。`;
+  const gone = foesAround(s, (n) => !neededFoe(s, n.id));
+  const stay = foesAround(s, (n) => neededFoe(s, n.id));
+  return [
+    dead ? `止まっていたはずの息が、ふいに戻った。${who}は地面の上で目を開けた。` : `しばらくたってから、${who}は地面の上で目を覚ました。`,
+    gone ? `${gone}は、とどめを刺さずに立ち去ったらしく、あたりには姿も物音もない。` : '',
+    stay ? `${stay}は、もうこちらを襲ってこない。元いた場所に戻って、じっとしている。` : '',
+    '体じゅうが痛い。',
+  ].join('');
 }

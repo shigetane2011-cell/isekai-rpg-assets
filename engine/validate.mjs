@@ -471,6 +471,7 @@ export function checkScenario(ctx, scenario, world) {
     for (const it of listOf(n.inventory)) if (!itemIds.has(it)) bad(at, `${who}の持ち物に、この世界にない品が混じっています`, `${w}: 所持品 "${it}" が未定義`);
     for (const it of listOf(n.inventory)) if (ctx.items?.get(it)?.signature) bad(at, `${who}の「${ctx.items.get(it).name}」は特徴で持つ品なので、ほかの人には持たせられません`, `${w}: 所持品 "${it}" は特徴で持つ品なので、NPCには持たせられない`);
     if (n.attitude && !ATTITUDES.includes(n.attitude)) bad(`${at}/attitude`, `${who}の、はじめの態度の書き方が読めません`, `${w}: 態度 "${n.attitude}" が不正`);
+    if (n.stranger !== undefined && (typeof n.stranger !== 'string' || !n.stranger.trim() || n.stranger.length > 30)) bad(`${at}/stranger`, `${who}の、名乗る前の呼び方が長すぎるか空です（30字まで）`, `${w}: stranger は1〜30字の文`);
     if (n.face && !ctx.faceIds?.has(n.face)) bad(`${at}/face`, `${who}の顔の絵が見つかりません`, `${w}: 顔 "${n.face}" が data/backgrounds.json の faces にない`);
     if (n.follow && !condFlags(n.follow).length) bad(at, `${who}が一行について歩く条件が書かれていません`, `${w}: follow（一行について歩く条件）にフラグがない`);
     checkCond(n.follow, at, `${who}が一行について歩くとき`, w);

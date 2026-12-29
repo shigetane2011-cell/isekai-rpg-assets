@@ -104,6 +104,13 @@ export function callings(name) {
   return [...new Set([full, bare, ...full.split(/[・\s]/)])].filter((x) => x.length > 1);
 }
 
+/**
+ * 画面で使う、その人の呼び名。名前がまだ物語に出ていない人は、名乗る前の呼び方（シナリオの stranger。「剣を背負った若い男」など）で呼ぶ。
+ * log はその人が読める記録。stranger が書かれていない人は、はじめから名前で呼ぶ。
+ */
+export const nameNow = (def, log, me = null) => (!def?.stranger || nameKnown(def, log, me) ? def?.name ?? '' : def.stranger);
+const nameKnown = (def, log, me) => { const text = knownTo(log, me).map((e) => [e.action, e.resultText, e.narration].filter(Boolean).join(' ')).join('\n'); return callings(def.name).some((x) => text.includes(x)); };
+
 /** 冒険で会った人・魔物と、初めと終わりの関係。同じ場所に居合わせて、記録にも名前が出てきた者だけを数える。me が途中で別れた人なら、別れたときの様子で書く。 */
 export function metPeople(s, log, me = null) {
   const then = (me && s.left?.[me] !== undefined && s.leftWith?.[me]) || {};
