@@ -201,7 +201,7 @@ export function pcTargets(s, adj) {
   return [...new Set(ids.filter((id) => id && isPc(s, id)))];
 }
 
-const blankResult = (kind) => ({ kind, rolls: [], hpChanges: [], mpChanges: [], defeated: [], npcActions: [], allyActions: [], revealed: [], moved: null,
+export const blankResult = (kind) => ({ kind, rolls: [], hpChanges: [], mpChanges: [], defeated: [], npcActions: [], allyActions: [], revealed: [], moved: null,
   outcome: null, notes: [], urgeFailed: null, events: [], hazards: [], ending: null, pcDown: null, downs: [],
   power: null, boost: null, mainRoll: null, opposedRoll: null, rewound: null, reroll: null, before: null });
 
@@ -562,6 +562,10 @@ export function sanitizeAdjudication(rules, s, raw) {
   } else if (kind === 'refuse') {
     adj.reason = String(raw.reason ?? '').slice(0, 300);
   }
+  // うまくいけば成り立つフラグ。出来事でしか変わらないものと、もう立っているものは入れない
+  const sets = s.clash || ['ooc', 'refuse', 'rest'].includes(kind) ? [] : [...new Set([raw.sets].flat().map((x) => x?.setFlag ?? x?.flag ?? x))]
+    .filter((id) => (s.scenario.flags ?? []).some((f) => f.id === id && !f.eventOnly && (f.type ?? 'boolean') === 'boolean') && !s.flags[id]);
+  if (sets.length) adj.sets = sets;
   if (kind === 'no_roll' && ['defend', 'aim'].includes(said('stance'))) adj.stance = said('stance');
   if (kind === 'no_roll' && said('equip')) adj.equip = sanitizeEquip(rules, pc, said('equip'), danger, problems);
   const lift = said('lift');
@@ -1143,11 +1147,12 @@ function snapshotForRewind(rules, s) {
  * 裁定済みの行動を解決し、状態 s を書き換える。結果を返す。
  * rng は差し替え可能（試験・共同乱数用）。
  * reroll は振り直しの情報 { ids, best, opposed, force }（rerollFrom が作る）。振り直すときは、行動の前の状態からもう一度解決する。
+ * since は、ひと続きの行動の2段目から後（steps.mjs）で渡す { before: 最初の段の前の控え }。卓では、手番も巡も、最初の段で数え終わっている。
  */
-export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null) {
+export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null, since = null) {
   const pc = s.pc;
   if (!s.clash) delete s.touched; // 前の行動の控えが残っていれば捨てる（対決では、全員の行動が終わってからまとめて描写する）
-  const res = { ...blankResult(adj.kind), reroll, before: snapshotForRewind(rules, s) };
+  const res = { ...blankResult(adj.kind), reroll, before: since ? since.before : snapshotForRewind(rules, s) };
   if (!isParty(s)) s.round += 1; // 複数人の卓では、ひと巡を1回と数える（endRound）
   delete pc.state.stance;
   const marksBefore = [...(pc.state.marks ?? [])];
@@ -1208,6 +1213,10 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null) {
     }
     resolveKind(rules, s, adj, ctx);
     if (adj.lift) tryLift(rules, s, adj.lift, res);
+    if (adj.sets && ['success', 'hit'].includes(res.outcome)) { // うまくいけば成り立つ、と裁定で決めてあったこと
+      res.sets = adj.sets;
+      for (const id of adj.sets) s.flags[id] = true;
+    }
     if (s.clash && res.boost?.eff.pc?.escape) {
       withdraw(s, res);
       s.fled = { ...(s.fled ?? {}), [s.actor]: s.location }; // 必ず離れられるが、この場面ではもう相手に手を出せない
@@ -1221,10 +1230,10 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null) {
 
   // 敵の手番（移動で逃げた場合は、移動先にいる敵が対象）。複数人の卓では、全員が行動した後にまとめて動く
   if (isParty(s)) {
-    if (!s.acted.includes(s.actor)) s.acted.push(s.actor);
+    if (!since && !s.acted.includes(s.actor)) s.acted.push(s.actor);
     for (const x of [...res.hpChanges, ...res.mpChanges]) if (x.who === 'pc') x.pid ??= s.actor;
   }
-  if (!isParty(s) || (s.status === 'active' && !waitingFor(rules, s).length)) endRound(rules, s, res, rng, inFight);
+  if (!isParty(s) || (!since && s.status === 'active' && !waitingFor(rules, s).length)) endRound(rules, s, res, rng, inFight);
   tickMarks(pc, marksBefore);
   s.lastOutcome = res.outcome ?? null;
   trim(rules, s);
@@ -1702,7 +1711,7 @@ function restPc(rules, s, pc, night, res, rng) {
 }
 
 /** 場所を移る。配下にした魔物もついてくる。 */
-function moveTo(s, id) {
+export function moveTo(s, id) {
   for (const { def, rt } of presentNpcs(s)) if (rt.tamed || follows(s, def)) rt.location = id;
   s.location = id;
   delete s.fled;
@@ -1861,12 +1870,19 @@ function enterLocation(rules, s, res, rng) {
   }
 }
 
+/** 鍵や札のような、話の中に1つしかない品を、もう誰かが持っているか。先に受け取っていた物を、出来事でもう1つ渡さないために使う。 */
+function heldAlready(rules, s, id) {
+  const def = [...(s.scenario.ruleExtensions?.equipment ?? []), ...(s.scenario.items ?? [])].find((i) => i.id === id);
+  return !!def && (def.kind ?? 'gear') === 'gear' && !def.effect && !def.uses && !def.expend && partyOf(s).some((x) => inHand(x.pc, id) > 0);
+}
+
 /** シナリオに書かれた効果（出来事・危険）を適用する。AIの提案ではないので検証は最小限。 */
 function applyScenarioEffects(rules, s, effects, res, rng, kinds = []) {
   for (const e of effects) {
     if ('setFlag' in e) s.flags[e.setFlag] = e.value ?? true;
     if ('moveParty' in e) { moveTo(s, e.moveParty); res.moved = e.moveParty; }
-    if ('giveItem' in e) { gain(rules, s.pc, e.giveItem, 1, !hasHostile(s)); touch(s, s.pc, { item: e.giveItem }); }
+    if ('giveItem' in e && heldAlready(rules, s, e.giveItem)) (res.already ??= []).push(rules.equipment.get(e.giveItem)?.name ?? e.giveItem);
+    else if ('giveItem' in e) { gain(rules, s.pc, e.giveItem, 1, !hasHostile(s)); touch(s, s.pc, { item: e.giveItem }); }
     if ('takeItem' in e) { spend(s.pc, e.takeItem); touch(s, s.pc, { item: e.takeItem }); }
     if ('spawnNpc' in e) {
       const def = npcDef(s, e.spawnNpc);
@@ -1933,8 +1949,10 @@ export function runEvents(rules, s, res, rng = defaultRng) {
       else if (t.type === 'round') hit = s.round >= (t.round ?? Infinity);
       if (!hit) continue;
       s.firedEvents.push(ev.id);
+      delete res.already;
       applyScenarioEffects(rules, s, ev.effects ?? [], res, rng);
-      if (ev.gmText) texts.push(ev.gmText);
+      if (ev.gmText) texts.push(`${ev.gmText}${res.already ? `（「${res.already.join('」「')}」は、もう受け取っている。渡す場面はくり返さない）` : ''}`);
+      delete res.already;
       res.events.push(ev.id);
       fired = true;
     }
@@ -2019,6 +2037,7 @@ export function applyNarrationEffects(rules, s, effects) {
       if (!inNpc && !cheap && !scenarioItem) who = [who, ...partyOf(s).map((x) => x.pc)].find((p) => p.state.taken?.[id] > 0) ?? who;
       const back = who.state.taken?.[id] > 0; // 取り上げられていた品が戻った
       if (!inNpc && !cheap && !scenarioItem && !back) { drop('その場にない高価なアイテム'); continue; }
+      if (!inNpc && !back && heldAlready(rules, s, id)) { drop('もう持っている'); continue; }
       if (inNpc) inNpc.def.inventory = inNpc.def.inventory.filter((x) => x !== id);
       if (back) who.state.taken = { ...who.state.taken, [id]: who.state.taken[id] - 1 };
       const worn = gain(rules, who, id, 1, !hasHostile(s));

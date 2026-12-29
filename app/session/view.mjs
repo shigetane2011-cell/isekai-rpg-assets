@@ -7,6 +7,7 @@ import { wide, focus, faceImg, endingArt } from '../art.mjs';
 import { ownedEffect, usesLeft, costLine, gmUses } from '../../engine/powers.mjs';
 import { coins, silverNote } from '../../engine/gear.mjs';
 import { wornText } from '../../engine/resolve.mjs';
+import { stepsOf } from '../../engine/steps.mjs';
 import { rollList } from './rolls.mjs';
 import { attitudeName } from './outcome.mjs';
 import { clashRolls, clashGist } from './clash-view.mjs';
@@ -47,6 +48,12 @@ const AIM = { hinder: '勝てば体勢を崩す', stop: '勝てば相手の行�
 export function adjLine(adj) {
   if (!adj) return null;
   if (['refuse', 'ooc'].includes(adj.kind)) return h('p', { class: 'adj' }, `GMの裁定：できない（${adj.reason || adj.question || '理由なし'}）`);
+  const steps = stepsOf(adj).map(rulingLine).filter((x, i, all) => x !== all[i - 1]); // 続けて通り抜けた移動は、1つにまとめる
+  return h('p', { class: 'adj' }, `GMの裁定：${steps.join(' → ')}`);
+}
+
+/** 裁定の1段を、ひと息で読める言葉にする。 */
+function rulingLine(adj) {
   const parts = [];
   const foe = [adj.attack?.target, adj.check?.opponent?.npc, adj.spell?.target, adj.power?.target, ...(adj.power?.targets ?? [])].filter((id) => view.s.pcs?.[id]).map((id) => view.s.pcs[id].name || '名前なし');
   const npcName = (id) => view.s.scenario.npcs.find((n) => n.id === id)?.name;
@@ -75,7 +82,7 @@ export function adjLine(adj) {
   if (adj.kind === 'use_item') parts.push(`${whom(adj.item?.npc ?? adj.item?.target) ? `${whom(adj.item.npc ?? adj.item.target)}に` : ''}${view.rules.equipment.get(adj.item?.id)?.name}を使う`);
   if (adj.used?.length) parts.push(`${used(adj.used)}の力がはたらく`);
   if (adj.kind === 'trade') parts.push('売り買い', adj.trade.rate !== 1 ? `代金は${Math.round(Math.abs(adj.trade.rate - 1) * 100) / 10}割${adj.trade.rate < 1 ? '引き' : '増し'}` : null, adj.trade.reason);
-  return h('p', { class: 'adj' }, `GMの裁定：${parts.filter(Boolean).join('・')}`);
+  return parts.filter(Boolean).join('・');
 }
 
 export function paragraphs(text) {

@@ -1,8 +1,7 @@
 // 1回の行動の流れ：①裁定（AI）→ 検証 → ②解決（engine/resolve.mjs）→ ③描写（AI）→ 効果の検証と適用。
 // 1人用と複数人の卓が同じものを使う。画面にも保存先にも触れないので、将来サーバーへ移すときもそのまま使える。
-import {
-  sanitizeAdjudication, resolveAction, runEvents, applyNarrationEffects, rerollFrom, isParty, setActor,
-} from '../../engine/resolve.mjs';
+import { sanitizeAdjudication, resolveAction, runEvents, applyNarrationEffects, rerollFrom, isParty, setActor } from '../../engine/resolve.mjs';
+import { sanitizeSteps, whyStop, resolveNext, joinResults, stepsOf, stepName } from '../../engine/steps.mjs';
 import { rerollChoices } from '../../engine/powers.mjs';
 import { buildAdjudicationPrompt, buildNarrationPrompt, splitNarration, parseEffects, resultLines, buildSummaryPrompt } from './prompts.mjs';
 import { outcomeOf, changesAfter, firstMet } from './outcome.mjs';
@@ -17,15 +16,19 @@ export function refusal(problems) {
 
 /**
  * ①裁定：AIに裁定させ、検証する。形やルールに合わなければ、1回だけ差し戻す。それでも合わなければ「できない」にする。
- * clash は対決のとき、同時に出された全員の行動 { PCのid: 文 }。
+ * 続きの段（then）だけが合わないときも1回差し戻し、それでも合わなければ、成り立つ段までを採る。
+ * clash は対決のとき、同時に出された全員の行動 { PCのid: 文 }。対決では、1回に1つの行動しかとれない。
  */
 export async function adjudicate({ rules, data, gm, s, log, text, signal, clash = null, onRetry = () => {} }) {
   const ask = (problems) => gm.json(buildAdjudicationPrompt(rules, data, s, log, text, problems, clash), { tier: 'default', effort: 'low', signal });
-  const san = sanitizeAdjudication(rules, s, await ask());
-  if (!san.problems.length) return san.adj;
+  const check = (raw) => (clash ? { ...sanitizeAdjudication(rules, s, raw), later: [] } : sanitizeSteps(rules, s, raw));
+  const san = check(await ask());
+  const wrong = [...san.problems, ...san.later];
+  if (!wrong.length) return san.adj;
   onRetry();
-  const again = sanitizeAdjudication(rules, s, await ask(san.problems));
-  return again.problems.length ? { kind: 'refuse', reason: refusal(again.problems) } : again.adj;
+  const again = check(await ask(wrong));
+  if (!again.problems.length) return again.adj;
+  return san.problems.length ? { kind: 'refuse', reason: refusal(again.problems) } : san.adj;
 }
 
 /**
@@ -49,37 +52,59 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     return { s: structuredClone(s), acted: false, entries: [{ type: adj.kind, action: text, question: adj.question, reason: adj.reason, ...who }] };
   }
 
-  // ② 解決（ここから先は状態が変わる。中止しても結果は残す）
-  // 失敗を変えられる力が残っていれば選んでもらうため、写しの上で解決し、決まってから採用する
-  let trial = structuredClone(s);
-  let res = resolveAction(rules, trial, adj);
-  while (askReroll && !signal?.aborted) {
-    const used = res.reroll?.ids ?? [];
-    const options = rerollChoices(rules, s.pc, res)
-      .map((o) => ({ ...o, left: o.left - used.filter((id) => id === o.id).length })).filter((o) => o.left > 0);
-    if (!options.length) break;
-    onProgress({ phase: '', adj });
-    const choice = await askReroll(options, [res.mainRoll, res.opposedRoll].filter(Boolean));
-    if (!choice) break;
-    trial = structuredClone(s);
-    res = resolveAction(rules, trial, adj, undefined, rerollFrom(res, choice));
+  // ② 解決（ここから先は状態が変わる。中止しても結果は残す）。続きの段があれば、選び直しになる所まで順に解決する
+  const gmTexts = [...(s.pendingGmTexts ?? [])];
+  const old = gmTexts.length; // ここまでは、前の描写のあとに起きて、まだ書いていない出来事
+  const seen = new Set([s.location, ...log.map((e) => e.location).filter(Boolean)]);
+  const [first, ...more] = stepsOf(adj);
+  const done = [];
+  let stopped = null;
+  for (let step = first; step; step = more.shift()) {
+    const from = s;
+    const run = (on, re) => (done.length ? resolveNext(rules, on, step, undefined, re, done[0].res.before) : resolveAction(rules, on, step, undefined, re));
+    // 失敗を変えられる力が残っていれば選んでもらうため、写しの上で解決し、決まってから採用する
+    let trial = structuredClone(from);
+    let res = run(trial, null);
+    while (askReroll && !signal?.aborted) {
+      const used = res.reroll?.ids ?? [];
+      const options = rerollChoices(rules, from.pc, res)
+        .map((o) => ({ ...o, left: o.left - used.filter((id) => id === o.id).length })).filter((o) => o.left > 0);
+      if (!options.length) break;
+      onProgress({ phase: '', adj });
+      const choice = await askReroll(options, [res.mainRoll, res.opposedRoll].filter(Boolean));
+      if (!choice) break;
+      trial = structuredClone(from);
+      res = run(trial, rerollFrom(res, choice));
+    }
+    s = trial;
+    const texts = runEvents(rules, s, res);
+    gmTexts.push(...texts);
+    done.push({ adj: step, res });
+    if (more.length) {
+      const why = signal?.aborted ? 'over' : whyStop(rules, from, s, step, res, more[0], { told: texts.length, seen });
+      if (why) { stopped = { why, left: more.map((x) => stepName(s, x)).filter(Boolean) }; break; }
+    }
+    seen.add(s.location);
   }
-  s = trial;
+  if (adj.then) { // 記録に残すのは、実際にした段だけ
+    adj.then = done.slice(1).map((x) => x.adj);
+    if (!adj.then.length) delete adj.then;
+  }
+  const res = joinResults(done);
+  if (stopped && stopped.why !== 'over') res.stopped = stopped;
   delete s.untold; // 届かなかった前の描写は、もう頼み直せない（場面が先へ進むため）
-  const gmTexts = [...(s.pendingGmTexts ?? []), ...runEvents(rules, s, res)];
   s.pendingGmTexts = [];
   // 敵の手番や移動など、一行の全員に関わることが起きたら、ひそかな行動のままにはできない
   if (isParty(s) && (res.npcActions.length || res.moved || res.hazards.length || res.rewound || gmTexts.length || s.ending)) adj.visibility = 'all';
   onProgress({ phase: 'GMが結果を描写しています…', adj, rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res), narration: '', state: s });
 
   // ③ 描写
-  const told = await tell({ rules, data, gm, s, log, text, adj, res, gmTexts, signal, onProgress });
+  const told = await tell({ rules, data, gm, s, log, text, adj, res, gmTexts, old, signal, onProgress });
   let eff = { applied: [], dropped: [] };
   if (told.error) {
     // 出来事の文はGMへの説明なので、そのまま見せない。頼み直すか、次の行動の描写へ回す
     s.pendingGmTexts = gmTexts;
-    const { before: _b, boost: _p, reroll, ...rest } = res; // 行動の前の状態などは大きいので、描写に要るものだけを残す
-    s.untold = { i: log.length, text, adj, gmTexts, res: { ...rest, reroll: reroll && { force: reroll.force, names: reroll.names } }, ...who };
+    s.untold = { i: log.length, text, adj, gmTexts, ...(old ? { old } : {}), res: brief(res), ...who };
   } else eff = settle(rules, s, res, told.effects);
 
   const outcome = outcomeOf(rules, was, s, adj, res, eff);
@@ -98,6 +123,11 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   return { s, acted: true, entries };
 }
 
+/** 結果のうち、描写に要るものだけ。行動の前の状態などは大きいので落とす。 */
+function brief({ before: _b, boost: _p, reroll, steps, ...rest }) {
+  return { ...rest, reroll: reroll && { force: reroll.force, names: reroll.names }, ...(steps ? { steps: steps.map((x) => ({ adj: x.adj, res: brief(x.res) })) } : {}) };
+}
+
 /** 描写で初めて名前の出た人を、記録に控える。 */
 function addMeets(entry, log, states) {
   const meets = firstMet(log, entry.narration ?? '', states, entry.visibility === 'actor' ? entry.pid : null);
@@ -105,10 +135,10 @@ function addMeets(entry, log, states) {
 }
 
 /** 描写を頼み、本文と、描写が提案した効果に分ける。届かなければ error に訳を入れ、本文はそこまでに届いた分にする。 */
-async function tell({ rules, data, gm, s, log, text, adj, res, gmTexts, signal, onProgress }) {
+async function tell({ rules, data, gm, s, log, text, adj, res, gmTexts, old = 0, signal, onProgress }) {
   let heard = '';
   try {
-    const full = await gm.text(buildNarrationPrompt(rules, data, s, log, text, adj, res, gmTexts), {
+    const full = await gm.text(buildNarrationPrompt(rules, data, s, log, text, adj, res, gmTexts, old), {
       tier: 'default', signal,
       onText: ({ text: t }) => { heard = splitNarration(t).narration; onProgress({ narration: heard }); },
     });
@@ -136,10 +166,10 @@ function settle(rules, s, res, effects) {
  */
 export async function tellAgain({ rules, data, gm, s, log, signal, onProgress = () => {} }) {
   s = structuredClone(s);
-  const { i, text, adj, res, gmTexts, pid } = s.untold;
+  const { i, text, adj, res, gmTexts, old, pid } = s.untold;
   if (pid) setActor(s, pid);
   const was = structuredClone(s);
-  const told = await tell({ rules, data, gm, s, log: log.slice(0, i), text, adj, res, gmTexts, signal, onProgress });
+  const told = await tell({ rules, data, gm, s, log: log.slice(0, i), text, adj, res, gmTexts, old, signal, onProgress });
   if (told.error) throw { message: told.error };
   delete s.untold;
   s.pendingGmTexts = [];

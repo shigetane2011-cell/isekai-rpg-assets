@@ -6,6 +6,7 @@ import { derivedValues, skillDef } from '../../engine/points.mjs';
 import { coins } from '../../engine/gear.mjs';
 import { callings } from '../../engine/chronicle.mjs';
 import { conditionName } from './prompts.mjs';
+import { WHY_STOP } from '../../engine/steps.mjs';
 
 export const ATTITUDE = { hostile: ['敵対', 'bad'], unfriendly: ['冷たい', 'warn'], neutral: ['中立', ''], favorable: ['好意的', 'good'], friendly: ['友好的', 'good'] };
 const WARMTH = Object.keys(ATTITUDE);
@@ -238,14 +239,16 @@ export function outcomeOf(rules, was, s, adj, res, eff = null) {
     return { lines: [{ t: `いちど倒れたが、「${res.rewound}」でこの行動の前まで時が巻き戻った`, tone: '' }], chips: fresh(old, pc).map((m) => ({ t: markText(m), tone: markTone(m) })) };
   }
   const marked = partyOf(s).flatMap(({ id, pc }) => fresh(isParty(s) ? was.pcs[id] ?? pc : was.pc, pc).map((m) => m.name));
-  const notes = sortNotes(adj, res, marked);
-  const own = verdict(rules, s, adj, res);
-  const lines = [own, ...notes.lines, ...around(s, adj, res)].filter(Boolean);
+  // ひと続きの行動は、段ごとに書いて並べる
+  const each = (res.steps ?? [{ adj, res }]).map((x) => ({ notes: sortNotes(x.adj, x.res, marked), own: verdict(rules, s, x.adj, x.res), rest: around(s, x.adj, x.res) }));
+  const lines = [...each.flatMap(({ own, notes, rest }) => [own, ...notes.lines, ...rest]), res.stopped ? unfinished(res.stopped) : null].filter(Boolean);
   const said = lines.map((x) => x.t).join('\n');
-  const chips = [...changes(rules, was, s, eff, res.notes.join('\n')), ...notes.chips].filter((x) => !said.includes(x.t));
+  const chips = [...changes(rules, was, s, eff, res.notes.join('\n')), ...each.flatMap((x) => x.notes.chips)].filter((x) => !said.includes(x.t));
   const loc = currentLocation(s);
   return { lines, chips, ...(was.location !== s.location ? { place: { id: loc.id, name: loc.name, when: [s.day > 1 ? `${s.day}日目の` : '', s.time].join('') } } : {}) };
 }
+
+const unfinished = ({ why, left }) => ({ t: `「${left[0]}」は、まだしていない（${WHY_STOP[why]}）`, tone: '' });
 
 /** 描写だけを頼み直したときの、描写の効果で変わった分。was は効果を適用する前の状態。 */
 export const changesAfter = (rules, was, s, eff) => changes(rules, was, s, eff, '');

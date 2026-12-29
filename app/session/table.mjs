@@ -13,6 +13,7 @@ import { worldNews, lineOf, lastLine } from '../../engine/chronicle.mjs';
 import { makerSeen } from '../adapters/store.mjs';
 import { clashNeeds, stepClash, judgeClash, dropMoves, sealOf, STEP_LABEL } from './clash.mjs';
 import { createHere } from './here.mjs';
+import { stepsOf } from '../../engine/steps.mjs';
 import { playTurn, tellAgain, summarize } from './turn.mjs';
 import { outcomeOf, wakeLine, firstMet } from './outcome.mjs';
 import { resultLines } from './prompts.mjs';
@@ -602,7 +603,7 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
       if (e?.visibility !== 'actor' || e.pid !== t.myPid) return null;
       const s = cur.state;
       e.visibility = 'all';
-      const found = [...(e.effects?.applied ?? []).map((x) => x.revealClue), e.adj?.check?.clue].filter(Boolean);
+      const found = [...(e.effects?.applied ?? []).map((x) => x.revealClue), ...stepsOf(e.adj).map((x) => x.check?.clue)].filter(Boolean);
       s.clueOwner = Object.fromEntries(Object.entries(s.clueOwner ?? {}).filter(([id]) => !found.includes(id)));
       return { s, log: cur.log, from: i, entries: [] };
     }),
