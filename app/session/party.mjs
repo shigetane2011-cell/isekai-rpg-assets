@@ -3,6 +3,7 @@ import { h, twoStepButton, notify, inView, askChoice } from '../dom.mjs';
 import { derivedValues } from '../../engine/points.mjs';
 import { partyOf, exitsOf } from '../../engine/resolve.mjs';
 import { bubble, actBody, clashBody } from './view.mjs';
+import { minus } from './outcome.mjs';
 import { draftOf, selfChip } from './actbox.mjs';
 import { joinPanel } from './room.mjs';
 import { awayText } from './here.mjs';
@@ -305,7 +306,7 @@ export function partyPanel(t, ctx) {
     return h('li', { class: `mate${t.canAct(id) ? ' now' : ''}` },
       h('div', { class: 'mate-top' }, h('b', {}, nameOf(pc)), own ? h('span', { class: 'meta' }, 'あなた') : null, state ? h('span', { class: `pill ${state[1]}` }, state[0]) : null,
         !on || on.on === 'typing' ? null : h('span', { class: 'meta here' }, on.on === 'away' ? awayText(on) : '見ています')),
-      h('div', { class: 'mate-hp' }, h('div', { class: 'bar', role: 'img', 'aria-label': `HP ${pc.state.hp}/${d.hp}` }, h('span', { class: pct <= 33 ? 'over' : '', style: `width:${pct}%` })), h('span', { class: 'meta num' }, `HP ${pc.state.hp}/${d.hp}`)),
+      h('div', { class: 'mate-hp' }, h('div', { class: 'bar', role: 'img', 'aria-label': `HP ${minus(pc.state.hp)}/${d.hp}` }, h('span', { class: pct <= 33 ? 'over' : '', style: `width:${pct}%` })), h('span', { class: 'meta num' }, `HP ${minus(pc.state.hp)}/${d.hp}`)),
       ops.length ? h('div', { class: 'row-actions' }, ops) : null);
   });
   const seats = Object.entries(t.seats).filter(([, x]) => !x.left);

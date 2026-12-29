@@ -33,7 +33,7 @@
 /* 離れた所を読んでいる間に増えた出来事の知らせ。縦の位置は party.mjs の placeNews が決める */
 .news { position: fixed; width: max-content; z-index: 6; bottom: 12px; transform: translateX(-50%); min-height: 44px; max-width: calc(100vw - 24px); padding: 8px 20px; border: 0; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 15px; line-height: 1.5; cursor: pointer; box-shadow: 0 4px 16px rgb(20 10 40 / .3); }
 .news::after { content: attr(data-way); margin-left: 6px; }
-.play-main:has(> .news) .act-more { display: none; } /* 知らせが出ている間は、「続きがあります」と重ねない */
+.play-main:has(> .news) .act-more { display: none; } /* 知らせが出ている間は、「続きを読む」と重ねない */
 .sent { display: grid; gap: 6px; }
 .sent .you { max-height: 6.4em; overflow-y: auto; }
 .mate { display: grid; gap: 6px; padding: 10px 0; justify-items: start; }

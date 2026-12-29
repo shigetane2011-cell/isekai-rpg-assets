@@ -4,6 +4,7 @@ import { ownedEffect, usesLeft } from '../../engine/powers.mjs';
 import { pvpHere, clashIn } from '../../engine/resolve.mjs';
 import { sealersOf, votersOf, forecast } from '../../engine/pvp.mjs';
 import { adjLine, bubble, rollChips } from './view.mjs';
+import { minus } from './outcome.mjs';
 import { writeArea, moreButton, writeIn, draftOf, keepDraft, giveBack } from './actbox.mjs';
 import { pvpLabel, wasLabel, modeName } from './clash.mjs';
 import { awayText } from './here.mjs';
@@ -263,7 +264,7 @@ export function clashGist(p, { s, rules }) {
   const name = (id) => s.pcs?.[id]?.name || s.scenario.npcs.find((n) => n.id === id)?.name || '相手';
   const text = p.silent ? '' : gistText(p, g, name, { s, rules });
   const marks = [
-    ...g.hp.map((x) => h('span', { class: `pill ${x.to < x.from ? 'bad' : 'good'}` }, `${name(x.pid)} HP ${x.from}→${x.to}`)),
+    ...g.hp.map((x) => h('span', { class: `pill ${x.to < x.from ? 'bad' : 'good'}` }, `${name(x.pid)} HP ${minus(x.from)}→${minus(x.to)}`)),
     ...g.downs.map((x) => h('span', { class: 'pill bad' }, `${name(x.pid)}は${x.dead ? '命を落とした' : '気を失った'}`))];
   return text || marks.length ? h('p', { class: 'clash-gist' }, text ? h('b', {}, `${text}。`) : null, marks) : null;
 }
