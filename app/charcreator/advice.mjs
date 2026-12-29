@@ -1,7 +1,7 @@
 // 登録票の「おすすめ」と、技能の値の内訳。計算だけで、画面は持たない（lists.mjs が使う）。
 import { derivedValues, skillValue, skillDef, skillOffset, effectiveDifficulty, grantedTraits, canTakeSpecial, hasPastLife, targetsOf } from '../../engine/points.mjs';
 import { gearBonus, outfit } from '../../engine/gear.mjs';
-import { namesIn } from './words.mjs';
+import { readText } from './words.mjs';
 
 const level = (def, entry) => entry.level ?? (def.costPerLevel ? def.minLevel ?? 1 : 0);
 const amount = (e, def, entry) => (e.valueByOption ? e.valueByOption[entry.option] ?? 0 : (e.value ?? 0) * (e.perLevel ? level(def, entry) : 1));
@@ -14,7 +14,7 @@ const owned = (rules, ch) => [
 ].filter((x) => x.def);
 
 /** 特徴の効果 e が、その技能の値を変えるか。 */
-const hits = (e, entry, skill) => (e.type === 'skill' && e.target === skill.id) || (e.type === 'tag' && (skill.tags ?? []).includes(e.target)) || (e.type === 'chosenSkill' && entry.detail === skill.id);
+const raises = (e, entry, skill) => (e.type === 'skill' && e.target === skill.id) || (e.type === 'tag' && (skill.tags ?? []).includes(e.target)) || (e.type === 'chosenSkill' && entry.detail === skill.id);
 
 /**
  * 技能の値が、何でできているか。{ total, parts: [{ name, value }], gear: [{ name, value }], using }
@@ -32,7 +32,7 @@ export function valueParts(rules, ch, id, derived = derivedValues(rules, ch)) {
   else if (def.default) parts.push({ name: '習っていない分', value: rules.core.skillCost.untrainedPenalty });
   const mine = owned(rules, ch);
   for (const { def: t, entry } of mine) {
-    const v = (t.effects ?? []).filter((e) => hits(e, entry, def)).reduce((n, e) => n + amount(e, t, entry), 0);
+    const v = (t.effects ?? []).filter((e) => raises(e, entry, def)).reduce((n, e) => n + amount(e, t, entry), 0);
     if (v) parts.push({ name: t.name, value: v });
   }
   // 残りは、習っていなくても一定の腕前になる特徴（武器マスター）の分
@@ -57,50 +57,55 @@ const FIRST = {
   reincarnation: ['appraisal_eye', 'omni_lingual', 'pocket_dimension', 'past_knowledge', 'regeneration', 'gifted', 'hero_aptitude', 'spirit_contract'],
 };
 
-/** 点の高い順に並べ、選んだ物の決め手を、多い順に添える。 */
-function ranked(score, pick) {
-  const list = pick([...score.values()].sort((a, b) => b.points - a.points));
-  const why = new Map();
-  for (const x of list) for (const w of x.why) why.set(w, (why.get(w) ?? 0) + 1);
-  return { list: list.map((x) => x.def), why: [...why].sort((a, b) => b[1] - a[1]).map(([w]) => w) };
-}
-
-/** 点を足していく入れ物。ok(def) に合わない物は数えない。 */
+/** 点を足していく入れ物。ok(def) に合わない物は数えない。why は、いちばん点の高い決め手を残す。 */
 function scorer(map, ok) {
   const score = new Map();
-  const add = (id, points, why) => {
+  const add = (id, points, why = null) => {
     const def = map.get(id);
     if (!def || !ok(def)) return;
-    const x = score.get(id) ?? { def, points: 0, why: [] };
-    score.set(id, { def, points: x.points + points, why: why && !x.why.includes(why) ? [...x.why, why] : x.why });
+    const x = score.get(id) ?? { def, points: 0, top: 0, why: null };
+    score.set(id, { def, points: x.points + points, ...(points > x.top ? { top: points, why } : { top: x.top, why: x.why }) });
   };
   return { score, add };
 }
 
-/** 決め手の言い方。 */
-const reasons = (rules, ch, kitId) => ({
-  fate: ch.origin?.fate?.job?.name ? `境遇「${ch.origin.fate.job.name}」` : '引いた運命',
-  origin: `転生のしかた「${rules.origins.get(ch.origin?.type)?.name ?? ''}」`,
-  kit: `初期セット「${rules.kits.find((k) => k.id === kitId)?.name ?? ''}」`,
-  words: '人物像に書いた言葉',
-  traits: '取っている特徴',
-  skills: '取っている技能',
-  weapon: '持っている武器',
-});
+/** 点の高い順に選んで { list: [定義], why: Map(id → おすすめする訳の短い文) } にする。 */
+function ranked(score, pick) {
+  const list = pick([...score.values()].sort((a, b) => b.points - a.points));
+  return { list: list.map((x) => x.def), why: new Map(list.filter((x) => x.why).map((x) => [x.def.id, x.why])) };
+}
+
+/** おすすめの手がかりになる文：人物像、前世の職業、いまの身分。引いた境遇の名前は、別に数えるので入れない。 */
+export const adviceText = (ch) => [ch.concept, ch.origin?.past?.occupation, ch.origin?.present?.standing === ch.origin?.fate?.job?.name ? '' : ch.origin?.present?.standing].filter(Boolean).join('。');
+
+/** 文に書いてある言葉に合う物と、合わない物。性格の欠点（人見知りなど）を取っていれば、それも書いてあるものとして読む。 */
+function fromText(ch, mine, defs) {
+  const names = defs.map((d) => d.name);
+  const { hits, off } = readText(adviceText(ch), names);
+  const nature = readText(mine.filter((d) => d.kind === 'disadvantage').map((d) => d.name).join('。'), names);
+  return { hits, off: new Set([...off, ...[...nature.off].filter((n) => !hits.has(n))]) };
+}
+
+/** 書いてある言葉に、いちばん近い物（main）は先頭に、そのほかは控えめに出す。先に書いてあるものほど上へ。 */
+const addWords = (add, hits, defs) => { for (const d of defs) { const x = hits.get(d.name); if (x) add(d.id, (x.main ? 12 : 6) - Math.min(x.at, 500) / 1000, `「${x.word}」とあるので`); } };
+
+const fateWhy = (ch) => (ch.origin?.fate?.job?.name ? `境遇「${ch.origin.fate.job.name}」に合う` : '引いた運命に合う');
 
 /** 技能のおすすめ。まだ取っていないものを10個まで。 */
 export function adviseSkills(rules, ch, jobKit = null) {
-  const kitId = ch.kit ?? jobKit;
-  const why = reasons(rules, ch, kitId);
-  const has = new Set(owned(rules, ch).map((x) => x.def.id));
-  const { score, add } = scorer(rules.skills, (s) => !ch.skills[s.id] && (!s.requires || has.has(s.requires)));
-  for (const id of ch.origin?.fate?.skills ?? []) add(id, 10, why.fate);
-  for (const id of rules.kits.find((k) => k.id === kitId)?.skills ?? []) add(id, 8, why.kit);
-  for (const e of outfit(rules, ch)) if (e.equipped) add(rules.equipment.get(e.id).skill, 8, why.weapon);
-  const named = new Set(namesIn(ch.concept, [...rules.skills.values()].map((s) => s.name)));
-  for (const s of rules.skills.values()) {
-    if (named.has(s.name)) add(s.id, 7, why.words);
-    if (owned(rules, ch).some(({ def, entry }) => (def.effects ?? []).some((e) => ['skill', 'chosenSkill'].includes(e.type) && hits(e, entry, s) && amount(e, def, entry) > 0))) add(s.id, 5, why.traits);
+  const kit = rules.kits.find((k) => k.id === (ch.kit ?? jobKit));
+  const mine = owned(rules, ch);
+  const has = new Set(mine.map((x) => x.def.id));
+  const all = [...rules.skills.values()];
+  const { hits, off } = fromText(ch, mine.map((x) => x.def), all);
+  const { score, add } = scorer(rules.skills, (s) => !ch.skills[s.id] && !off.has(s.name) && (!s.requires || has.has(s.requires)));
+  for (const id of ch.origin?.fate?.skills ?? []) add(id, 10, fateWhy(ch));
+  for (const id of kit?.skills ?? []) add(id, 8, `「${kit.name}」のセットで使う`);
+  for (const e of outfit(rules, ch)) if (e.equipped) add(rules.equipment.get(e.id).skill, 8, `「${rules.equipment.get(e.id).name}」で使う`);
+  addWords(add, hits, all);
+  for (const s of all) {
+    const helps = mine.find(({ def, entry }) => (def.effects ?? []).some((e) => ['skill', 'chosenSkill'].includes(e.type) && raises(e, entry, s) && amount(e, def, entry) > 0));
+    if (helps) add(s.id, 5, `「${helps.def.name}」が効く`);
   }
   if (score.size < 4) for (const id of FIRST.skills) add(id, 1);
   return ranked(score, (list) => list.slice(0, 10));
@@ -108,20 +113,22 @@ export function adviseSkills(rules, ch, jobKit = null) {
 
 /** 特徴と欠点（key が 'traits'）、転生技能（'reincarnation'）のおすすめ。まだ取っていないものを10個まで。free(def) は、いま取れるか。 */
 export function adviseTraits(rules, ch, key, free = () => true) {
-  const why = reasons(rules, ch, null);
   const origin = rules.origins.get(ch.origin?.type);
   const mine = owned(rules, ch).map((x) => x.def);
   const has = new Set(mine.map((d) => d.id));
-  const { score, add } = scorer(rules[key], (t) => !has.has(t.id) && !t.grantedBy && free(t)
+  const all = [...rules[key].values()];
+  const { hits, off } = fromText(ch, mine, all);
+  const { score, add } = scorer(rules[key], (t) => !has.has(t.id) && !t.grantedBy && !off.has(t.name) && free(t)
     && (!t.requiresTrait || has.has(t.requiresTrait)) && (!t.requiresPastLife || hasPastLife(origin)) && (key === 'traits' || canTakeSpecial(origin))
     && !mine.some((m) => m.excludes?.includes(t.id) || t.excludes?.includes(m.id)));
-  for (const id of ch.origin?.fate?.traits ?? []) add(id, 10, why.fate);
-  for (const id of origin?.suggestedTraits ?? []) add(id, 6, why.origin);
-  const named = new Set(namesIn(ch.concept, [...rules[key].values()].map((t) => t.name)));
-  for (const t of rules[key].values()) {
-    if (named.has(t.name)) add(t.id, 7, why.words);
-    if (t.kind !== 'disadvantage' && (t.effects ?? []).some((e) => (e.type === 'skill' && e.value > 0 && ch.skills[e.target] > 0)
-      || (e.type === 'chosenSkill' && targetsOf(rules, t).some((x) => ch.skills[x.id] > 0)))) add(t.id, 4, why.skills);
+  for (const id of ch.origin?.fate?.traits ?? []) add(id, 10, fateWhy(ch));
+  for (const id of origin?.suggestedTraits ?? []) add(id, 6, `「${origin.name}」の人に多い`);
+  addWords(add, hits, all);
+  for (const t of all) {
+    if (t.kind === 'disadvantage') continue;
+    const targets = (t.effects ?? []).flatMap((e) => (e.type === 'skill' && e.value > 0 ? [e.target] : e.type === 'chosenSkill' ? targetsOf(rules, t).map((x) => x.id) : []));
+    const helped = targets.filter((id) => ch.skills[id] > 0).sort((a, b) => ch.skills[b] - ch.skills[a])[0];
+    if (helped) add(t.id, 4, `「${skillDef(rules, ch, helped)?.name}」に効く`);
   }
   if (score.size < 4) for (const id of FIRST[key]) add(id, 1);
   // 有利な特徴と欠点は、片方に寄らないようにする

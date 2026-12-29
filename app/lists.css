@@ -16,12 +16,19 @@
 
 /* ---------- 探す欄（上に貼り付く） ---------- */
 .picker { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+:is(#shop, #gear-own) { scroll-margin-top: calc(var(--tabs-h, 48px) - 4px); }
+#gear-own:focus { outline: none; }
 .pick-bar { position: sticky; top: calc(var(--bar-h) + var(--tabs-h, 48px)); z-index: 3; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 250px); gap: 10px; padding-block: 10px; background: var(--ground); border-bottom: 1px solid var(--line); }
 .pick-bar select { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); padding: 9px 12px; font-size: 16px; text-overflow: ellipsis; }
 .pick-list, .pick-block { display: grid; gap: 10px; min-width: 0; }
-.pick-list { gap: 26px; padding-top: 12px; }
+/* 探すたびに結果の数が変わっても、ページが縮んで画面が飛ばないように、1画面分の高さを空けておく */
+.pick-list { gap: 26px; padding-top: 12px; align-content: start; min-height: calc(100vh - var(--bar-h) - var(--tabs-h, 48px) - 60px); }
+.pick-bar .pick-head { grid-column: 1 / -1; justify-content: space-between; }
+.pick-bar .pick-head b { font-size: 18px; color: var(--ink); }
+.pick-bar .short b { color: var(--bad); }
 .pick-head { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; }
 .pick-head .btn { margin-left: auto; }
+.pick-list .hint .text-link { display: inline; }
 .pick-block h4 { margin: 0; font-size: 14px; color: var(--muted); }
 
 /* ---------- 畳んだ分類 ---------- */
@@ -43,6 +50,8 @@
 .locked-group .fold { border: 0; min-width: 0; display: contents; }
 .locked-group .fold-body { grid-column: 1 / -1; grid-row: 2; padding: 0 10px 10px; }
 .locked-group > .btn { grid-column: 2; grid-row: 1; margin: 6px 10px 6px 0; }
+.locked-group > p { padding: 11px 14px; font-weight: 700; }
+.locked-group > .list { grid-column: 1 / -1; padding: 0 4px 8px; }
 .locked-group .fold-head { flex-wrap: wrap; }
 .locked-group .fold-head .fold-name { white-space: normal; }
 
@@ -52,6 +61,7 @@
 .item.has-sub { grid-template: "title value controls" auto "sub sub sub" auto "desc desc desc" auto / minmax(0, 1fr) auto auto; }
 .item.owned { background: var(--accent-soft); border-radius: 10px; border-bottom-color: transparent; margin-block: 2px; }
 .item.reinc.owned { background: var(--gold-soft); }
+.item.left { grid-template: "title value controls" auto / minmax(0, 1fr) auto auto; min-height: 52px; }
 .item.todo { box-shadow: inset 4px 0 0 var(--warn); }
 .item .title { grid-area: title; line-height: 1.4; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; min-width: 0; padding-left: 16px; }
 .item-name { margin-left: -16px; border: 0; background: none; padding: 0; font-weight: 700; text-align: left; cursor: pointer; display: inline-flex; align-items: baseline; gap: 9px; }
@@ -60,11 +70,12 @@
 .item:has(> .title > .item-name:hover):not(.owned) { background: var(--paper); }
 .item:has(> .title > .item-name:focus-visible) { outline: 3px solid var(--accent); outline-offset: -2px; border-radius: 10px; }
 .item-name:focus-visible { outline: none; }
+.item .reason { font-size: 13px; font-weight: 700; color: var(--accent); }
 .item .desc { grid-area: desc; font-size: 14px; color: var(--muted); line-height: 1.5; padding-left: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item.open .desc { white-space: normal; }
 .item .controls { grid-area: controls; display: flex; gap: 10px; align-items: center; justify-content: flex-end; }
 .item .controls:empty { display: none; }
-.item :is(.controls, .sub-controls, .why .btn, .versus) { position: relative; z-index: 1; }
+.item :is(.controls, .sub-controls, .needs-too, .versus) { position: relative; z-index: 1; }
 .item .controls.controls select { width: 136px; min-height: 38px; padding: 6px 10px; font-size: 15px; background: var(--ground); }
 .item .sub-controls { grid-area: sub; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 4px 0 6px 16px; }
 .item .sub-controls.sub-controls :is(select, .inline-input) { width: auto; flex: 1 1 220px; max-width: 420px; background: var(--ground); }
@@ -72,6 +83,7 @@
 .todo-mark { flex: 1 0 100%; font-size: 14px; font-weight: 700; color: var(--warn); }
 .todo-mark[hidden] { display: none; }
 .item .why { grid-column: 1 / -1; display: grid; gap: 4px; padding-left: 16px; font-size: 14px; line-height: 1.5; color: var(--warn); font-weight: 700; }
+.needs-too { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding-block: 2px 4px; }
 .item .detail { grid-column: 1 / -1; display: grid; gap: 4px; padding: 6px 0 8px 16px; font-size: 14px; line-height: 1.6; }
 .item .detail[hidden] { display: none; }
 .versus summary { cursor: pointer; color: var(--accent); font-weight: 700; padding-block: 4px; }
@@ -80,6 +92,11 @@
 .value.untrained { color: var(--muted); font-size: 18px; }
 .value.cost { font-size: 16px; line-height: 1.4; color: var(--muted); white-space: nowrap; }
 .value.cost.neg { color: var(--good); }
+.goods .value small { color: var(--warn); font-size: 13px; font-weight: 700; }
+/* おすすめから取った所に残す1行 */
+.took { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; min-height: 54px; padding: 8px 12px 8px 28px; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 700; }
+.took p { color: var(--good); }
+.took p::before { content: "✓"; margin: 0 8px 0 -17px; }
 .take { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 88px; min-height: 38px; padding: 4px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--sheet); font-weight: 700; font-size: 14px; cursor: pointer; }
 .take input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); flex: none; }
 .take:hover:not(:has(:disabled)) { border-color: var(--accent); color: var(--accent); }
@@ -93,6 +110,7 @@
 .kit { display: grid; gap: 6px; align-content: start; grid-template-rows: auto auto 1fr auto auto; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-size: 15px; line-height: 1.65; }
 .kit.selected { border-color: var(--accent); background: var(--accent-soft); }
 .kit h4 { margin: 0; font: 700 18px/1.4 var(--font-display); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.kit h4 .pill { font: 700 13px/1.5 var(--font-body); }
 .kit .desc { font-size: 14px; color: var(--muted); }
 .kit-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 4px; grid-row: -1; }
 
@@ -106,12 +124,21 @@
   .locked-group { grid-template-columns: minmax(0, 1fr); }
   .locked-group > .btn { grid-column: 1; grid-row: 2; justify-self: start; margin: 0 10px 10px 32px; }
   .locked-group .fold-body { grid-row: 3; padding-inline: 4px; }
-  .item .controls.controls select, .take { min-height: 40px; }
-  .item { grid-template: "title value" auto "desc controls" auto / minmax(0, 1fr) auto; gap: 5px 10px; padding: 8px 10px; }
-  .item.open { grid-template: "title value" auto "controls controls" auto "desc desc" auto / minmax(0, 1fr) auto; }
-  .item.has-sub { grid-template: "title value controls" auto "sub sub sub" auto "desc desc desc" auto / minmax(0, 1fr) auto auto; }
-  .item.has-sub:has(.stepper) { grid-template: "title value" auto "desc controls" auto "sub sub" auto / minmax(0, 1fr) auto; }
-  .item .controls.controls select { width: 122px; }
+  .locked-group > p { padding-bottom: 2px; }
+  .locked-group > p + .btn { margin-left: 14px; }
+  /* 1行目に名前・数字・操作、2行目に説明を横いっぱいに2行まで */
+  .item { grid-template: "title value controls" auto "desc desc desc" auto / minmax(0, 1fr) auto auto; gap: 4px 10px; padding: 8px 10px; }
+  .item .desc { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .item.open .desc { display: block; }
+  .item .controls.controls select { width: 112px; min-height: 40px; padding-inline: 8px 4px; }
+  .take { min-height: 40px; min-width: 78px; padding-inline: 9px; }
+  .item .reason { flex: 1 0 100%; font-size: 12px; line-height: 1.4; }
+  .item.needs { grid-template: "title value" auto "desc desc" auto "controls controls" auto / minmax(0, 1fr) auto; }
+  .item.needs .controls { justify-content: flex-start; padding: 2px 0 4px 16px; }
+  /* 数を増やす操作は幅を取るので、値段を名前の下へ */
+  .item.goods { grid-template: "title controls" auto "value controls" auto "desc desc" auto / minmax(0, 1fr) auto; }
+  .item.goods.has-sub { grid-template: "title controls" auto "value controls" auto "desc desc" auto "sub sub" auto / minmax(0, 1fr) auto; }
+  .goods .value { text-align: left; padding-left: 16px; font-size: 15px; }
   .value { font-size: 24px; }
 }
 

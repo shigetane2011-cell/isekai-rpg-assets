@@ -36,6 +36,7 @@ export function buildRules(data, ...extensions) {
     tools: data.equipment.tools ?? {},
     kits: (data.equipment.kits ?? []).filter(fits),
     skillTags: data.skills.tags ?? {},
+    names: new Map([...data.skills.skills, ...data.traits.traits, ...data.reincarnation.reincarnation].map((x) => [x.id, x.name])), // この世界で使えないものも、名前で言えるように
     origins: new Map((data.origins?.origins ?? []).map((o) => [o.id, o])),
     allowedOrigins: allowed,
   };
@@ -257,12 +258,18 @@ export const checkAs = (ch) => (ch.before ? { phase: 'play', previous: ch.before
 /**
  * キャラクターを検証する。phase: "creation"（作成時の上限を適用）か "play"。
  * previous を渡すと、成長時に転生技能を新規取得していないかも確かめる。
+ * unknown は、この世界のルールにないもの。errors の文にはidを出さないので、画面はこれで名前と外す所を決める。
  */
 export function validateCharacter(rules, ch, { phase = 'creation', previous = null } = {}) {
   const errors = [];
+  const unknown = []; // この世界のルールにないもの { at: errors の何番目か, kind, id }
   const warn = [];
   const core = rules.core;
   const cr = core.creation;
+  const strange = (kind, label, id) => {
+    unknown.push({ at: errors.length, kind, id });
+    errors.push(`この世界では使えない${label}${rules.names?.has(id) ? `「${rules.names.get(id)}」` : ''}が残っています`);
+  };
 
   for (const at of core.attributes) {
     const v = ch.attributes?.[at.id];
@@ -278,8 +285,8 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
 
   const owned = new Set([...(ch.traits ?? []), ...(ch.reincarnation ?? [])].map((e) => e.id));
   const seen = new Set();
-  const checkEntry = (e, def, label) => {
-    if (!def) { errors.push(`${label} "${e.id}" は定義されていません`); return; }
+  const checkEntry = (e, def, kind, label) => {
+    if (!def) { strange(kind, label, e.id); return; }
     if (seen.has(e.id)) errors.push(`${def.name}が重複しています`);
     seen.add(e.id);
     if (def.options && !def.options.some((o) => o.id === e.option)) errors.push(`${def.name}: 選択肢を選んでください`);
@@ -294,11 +301,11 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
   };
   for (const e of ch.traits ?? []) {
     const def = rules.traits.get(e.id);
-    checkEntry(e, def, '特徴');
+    checkEntry(e, def, 'traits', '特徴');
     if ((ch.gaveUp ?? []).includes(e.id)) errors.push(`${def?.name ?? e.id}は、失くしてあきらめた品なので、もう一度取ることはできません`);
     if (def?.grantedBy) errors.push(`${def.name}は転生のしかたによって自動で付く特徴なので、取得できません`);
   }
-  for (const e of ch.reincarnation ?? []) checkEntry(e, rules.reincarnation.get(e.id), '転生技能');
+  for (const e of ch.reincarnation ?? []) checkEntry(e, rules.reincarnation.get(e.id), 'reincarnation', '転生技能');
   for (const id of owned) {
     const def = rules.traits.get(id) ?? rules.reincarnation.get(id);
     for (const x of def?.excludes ?? []) {
@@ -344,7 +351,7 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
 
   for (const [id, p] of Object.entries(ch.skills ?? {})) {
     const def = skillDef(rules, ch, id);
-    if (!def) { errors.push(`技能 "${id}" は定義されていません`); continue; }
+    if (!def) { strange('skills', '技能', id); continue; }
     if (!isValidSkillPoints(p)) errors.push(`${def.name}: ${p}pt は使えません（1, 2, 4, 8, 12...）`);
     if (def.requires && !owned.has(def.requires)) errors.push(`${def.name}には「${rules.traits.get(def.requires)?.name}」が必要です`);
   }
@@ -366,5 +373,5 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
       errors.push(`${skillDef(rules, ch, id).name} ${v} が作成時の上限 ${cr.skillValueCap} を超えています`);
     }
   }
-  return { ok: errors.length === 0, errors, warnings: warn, breakdown: bd, derived, skillValues };
+  return { ok: errors.length === 0, errors, unknown, warnings: warn, breakdown: bd, derived, skillValues };
 }

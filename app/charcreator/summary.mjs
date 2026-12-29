@@ -4,6 +4,7 @@ import { ledger, coins } from '../../engine/gear.mjs';
 import { h, $, askChoice, bringTo } from '../dom.mjs';
 import { playWith } from '../session/main.mjs';
 import { capSkills, originDefOf } from './suggest.mjs';
+import { leftIssue, placeToCut } from './lists.mjs';
 import { state, commit, hold, goPanel, isPlayed, dirty, isBlank, setStatus, specialWord, fmtSigned } from './main.mjs';
 import { PLENTY, aiBusy, fillOrigin, suggest, hasOwnWork } from './propose.mjs';
 
@@ -16,8 +17,8 @@ export function evaluate() {
   const r = validateCharacter(rules, ch, checkAs(ch));
   const word = specialWord();
   const issues = [
-    ...r.errors.map((text) => ({ level: 'error', text: text.replace(/^転生技能の/, `${word}の`), go: placeOf(text) })),
-    ...(ch.money < 0 ? [{ level: 'error', text: `持ち物の代金が、所持金より${coins(state.world, -ch.money)}多くなっています`, go: { tab: 'gear' } }] : []),
+    ...r.errors.map((text, i) => { const left = r.unknown.find((x) => x.at === i); return left ? leftIssue(left) : { level: 'error', text: text.replace(/^転生技能の/, `${word}の`), go: placeOf(text) }; }),
+    ...(ch.money < 0 ? [{ level: 'error', text: `持ち物の代金が、所持金より${coins(state.world, -ch.money)}多くなっています`, go: { tab: 'gear', focus: ['gear-own'] } }] : []),
   ];
   const warn = (text, go = null) => issues.push({ level: 'warn', text, go });
   for (const e of ch.equipment) {
@@ -33,7 +34,7 @@ export function evaluate() {
   if (ch.pointsDebt) warn(`呪いが解けて消えた欠点の分のポイントを、あと${ch.pointsDebt}返します。次にもらう成長ポイントが、先にそこへ回ります`);
   if (!ch.name.trim()) warn('名前がまだです', { field: 'f-name' });
   if (!ch.origin?.type) warn('転生のしかたを選んでいません', { tab: 'origin' });
-  if (r.breakdown.unspent > 0) warn(`ポイントが${r.breakdown.unspent}残っています`, { tab: 'skills' });
+  if (r.breakdown.unspent > 0) warn(`ポイントが${r.breakdown.unspent}残っています`, { tab: 'skills', skillTag: 'all', ownedOnly: false, skillQuery: '' });
   return { ...r, issues, errors: issues.filter((x) => x.level === 'error').map((x) => x.text) };
 }
 
@@ -44,7 +45,7 @@ const traitPlace = (def) => (state.rules.reincarnation.has(def.id) ? { tab: 'rei
 function placeOf(text) {
   const { rules, ch, data } = state;
   const at = (list) => list.filter((d) => text.startsWith(d.name)).sort((a, b) => b.name.length - a.name.length)[0];
-  if (/^ポイントが .* 足りません/.test(text)) return { tab: 'skills', ownedOnly: true, skillTag: 'all', skillQuery: '' };
+  if (/^ポイントが .* 足りません/.test(text)) return placeToCut();
   if (text.startsWith('欠点の合計')) return { tab: 'traits', traitKind: 'disadvantage', traitGroup: 'all', traitQuery: '' };
   if (text.startsWith('転生技能の合計')) return { tab: 'reinc', reincGroup: 'all', reincQuery: '' };
   if (text.includes('転生のしかた') && !text.includes('自動で付く')) return { tab: 'origin' };
@@ -72,6 +73,7 @@ export function goIssue({ go }) {
   const el = focus.map((id) => document.getElementById(id)).find((x) => x && !x.disabled);
   if (!el) return;
   el.focus({ preventScroll: true });
+  if (el.matches('h3')) { bringTo(el); return; } // 見出しなら、その下の一覧が読めるように頭へ
   // 貼り付いた絞り込みの下に隠れないように、画面の中ほどへ
   const y = el.getBoundingClientRect();
   if (y.top < 260 || y.bottom > innerHeight - 120) el.scrollIntoView({ block: 'center' });
