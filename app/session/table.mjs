@@ -14,7 +14,7 @@ import { makerSeen } from '../adapters/store.mjs';
 import { clashNeeds, stepClash, judgeClash, dropMoves, sealOf, STEP_LABEL } from './clash.mjs';
 import { createHere } from './here.mjs';
 import { playTurn, tellAgain, summarize } from './turn.mjs';
-import { outcomeOf, wakeLine, firstMet } from './outcome.mjs';
+import { outcomeOf, wakeLine, firstMet, veil } from './outcome.mjs';
 import { resultLines } from './prompts.mjs';
 
 const LEASE_MS = 60000;
@@ -511,7 +511,7 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
         const name = s.pcs[id].name || '名前なし';
         const entries = [{
           type: 'pass', pid: id, who: name, ...(own ? {} : { by: t.myPid }), narration: own ? `${name}は様子を見た。` : `${name}の手番を飛ばした（${myName()}が進めた）。`,
-          rolls: res.rolls, resultText: resultLines(t.rules, s, {}, { ...res, rolls: [] }).join(' ／ '), outcome: outcomeOf(t.rules, was, s, {}, res),
+          ...veil(s, cur.log)({ rolls: res.rolls, resultText: resultLines(t.rules, s, {}, { ...res, rolls: [] }).join(' ／ '), outcome: outcomeOf(t.rules, was, s, {}, res) }),
         }];
         if (s.ending && !cur.log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });
         return { s, entries };
@@ -591,7 +591,7 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
       const all = s.status === 'down';
       if (s.clash || (!all && (standing(s.pcs[id]) || hasHostile(setActor(s, id))))) return null;
       const names = partyOf(s).filter((x) => (all || x.id === id) && !standing(x.pc)).map((x) => x.pc.name || '名前なし').join('と');
-      const line = wakeLine(s, names);
+      const line = wakeLine(s, names, false, cur.log);
       wakeParty(s, all ? null : [id]);
       return { s, entries: [{ type: 'system', narration: all ? line : `${names}は息を吹き返し、目を開けた。体はすっかり冷えている。` }] };
     }),

@@ -739,6 +739,12 @@ function shown({ base, mods = [], ...show }, effective) {
 }
 /** PCが振った判定の控え。tag は判定の種類、what は札に出す名前、base と mods [{ n: 訳, v: 値 }] は目標値の内訳。 */
 const rollBy = (s, pc, tag, what, base = null, mods = []) => ({ side: 'pc', ...(isParty(s) ? { by: pc.name || '名前なし' } : {}), tag, what, base, mods });
+/** 習っていない技能を、元になる能力だけで試しているなら、控えに付ける印。武器マスターなどで腕前が決まっている分と、借りた技能には付けない。 */
+const untaught = (rules, pc, id) => {
+  const def = skillDef(rules, pc, id);
+  const floor = () => ownedEffect(rules, pc, 'skillFloor').some(({ eff }) => eff.tags.some((t) => def.tags?.includes(t)));
+  return def && !(pc.skills?.[id] > 0) && pc.state.borrowed?.skill !== id && !floor() ? { raw: true } : {};
+};
 /** PCでない者が振った判定の控え。値の内訳は、遊ぶ人が知らないことなので持たせない。 */
 const rollOf = (s, id, tag, what) => ({ side: s.npcs[id].tamed ? 'pet' : s.npcs[id].attitude === 'hostile' ? 'foe' : 'npc', by: npcDef(s, id).name, tag, what });
 
@@ -1169,11 +1175,11 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null) {
     if (!r.success) { res.urgeFailed = 'pact'; res.outcome = 'urge'; }
   }
 
-  // 自分の行動の判定。転生技能の後押しと反動を足し、振り直しならその結果と比べて良い方を採る。base と mods は、技能値とそこに足す修正
-  const mainRoll = (what, base, mods, tag, name) => {
+  // 自分の行動の判定。転生技能の後押しと反動を足し、振り直しならその結果と比べて良い方を採る。base と mods は、技能値とそこに足す修正、skill は使う技能
+  const mainRoll = (what, base, mods, tag, name, skill = null) => {
     const label = `${whose(s, pc)}${what}`;
     const eff = base + total(mods) + rollMod(pc) + (res.boost?.eff.bonus ?? 0);
-    const show = rollBy(s, pc, tag, name, base, [...mods, ...(pc.state.marks ?? []).map((m) => ({ n: m.name, v: m.mods.roll ?? 0 })), { n: res.boost?.name, v: res.boost?.eff.bonus ?? 0 }]);
+    const show = { ...rollBy(s, pc, tag, name, base, [...mods, ...(pc.state.marks ?? []).map((m) => ({ n: m.name, v: m.mods.roll ?? 0 })), { n: res.boost?.name, v: res.boost?.eff.bonus ?? 0 }]), ...untaught(rules, pc, skill) };
     let r;
     if (reroll?.force) r = { ...reroll.best, success: true, critical: null, margin: 0, forced: true };
     else {
@@ -1383,7 +1389,7 @@ function resolveKind(rules, s, adj, ctx) {
     const foe = adj.kind === 'contest' && isPc(s, c.opponent.npc) ? c.opponent.npc : null;
     const charm = foe ? 0 : reactionTo(rules, pc, c.skill);
     const r = mainRoll(`${ATTR_LABEL(rules, pc, c.skill)}判定${gearNote(rules, pc, c.skill)}${charm ? `（印象${signed(charm)}）` : ''}`, baseValue(rules, pc, c.skill),
-      [{ v: c.modifier }, { n: '印象', v: charm }, ...traitMods(rules, pc, c.appliedTraits, c.skill, !!foe), { n: '呪いを解く', v: adj.lift ? LIFT_PENALTY : 0 }], 'act', `${ATTR_LABEL(rules, pc, c.skill)}${gearNote(rules, pc, c.skill)}`);
+      [{ v: c.modifier }, { n: '印象', v: charm }, ...traitMods(rules, pc, c.appliedTraits, c.skill, !!foe), { n: '呪いを解く', v: adj.lift ? LIFT_PENALTY : 0 }], 'act', `${ATTR_LABEL(rules, pc, c.skill)}${gearNote(rules, pc, c.skill)}`, c.skill);
     useUp(rules, s, c.appliedTraits, c.skill, res);
     showSkill(s, c.skill);
     if (foe) {
@@ -1430,7 +1436,7 @@ function resolveKind(rules, s, adj, ctx) {
     if (a.draw && !wear(rules, pc, w.id)) res.notes.push(`${w.name}に持ち替えた${a.slow ? `（命中${signed(DRAW_PENALTY)}）` : ''}`);
     const r = mainRoll(`${w.name}${a.thrown ? 'を投げて' : 'で'}攻撃（${hl.name}）`, weaponValue(rules, pc, w, prof.derived, a.thrown),
       [{ v: a.modifier }, { n: `${hl.name}を狙う`, v: hl.modifier }, { n: '持ち替え', v: a.slow ? DRAW_PENALTY : 0 }, ...traitMods(rules, pc, a.appliedTraits ?? [], a.thrown ? w.throwSkill : w.skill, !!foe),
-        { n: '捨て身', v: a.maneuver === 'all_out_hit' ? rules.core.combat.allOutAttackHit : 0 }, { n: '狙い', v: w.ranged || a.thrown ? (pc.state.marks ?? []).reduce((n, m) => n + (m.mods.aim ?? 0), 0) : 0 }], 'attack', `${w.name}${a.thrown ? 'を投げる' : 'で攻撃'}${a.location === 'torso' ? '' : `（${hl.name}）`}`);
+        { n: '捨て身', v: a.maneuver === 'all_out_hit' ? rules.core.combat.allOutAttackHit : 0 }, { n: '狙い', v: w.ranged || a.thrown ? (pc.state.marks ?? []).reduce((n, m) => n + (m.mods.aim ?? 0), 0) : 0 }], 'attack', `${w.name}${a.thrown ? 'を投げる' : 'で攻撃'}${a.location === 'torso' ? '' : `（${hl.name}）`}`, a.thrown ? w.throwSkill : w.skill);
     if (a.maneuver.startsWith('all_out')) pc.state.stance = { ...(pc.state.stance ?? {}), open: true };
     provoke(s, a.target);
     showSkill(s, a.thrown ? w.throwSkill : w.skill);
@@ -1854,7 +1860,7 @@ function enterLocation(rules, s, res, rng) {
     const id = hz.check?.skill ?? 'per';
     const base = baseValue(rules, s.pc, id) ?? (derivedValues(rules, s.pc)[skillDef(rules, s.pc, id)?.attr] ?? 10) - 5;
     const mods = [{ n: '場所', v: hz.check?.modifier ?? 0 }, ...checkParts(rules, s.pc, 'hazard'), ...resistParts(rules, s.pc, hz.kinds)];
-    const r = roll(rules, `${hz.text}（${whose(s, s.pc)}${ATTR_LABEL(rules, s.pc, id)}）`, base + total(mods), rng, rollBy(s, s.pc, 'hazard', `${hz.text}（${ATTR_LABEL(rules, s.pc, id)}）`, base, mods));
+    const r = roll(rules, `${hz.text}（${whose(s, s.pc)}${ATTR_LABEL(rules, s.pc, id)}）`, base + total(mods), rng, { ...rollBy(s, s.pc, 'hazard', `${hz.text}（${ATTR_LABEL(rules, s.pc, id)}）`, base, mods), ...untaught(rules, s.pc, id) });
     res.rolls.push(r);
     res.hazards.push({ id: hz.id, text: hz.text, success: r.success });
     if (!r.success) applyScenarioEffects(rules, s, hz.onFail ?? [], res, rng, hz.kinds);

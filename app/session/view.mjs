@@ -1,23 +1,26 @@
-// 冒険の画面の部品：裁定の1行、結論と変わったこと、場所の札、記録の1件、ゲージなど。1人用と複数人の卓で共通。サイコロの札は rolls.mjs。
+// 冒険の画面の部品：裁定の1行、結論と変わったこと、場所の札、記録の1件。1人用と複数人の卓で共通。サイコロの札は rolls.mjs。
 // ここに出すのは、PCが知り得ることだけ。フラグ・採用しなかった提案・まだ見つけていない道など、GMだけの情報は出さない
 // （シナリオを作った人が開いても同じ。中身を確かめるのは工房の「制作者として」の表示）。
-// 描く前に useView で「いまの状態・ルール・自分のPC」を渡しておく。
+// 描く前に useView で「いまの状態・記録・ルール・自分のPC」を渡しておく。
 import { h } from '../dom.mjs';
 import { wide, focus, faceImg, endingArt } from '../art.mjs';
-import { ownedEffect, usesLeft, costLine, gmUses } from '../../engine/powers.mjs';
-import { coins, silverNote } from '../../engine/gear.mjs';
+import { coins } from '../../engine/gear.mjs';
 import { wornText } from '../../engine/resolve.mjs';
+import { nameNow } from '../../engine/chronicle.mjs';
 import { rollList } from './rolls.mjs';
+import { openingLines } from './opening.mjs';
 import { attitudeName } from './outcome.mjs';
 import { clashRolls, clashGist } from './clash-view.mjs';
 
 // onTell は、届かなかった描写だけを頼み直す操作。firstRoll は、この冒険で初めてサイコロを振った記録（そこにだけ読み方をそえる）
 const none = { me: null, onReveal: null, onDuel: null, onAudit: null, onTell: null, firstRoll: null };
-const view = { s: null, rules: null, ...none };
+const view = { s: null, log: [], rules: null, ...none };
 export const useView = (v) => Object.assign(view, none, v);
 
 const ATTR = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
 const signed = (n) => (n < 0 ? `−${-n}` : `+${n}`);
+/** シナリオの人物の、いまの呼び名（まだ名前の出ていない人は、名乗る前の呼び方）。人物でなければ undefined。 */
+const npcName = (id) => { const def = view.s.scenario.npcs.find((n) => n.id === id); return def && nameNow(def, view.log, view.me); };
 /** 記録の文を、画面の言葉に直す。1人用なら「PC」を「あなた」にする（GMに渡す文と同じものを使っているため）。 */
 const plain = (e, text) => {
   const t = String(text ?? '').replace(/決定的成功/g, '大成功').replace(/致命的失敗/g, '大失敗');
@@ -49,7 +52,6 @@ export function adjLine(adj) {
   if (['refuse', 'ooc'].includes(adj.kind)) return h('p', { class: 'adj' }, `GMの裁定：できない（${adj.reason || adj.question || '理由なし'}）`);
   const parts = [];
   const foe = [adj.attack?.target, adj.check?.opponent?.npc, adj.spell?.target, adj.power?.target, ...(adj.power?.targets ?? [])].filter((id) => view.s.pcs?.[id]).map((id) => view.s.pcs[id].name || '名前なし');
-  const npcName = (id) => view.s.scenario.npcs.find((n) => n.id === id)?.name;
   const mod = (x) => (x.modifier ? `修正 ${signed(x.modifier)}${x.modifierReason ? `（${x.modifierReason}）` : ''}` : null);
   const own = [view.s.pc, ...Object.values(view.s.pcs ?? {})].flatMap((x) => x?.customSkills ?? []); // 前世の知識の技能は、その人だけが持つ
   const whom = (id) => npcName(id) ?? (view.s.pcs?.[id] ? view.s.pcs[id].name || '名前なし' : null);
@@ -102,8 +104,14 @@ function meets(e) {
   return list.length ? h('div', { class: 'meets' }, list.map((n) => h('figure', {}, faceImg(n), h('figcaption', {}, n.name)))) : null;
 }
 
+/** 始まりの文の上に置く、自分のことと、この話の入り口。卓では、それぞれが自分の分を見る。 */
+function opening() {
+  const lines = openingLines(view.rules, view.s, view.s.pcs ? view.s.pcs[view.me] : view.s.pc);
+  return lines.length ? h('div', { class: 'who-why' }, lines.map((t) => h('p', {}, t))) : null;
+}
+
 function buildEntry(e) {
-  if (e.type === 'intro') return h('article', { class: 'entry intro' }, meets(e), paragraphs(e.narration));
+  if (e.type === 'intro') return h('article', { class: 'entry intro' }, opening(), meets(e), paragraphs(e.narration));
   if (e.type === 'recap') return h('article', { class: 'entry recap' }, h('h3', {}, `これまでの話（「${e.title}」のあと）`), paragraphs(e.narration));
   if (e.type === 'system') return h('article', { class: 'entry system' }, paragraphs(e.narration));
   if (e.type === 'ending') {
@@ -215,33 +223,8 @@ function effectText(e) {
   if (e.memento) return `${e.takeItem}を手放した`;
   if ('takeItem' in e) return `${view.rules.equipment.get(e.takeItem)?.name ?? e.takeItem}を失った`;
   const npc = (id) => view.s.scenario.npcs.find((n) => n.id === id);
-  if ('npcAttitude' in e) return `${npc(e.npcAttitude)?.name}の態度：${attitudeName(npc(e.npcAttitude), e.value)}`;
-  if ('npcLeaves' in e) return `${view.s.scenario.npcs.find((n) => n.id === e.npcLeaves)?.name}が去った`;
+  if ('npcAttitude' in e) return `${npcName(e.npcAttitude)}の態度：${attitudeName(npc(e.npcAttitude), e.value)}`;
+  if ('npcLeaves' in e) return `${npcName(e.npcLeaves)}が去った`;
   if ('money' in e) return `${to}${coins(view.s.world, Math.abs(e.money))}を${e.money > 0 ? '受け取った' : '払った'}`;
   return '';
-}
-
-/** 転生技能の残り回数と、いま残っている反動。 */
-export function powerRows() {
-  const pc = view.s.pc;
-  const rows = (pc.reincarnation ?? []).map((e) => {
-    const def = view.rules.reincarnation.get(e.id);
-    if (!def) return null;
-    const limited = ['power', 'reroll', 'evade', 'rewind'].flatMap((t) => ownedEffect(view.rules, { reincarnation: [e] }, t))[0]?.eff;
-    const left = limited ? usesLeft(pc, e.id, limited) : null;
-    const cost = limited ? costLine({ ...limited, uses: null }, view.s.world) : '';
-    return h('li', { class: left === 0 ? 'closed' : '' }, h('details', {},
-      h('summary', {}, def.name, left !== null ? h('span', { class: `pill ${left ? 'good' : ''}` }, `残り${left}回`) : null, cost ? h('span', { class: 'meta' }, cost) : null),
-      h('p', { class: 'hint' }, def.description, silverNote(view.s.world, def.description))));
-  }).filter(Boolean);
-  const luck = ownedEffect(view.rules, { traits: pc.traits }, 'reroll').map(({ def, eff }) => h('li', {}, def.name, ' ', h('span', { class: `pill ${usesLeft(pc, def.id, eff) ? 'good' : ''}` }, `残り${usesLeft(pc, def.id, eff)}回`)));
-  const by = gmUses(view.rules, pc).map((x) => h('li', {}, x.name, ' ', h('span', { class: `pill ${x.left ? 'good' : ''}` }, `${x.span}は残り${x.left}回`)));
-  return [...rows, ...luck, ...by];
-}
-
-export function bar(label, cur, max, cls) {
-  const pct = Math.max(0, Math.min(100, Math.round((Math.max(0, cur) / Math.max(1, max)) * 100)));
-  return h('div', { class: 'gauge' },
-    h('div', { class: 'gauge-top' }, h('span', {}, label), h('span', { class: 'num' }, `${cur} / ${max}`)),
-    h('div', { class: 'bar' }, h('span', { class: cls, style: `width:${pct}%` })));
 }

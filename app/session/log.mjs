@@ -1,7 +1,7 @@
-// 記録の並べ方：前にいた場所の分を畳み、上に「冒険の一覧に戻る」と「これまで」を置く。記録の1件ずつは view.mjs。
+// 記録の並べ方：前にいた場所の分を畳み、上に「冒険の一覧に戻る」と「これまでのあらすじ」を置く。記録の1件ずつは view.mjs。
 import { h, $, bringTo } from '../dom.mjs';
 import { faceMark } from '../art.mjs';
-import { metPeople, toldTo } from '../../engine/chronicle.mjs';
+import { metPeople, toldTo, nameNow } from '../../engine/chronicle.mjs';
 import { renderEntry } from './view.mjs';
 import { cluesOf } from './side.mjs';
 import { attitudeName } from './outcome.mjs';
@@ -30,7 +30,7 @@ const acts = (list) => { const n = list.filter((e) => ['action', 'clash'].includ
  */
 export function logItems(s, log, live, liveAt) {
   const place = (id) => s.scenario.locations.find((l) => l.id === id)?.name ?? 'はじまり';
-  const total = log.length + (live && liveAt === undefined ? 1 : 0);
+  const total = log.length; // 解決の途中の表示は数えない。途中の表示と、できた記録が一瞬いっしょに並ぶと、前の場所の分が畳まれて、読んでいる所が飛ぶ
   const item = (e, i) => { const el = live && i === liveAt ? live : renderEntry(e); el.dataset.i = i; return el; };
   const fold = (from, to, text) => h('details', { class: 'past', 'data-key': `place-${from}` },
     h('summary', {}, h('b', {}, text), h('span', { class: 'meta' }, acts(log.slice(from, to)))),
@@ -55,15 +55,17 @@ export function logItems(s, log, live, liveAt) {
 export function logTop({ s, log, me, busy, back }) {
   return h('div', { class: 'log-top' },
     h('button', { type: 'button', class: 'btn small', disabled: busy, onclick: back }, '冒険の一覧に戻る'),
-    log.length > 1 ? h('button', { type: 'button', class: 'btn small', 'aria-haspopup': 'dialog', onclick: () => soFar(s, log, me) }, 'これまで') : null);
+    log.length > 1 ? h('button', { type: 'button', class: 'btn small', 'aria-haspopup': 'dialog', onclick: () => soFar(s, log, me) }, 'これまでのあらすじ') : null);
 }
 
-/** 「これまで」の窓：あらすじ、手がかり、会った人、通った場所。場所を押すと、その場面へ移る。 */
+/** 「これまでのあらすじ」の窓：あらすじ、手がかり、会った人、通った場所。場所を押すと、その場面へ移る。 */
 export function soFar(s, log, me) {
   const mine = log.filter((e) => e.type !== 'duel-ask' && !(e.visibility === 'actor' && e.pid !== me));
   const clues = cluesOf(s, me);
-  const people = metPeople(s, mine, me);
-  const def = (name) => s.scenario.npcs.find((n) => n.name === name);
+  // 会ったけれど、まだ名前を聞いていない人は、名乗る前の呼び方で出す
+  const unnamed = s.scenario.npcs.filter((n) => n.stranger && s.met?.includes(n.id) && nameNow(n, mine, me) === n.stranger).map((n) => ({ ...n, name: n.stranger }));
+  const people = [...metPeople(s, mine, me), ...unnamed.map((n) => ({ name: n.name, relation: 'まだ名前を聞いていない' }))];
+  const def = (name) => [...unnamed, ...s.scenario.npcs].find((n) => n.name === name);
   const jump = (i) => {
     box.close();
     const el = $(`#log [data-i="${i}"]`);
@@ -71,9 +73,9 @@ export function soFar(s, log, me) {
     if (past) past.open = true;
     bringTo(past ?? el);
   };
-  const box = h('dialog', { class: 'ask so-far', 'aria-label': 'これまで' },
-    h('div', { class: 'so-far-top' }, h('h2', {}, 'これまで'), h('button', { type: 'button', class: 'btn small', onclick: () => box.close() }, '閉じる')),
-    h('h3', {}, 'あらすじ'), h('p', {}, toldTo(s, me).summary || `まだまとめていません。行動が${SUMMARY_EVERY}回たまると、GMがまとめます。`),
+  const box = h('dialog', { class: 'ask so-far', 'aria-label': 'これまでのあらすじ' },
+    h('div', { class: 'so-far-top' }, h('h2', {}, 'これまでのあらすじ'), h('button', { type: 'button', class: 'btn small', onclick: () => box.close() }, '閉じる')),
+    h('p', {}, toldTo(s, me).summary || `まだまとめていません。行動が${SUMMARY_EVERY}回たまると、GMがまとめます。`),
     h('h3', {}, '見つけた手がかり'), clues.length ? h('ul', { class: 'plain clues' }, clues.map((t) => h('li', {}, t))) : h('p', { class: 'hint' }, 'まだありません'),
     h('h3', {}, '会った人'), people.length ? h('ul', { class: 'plain folk met' }, people.map((p) => h('li', {}, faceMark(def(p.name), people.map((x) => def(x.name))), h('span', {}, h('b', {}, p.name), h('span', { class: 'meta' }, [p.kind === 'monster' && p.relation === '冷たい' ? attitudeName(p, p.to) : p.relation, p.state].filter(Boolean).join('・')), def(p.name)?.public ? h('span', { class: 'hint' }, def(p.name).public) : null)))) : h('p', { class: 'hint' }, 'まだいません'),
     h('h3', {}, '通った場所'), h('ul', { class: 'plain been' }, stays(log).map((x) => h('li', {}, h('button', { type: 'button', class: 'btn small', onclick: () => jump(x.from) }, h('b', {}, s.scenario.locations.find((l) => l.id === x.place)?.name ?? 'はじまり'), h('span', { class: 'meta' }, acts(log.slice(x.from, x.to))))))));

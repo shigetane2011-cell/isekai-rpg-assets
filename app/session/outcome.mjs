@@ -1,10 +1,11 @@
 // 行動の結論と、それで変わったことを、読む人の言葉にする。1人用と複数人の卓で共通。画面には触れない（turn.mjs が記録に残し、view.mjs が見せる）。
 // 解決の前と後の状態を比べて作るので、エンジンと描写のどちらが動かしたものも漏れない。
 // ここに書くのは、PCが知り得ることだけ。フラグや、その場にいない者の変化、相手の正確なHPは書かない。
-import { partyOf, isParty, presentNpcs, exitsOf, npcDef, currentLocation, neededFoe } from '../../engine/resolve.mjs';
+import { partyOf, isParty, presentNpcs, exitsOf, npcDef, currentLocation, neededFoe, pcCombat } from '../../engine/resolve.mjs';
 import { derivedValues, skillDef } from '../../engine/points.mjs';
+import { parseDice } from '../../engine/dice.mjs';
 import { coins } from '../../engine/gear.mjs';
-import { callings } from '../../engine/chronicle.mjs';
+import { callings, nameNow } from '../../engine/chronicle.mjs';
 import { conditionName } from './prompts.mjs';
 
 export const ATTITUDE = { hostile: ['敵対', 'bad'], unfriendly: ['冷たい', 'warn'], neutral: ['中立', ''], favorable: ['好意的', 'good'], friendly: ['友好的', 'good'] };
@@ -29,6 +30,38 @@ export function markText(m) {
   return `${m.name}${mods ? `：${mods}` : ''}${span ? `（${span}）` : ''}`;
 }
 export const markTone = (m) => { const n = Object.values(m.mods ?? {}).reduce((a, v) => a + v, 0); return n < 0 ? 'bad' : n > 0 ? 'good' : ''; };
+
+/** 数の頭の負号を、画面の書き方にそろえる。 */
+export const minus = (n) => String(n).replace('-', '−');
+
+/**
+ * HPが0以下でまだ立っているとき、次に傷を負うと何が起きうるか。立っていられなければ、その心配がなければ空。
+ * 傷を負うたびに意識の判定があり、HPが −(最大HP) まで減っていると生死の判定が先に来る（engine の pcConsciousness）。
+ */
+export function peril(rules, s) {
+  const { pc } = s;
+  const { hp, conditions = [] } = pc.state;
+  if (hp > 0 || conditions.some((c) => ['dead', 'unconscious'].includes(c))) return '';
+  const { dr, drHead } = pcCombat(rules, pc);
+  const hits = presentNpcs(s).filter((n) => n.rt.attitude === 'hostile' && !n.rt.tamed).flatMap((n) => (n.def.statblock?.attacks ?? []).map((a) => { const d = parseDice(a.damage); return d.count * d.sides + d.mod - Math.min(dr, drHead); }));
+  const worst = Math.max(...(hits.length ? hits : [6])); // 敵がいなければ、足を踏み外したときくらいの傷（1d6）で考える
+  return `HPが${minus(hp)}です。次に傷を負うと、${hp - worst <= -derivedValues(rules, pc).hp ? '命を落とす' : '気を失う'}かもしれません`;
+}
+
+// ---------- 名乗る前の人 ----------
+
+/**
+ * 記録に残す文や札から、まだ名前の出ていない人の名前を、名乗る前の呼び方に置き換える関数を返す（エンジンの文は、いつも名前で書かれるため）。
+ * log はその行動までの記録。描写で名前が出たなら、それも入れて渡す。me は卓でのPCのid。
+ */
+export function veil(s, log, me = null) {
+  const hidden = s.scenario.npcs.map((n) => [n.name, nameNow(n, log, me)]).filter(([name, now]) => name !== now)
+    // 「カイ」が「スカイ」の中に当たらないように、片仮名の名前は、前後が片仮名でない所だけを替える
+    .map(([name, now]) => [new RegExp(/^[ァ-ヶー]+$/.test(name) ? `(^|[^ァ-ヶー])${name}(?![ァ-ヶー])` : `()${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'g'), now]);
+  const walk = (x) => (typeof x === 'string' ? hidden.reduce((text, [re, now]) => text.replace(re, (_, before) => `${before}${now}`), x)
+    : Array.isArray(x) ? x.map(walk) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, walk(v)])) : x);
+  return hidden.length ? walk : (x) => x;
+}
 
 // ---------- 自分の行動の結論 ----------
 
@@ -72,7 +105,7 @@ function verdict(rules, s, adj, res) {
   const name = (id) => npcDef(s, id)?.name ?? (s.pcs?.[id] ? s.pcs[id].name || '名前なし' : '相手');
   const ok = ['success', 'hit'].includes(res.outcome);
   const by = res.opposedRoll?.show; // 相手が振った判定
-  const beaten = by?.won ? `（${by.by}の${by.what.replace(/^抵抗（(.+)）$/, '$1')}が上回った）` : '';
+  const beaten = !by?.won ? '' : res.opposedRoll.success ? `（${by.by}の${by.what.replace(/^抵抗（(.+)）$/, '$1')}が上回った）` : '（相手も失敗。どちらも失敗なら、仕掛けた側の負け）';
   // 自分が与えた傷を、相手ごとにまとめる（配下が与えた分は、配下の手番として書く）
   const sum = new Map();
   for (const x of res.hpChanges) if (x.who !== 'pc' && x.raw !== undefined) sum.set(x.who, (sum.get(x.who) ?? 0) - x.delta);
@@ -262,13 +295,15 @@ export function firstMet(log, text, states, pid = null) {
   return [...here].filter(([id, def]) => def.face && !met.has(id) && callings(def.name).some((x) => text.includes(x))).map(([id]) => id);
 }
 
-/** その場で敵対している者の名前。いなければ空。 */
-export const foesAround = (s, pick = () => true) => list(presentNpcs(s).filter((n) => n.rt.attitude === 'hostile' && !n.rt.tamed && pick(n)).map((n) => n.def.name));
+/** 倒れている間に去る敵と、話に要るので残る敵の呼び名 { gone, stay }。いなければ空。 */
+export function foesLeft(s, log, me = null) {
+  const names = (need) => list(presentNpcs(s).filter((n) => n.rt.attitude === 'hostile' && !n.rt.tamed && neededFoe(s, n.id) === need).map((n) => nameNow(n.def, log, me)));
+  return { gone: names(false), stay: names(true) };
+}
 
 /** 倒れていた人が目を覚ました場面。敵がどうなったかまで書く。敵を去らせる wakeParty より前に呼ぶ。 */
-export function wakeLine(s, who, dead = false) {
-  const gone = foesAround(s, (n) => !neededFoe(s, n.id));
-  const stay = foesAround(s, (n) => neededFoe(s, n.id));
+export function wakeLine(s, who, dead = false, log = []) {
+  const { gone, stay } = foesLeft(s, log);
   return [
     dead ? `止まっていたはずの息が、ふいに戻った。${who}は地面の上で目を開けた。` : `しばらくたってから、${who}は地面の上で目を覚ました。`,
     gone ? `${gone}は、とどめを刺さずに立ち去ったらしく、あたりには姿も物音もない。` : '',
