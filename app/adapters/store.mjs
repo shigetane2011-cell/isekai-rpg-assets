@@ -198,7 +198,8 @@ export async function createArtifactStore() {
 
 /** Artifact の db の保管庫。文書のidは item.id（なければ採番）。ワールドとシナリオは自分のidをそのまま文書のidにする。 */
 function artifactLibrary(col) {
-  const toItem = (snap) => ({ ...snap.data(), id: snap.id });
+  // db の中身は書き換えられない形で届く。画面はそのまま編集に使うので、丸ごと写しを渡す
+  const toItem = (snap) => ({ ...structuredClone(snap.data()), id: snap.id });
   return {
     async list() {
       const snap = await col.orderBy('updatedAt', 'desc').get();
@@ -252,7 +253,7 @@ function createArtifactSessions(db, uid) {
       if (!snap.exists) throw { code: 'not_found', message: 'セッションが見つかりません' };
       const chunks = await col.doc(id).collection('log').get();
       const log = chunks.docs.sort((a, b) => a.id.localeCompare(b.id)).flatMap((d) => d.data().entries ?? []);
-      return { state: snap.data(), log };
+      return structuredClone({ state: snap.data(), log });
     },
     async save(id, state) {
       await col.doc(id).set(plain({ ...state, updatedAt: new Date().toISOString() }));
