@@ -479,6 +479,7 @@ export function checkScenario(ctx, scenario, world) {
     const at = `npcs/${i}`;
     const who = `人物「${n.name || `${i + 1}番目`}」`;
     if (!['npc', 'monster'].includes(n.kind)) bad(`${at}/kind`, `${who}が、人か魔物か決まっていません`, `${w}: kind は npc / monster`);
+    if (n.knows !== undefined && !(Array.isArray(n.knows) && n.knows.every((x) => typeof x === 'string'))) bad(at, `${who}の「知っていること」の書き方が読めません`, `${w}: knows は文の列`);
     for (const it of listOf(n.inventory)) if (!itemIds.has(it)) bad(at, `${who}の持ち物に、この世界にない品が混じっています`, `${w}: 所持品 "${it}" が未定義`);
     for (const it of listOf(n.inventory)) if (ctx.items?.get(it)?.signature) bad(at, `${who}の「${ctx.items.get(it).name}」は特徴で持つ品なので、ほかの人には持たせられません`, `${w}: 所持品 "${it}" は特徴で持つ品なので、NPCには持たせられない`);
     if (n.attitude && !ATTITUDES.includes(n.attitude)) bad(`${at}/attitude`, `${who}の、はじめの態度の書き方が読めません`, `${w}: 態度 "${n.attitude}" が不正`);
@@ -517,8 +518,7 @@ export function checkScenario(ctx, scenario, world) {
     if (t.with !== undefined && !npcIds.has(t.with)) bad(at, `${who}に出てくる人がいません`, `${w}: trigger.with "${t.with}" が未定義`);
     checkEffects(ev.effects, at, who, w);
   });
-  // 結末は、前の形のシナリオにだけある（遊びでは使わない）。書いてあれば、条件だけ点検する
-  listOf(sc.endings).forEach((en, i) => checkCond(en.condition, `endings/${i}`, `結末「${en.title || `${i + 1}番目`}」`, `結末 ${en.id}`));
+  // 結末（endings）は、前の形のシナリオにだけある。遊びでは使わないので、点検しない
   if (sc.pvp?.nonLethal !== undefined && typeof sc.pvp.nonLethal !== 'boolean') bad('basic', '参加者どうしの争いで、死なせるかどうかの書き方が読めません', 'pvp.nonLethal は true / false');
   if (sc.pvp?.mode === 'zones') {
     if (!listOf(sc.pvp.zones).length) bad('basic/zones', '参加者どうしが争える場所が、1つも選ばれていません', 'pvp.zones: 争ってよい場所が1つもない');

@@ -142,7 +142,7 @@ function awayBlock(s, tell, said) {
     const gone = rt ? `${rt.left ? `${rt.left}に` : ''}${rt.went ? `「${rt.went}」へ` : ''}立ち去った` : 'まだ出てきていない';
     const old = rt?.lookAt && rt.lookAt !== rt.location ? '（前の場所での様子）' : '';
     const head = `- ${n.id}: ${n.name}（${n.kind === 'monster' ? '魔物・' : ''}${at ?? gone}${rt ? `・${ATTITUDE_NAME[rt.attitude] ?? rt.attitude}` : ''}）。${short(n.public, close(n) ? 60 : 30)}`;
-    return !close(n) ? head : `${head}${old}${n.ties ? `　人との関係: ${short(n.ties, 60)}` : ''}${n.motivation ? `　動機: ${short(n.motivation, 70)}` : ''}${n.secret ? `　秘密: ${short(n.secret, 90)}` : ''}${n.knows?.length ? `　知っていること: ${short(n.knows.join('。'), 90)}` : ''}${told(n.id)}`;
+    return !close(n) ? head : `${head}${old}${n.ties ? `　人との関係: ${short(n.ties, 60)}` : ''}${n.motivation ? `　動機: ${short(n.motivation, 70)}` : ''}${n.secret ? `　秘密: ${short(n.secret, 90)}` : ''}${n.knows?.length ? `　知っていること: ${short([n.knows].flat().join('。'), 90)}` : ''}${told(n.id)}`;
   });
   const dead = s.scenario.npcs.filter((n) => s.npcs[n.id]?.dead && isNamed(n)).map((n) => n.name);
   if (dead.length) rows.push(`- 死んだ人（もう出てこない。ここにない「見張り」のような呼び名の人なら、別の人として出してよい）: ${dead.join('、')}`);
@@ -332,7 +332,7 @@ function personLine(rules, s, log, { id, def, rt }) {
   return `- ${id}: ${def.name}（${def.kind === 'monster' ? (def.made ? '獣か魔物' : '魔物') : '人物'}・${[ATTITUDE_NAME[rt.attitude] ?? rt.attitude, ...now].join('・')}・HP ${rt.hp}/${hpMax}）
   見た目: ${def.public}${home && home !== rt.location ? '（前の場所での様子。いまの様子は npcNow で書き直す）' : ''}${sb ? `　意志${sb.will ?? 10} 知覚${sb.per ?? 10} 回避${sb.dodge ?? 8} 体力${sb.ht ?? 10}` : ''}${nameNow(def, log) === def.name ? '' : `
   名前: PCはまだ知らない（いまは「${def.stranger}」と呼んでいる）。名乗る・誰かに聞くなどで分かるまで、描写でも名前を書かない。分かる場面では「${def.name}」とそのまま書く`}
-  ${rt.secretKnown ? `【${isParty(s) ? rt.secretKnown.map((id) => nameOf(s, id)).join('と') : 'PC'}は心を読んで知っている】` : '【GMのみ】'}秘密: ${def.secret ?? 'なし'}${rt.secretKnown ? '　【GMのみ】' : '　'}${def.ties ? `人との関係: ${def.ties}　` : ''}動機: ${def.motivation ?? '不明'}　知っていること: ${(def.knows ?? []).join('、') || 'なし'}${def.inventory?.length ? `　持ち物id: ${def.inventory.join('、')}` : ''}${sb?.attacks?.length ? `　攻撃: ${sb.attacks.map((a) => a.name).join('、')}` : ''}${skills.length ? `　技能: ${skills.join('、')}` : ''}`;
+  ${rt.secretKnown ? `【${isParty(s) ? rt.secretKnown.map((id) => nameOf(s, id)).join('と') : 'PC'}は心を読んで知っている】` : '【GMのみ】'}秘密: ${def.secret ?? 'なし'}${rt.secretKnown ? '　【GMのみ】' : '　'}${def.ties ? `人との関係: ${def.ties}　` : ''}動機: ${def.motivation ?? '不明'}　知っていること: ${[def.knows ?? []].flat().join('、') || 'なし'}${def.inventory?.length ? `　持ち物id: ${def.inventory.join('、')}` : ''}${sb?.attacks?.length ? `　攻撃: ${sb.attacks.map((a) => a.name).join('、')}` : ''}${skills.length ? `　技能: ${skills.join('、')}` : ''}`;
 }
 
 function sceneBlock(rules, s, log = [], tell = true, said = '') {

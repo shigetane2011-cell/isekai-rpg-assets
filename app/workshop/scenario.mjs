@@ -51,10 +51,10 @@ const desk = makeDesk({
   tags: () => (desk.peeked() && !d.maker ? h('span', { class: 'pill' }, '中身を見たことがあります') : null),
   wanted: () => null,
   check: (item) => checkScenario(st.ctx, { ...item.data, id: item.data.id || 'draft' }, st.world), // idは保存するときに決める
-  adopt: (raw, item) => keep(adopt(raw, item.data.worldId), item.data),
+  adopt: (raw, item) => keep({ ...adopt(raw, item.data.worldId), ...unsaid(raw, item.data) }, item.data),
   revise: (item, text, errors) => prompt({ pitch: text, current: item.data, errors }, incidentIdsOf(st.world, item.data), item.data),
   changes: (a, b) => scenarioChanges(a, b, { skill: skillName, attitude, face: (id) => (st.bgs.faces ?? []).find((f) => f.id === id)?.label ?? '知らない絵', fight: (mode) => PVP.find(([k]) => k === mode)?.[1] ?? '' }),
-  blockOf: (at) => at.split('/').slice(0, ['locations', 'npcs', 'events', 'endings'].includes(at.split('/')[0]) ? 2 : 1).join('/'),
+  blockOf: (at) => at.split('/').slice(0, ['locations', 'npcs', 'events'].includes(at.split('/')[0]) ? 2 : 1).join('/'),
   readable: (at) => at.startsWith('basic'),
   // 欄まで指している所は、自分で直せる（争える場所と始まりの場所は、制作者の見え方のときだけ欄が出る）。それ以外はAIに頼む
   handy: (at, maker) => (at.startsWith('basic/') ? maker || !['basic/zones', 'basic/locationId'].includes(at) : maker && at.split('/').length > 2),
@@ -195,13 +195,18 @@ function adopt({ sequel: _s, ...raw } = {}, worldId) {
     if (n.face !== undefined && (n.kind === 'monster' || !(st.bgs.faces ?? []).some((f) => f.id === n.face))) delete n.face; // 手持ちにない顔は、使えないので落とす
     const called = typeof n.stranger === 'string' ? n.stranger.trim().slice(0, 30) : '';
     if (called) n.stranger = called; else delete n.stranger;
+    if (n.knows !== undefined) n.knows = [n.knows].flat().filter((x) => typeof x === 'string' && x.trim());
   }
+  if (Array.isArray(raw.background)) raw.background = raw.background.filter((x) => typeof x === 'string').join('\n');
+  else if (raw.background !== undefined && typeof raw.background !== 'string') delete raw.background;
   return {
     formatVersion: 1, version: '0.1.0', rulesVersion: st.data.core.rulesVersion, ...raw, worldId,
     ...Object.fromEntries(['locations', 'npcs', 'flags', 'events', 'endings'].map((k) => [k, rows(raw[k])])),
     start: raw.start && typeof raw.start === 'object' ? raw.start : {},
   };
 }
+/** 手直しの返事に、印・出来事・結末の欄そのものがなければ、書き落としとみなして、元のものを残す（消すときは、空の列で返ってくる）。 */
+const unsaid = (raw, old) => Object.fromEntries(['flags', 'events', 'endings'].filter((k) => raw?.[k] === undefined && old[k]?.length).map((k) => [k, old[k]]));
 /** 書き直した中身に、話の土台（id・起きている異変・だれの続きか）を元のまま付ける。世界からなくなった異変は外す（待つ間に別の世界へ移っていたら、確かめようがないので残す）。 */
 function keep({ incidents: _i, ...next }, old) {
   const known = (old.incidents ?? []).filter((id) => st.world?.id !== next.worldId || incidentsOf(st.world).some((x) => x.id === id));
@@ -418,7 +423,7 @@ function inner(sc, fixed) {
   const groups = [['npcs', '人物と魔物', sc.npcs.length], ['locations', '場所', sc.locations.length], ['flags', '事実の印', flags.length], ['events', '仕掛け', events.length], ['endings', '前の形の結末', endings.length], ['rules', 'この話だけの品物', items.length]].filter(([, , n]) => n);
   return h('div', { class: 'gm-inner' },
     h('nav', { class: 'toc', 'aria-label': '伏せてある中身の項目' }, groups.map(([key, title, n]) => h('button', { type: 'button', class: 'filter', onclick: () => bringTo($(`#sb-${key}`)) }, title, h('span', { class: 'num' }, ` ${n}`)))),
-    desk.part('gm', '背景で起きたこと', () => [(sc.background || 'まだ書かれていません。').split(/\n+/).map((x) => h('p', {}, x)), readText('描き方の控え', sc.gmGuide)],
+    desk.part('gm', '背景で起きたこと', () => [String(sc.background || 'まだ書かれていません。').split(/\n+/).map((x) => h('p', {}, x)), readText('描き方の控え', sc.gmGuide)],
       () => [F.maybe(sc, 'background', '背景で起きたこと', 'gm', { rows: 6, max: 4000, hint: '冒険が始まる前に、だれが何をして、いまどうなっているか。この先の筋書きは書きません。' }), F.maybe(sc, 'gmGuide', '描き方の控え（なくてもよい）', 'gm', { rows: 3, hint: '話の調子や、この話ならではの決まり。' })]),
     group('npcs', '人物と魔物', sc.npcs, null, sc.npcs.map((n, i) => card('npcs', i, n.name, () => npcText(n), () => npcFields(n, i)))),
     group('locations', '場所', sc.locations, null, sc.locations.map((l, i) => card('locations', i, l.name, () => placeText(sc, l, { npc, loc }), () => placeFields(l, i)))),
@@ -474,7 +479,7 @@ const npcText = (n) => {
   const sb = n.statblock;
   return [
     h('p', { class: 'meta' }, [n.kind === 'monster' ? '魔物' : '人物', `はじめの態度：${attitude(n.attitude)}`, sb ? `HP${sb.hp}・回避${sb.dodge}${sb.dr ? `・防護点${sb.dr}` : ''}` : null, sb?.attacks?.length ? sb.attacks.map((a) => `${a.name}（命中${a.skill}・ダメージ${a.damage}）`).join('、') : null].filter(Boolean).join(' ／ ')),
-    faceImg(n), n.public ? h('p', {}, n.public) : null, readText('名乗る前の呼び方', n.stranger), readText('ほかの人との関係', n.ties), readText('動機', n.motivation), readText('秘密', n.secret), n.knows?.length ? readText('知っていること', n.knows.join('／')) : null, n.stays ? h('p', { class: 'meta' }, 'この場所を離れません。') : null,
+    faceImg(n), n.public ? h('p', {}, n.public) : null, readText('名乗る前の呼び方', n.stranger), readText('ほかの人との関係', n.ties), readText('動機', n.motivation), readText('秘密', n.secret), readText('知っていること', [n.knows ?? []].flat().join('／')), n.stays ? h('p', { class: 'meta' }, 'この場所を離れません。') : null,
   ];
 };
 const npcFields = (n, i) => {

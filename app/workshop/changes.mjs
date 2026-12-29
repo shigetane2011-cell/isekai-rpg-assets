@@ -67,10 +67,12 @@ export function scenarioChanges(a, b, names) {
   rows(out, 'npcs', '人物', a.npcs, b.npcs, { hidden: true, text: (n) => line(n.stranger && `名乗る前の呼び方：${n.stranger}`, n.public, n.ties && `人との関係：${n.ties}`, n.secret && `秘密：${n.secret}`, n.motivation && `動機：${n.motivation}`, n.face && `顔の絵：${names.face(n.face)}`, `はじめの態度：${names.attitude(n.attitude)}`) });
   rows(out, 'events', '仕掛け', a.events, b.events, { hidden: true, name: (e) => line(e.gmText).slice(0, 16), text: (e) => line(e.gmText) });
   rows(out, 'endings', '前の形の結末', a.endings, b.endings, { hidden: true, name: (e) => e.title, text: (e) => line(e.text) });
-  const rest = (s) => {
-    const { title: _t, summary: _s, start, players: _p, background: _b, gmGuide: _g, locations: _l, npcs: _n, events: _e, endings: _en, pvp, ...x } = s;
-    return JSON.stringify([x, { ...pvp, mode: '' }, start?.locationId]);
-  };
-  if (rest(a) !== rest(b)) out.push({ at: 'flags', label: '話の仕組み（事実の印・道具・争える場所など）', kind: 'edit', before: '', after: '', hidden: true });
+  // 中身を並べるほどではない分。欄のないもの（at が null）には、「その場所へ」を出さない
+  const more = (at, label, get) => { if (JSON.stringify(get(a)) !== JSON.stringify(get(b))) out.push({ at, label, kind: 'edit', before: '', after: '', hidden: true }); };
+  const gear = (s) => listOf(s.ruleExtensions?.equipment);
+  more(gear(b).length ? 'rules' : null, 'この話だけの品物', gear);
+  more(listOf(b.flags).length ? 'flags' : null, '事実の印', (s) => listOf(s.flags));
+  more('basic', '始まりの場所と、参加者どうしが争える場所', (s) => [s.start?.locationId, listOf(s.pvp?.zones), !!s.pvp?.nonLethal]);
+  more(null, 'そのほかの仕組み', ({ title: _t, summary: _s, start: _st, players: _p, background: _b, gmGuide: _g, locations: _l, npcs: _n, events: _e, endings: _en, flags: _f, pvp: _pv, ruleExtensions: r, version: _v, authors: _a, formatVersion: _fv, rulesVersion: _rv, ...x }) => [Object.entries(x).sort(), listOf(r?.skills), listOf(r?.traits)]);
   return out;
 }
