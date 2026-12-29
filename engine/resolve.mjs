@@ -297,6 +297,8 @@ export function evalCond(c, flags) {
 }
 
 /** 助けた子どもや道案内のように、いま一行について歩いているNPCか。シナリオの follow（条件）が満たされている間だけついてくる。 */
+/** 話の中で、PCについてくるようになった相手か（シナリオの条件つきの同行とは別）。 */
+const tagsAlong = (def) => !!def?.follow && !Object.keys(def.follow).length;
 export const follows = (s, def) => !!def.follow && evalCond(def.follow, s.flags);
 
 /** 出口と、今通れるかどうか。 */
@@ -1927,7 +1929,11 @@ function applyScenarioEffects(rules, s, effects, res, rng, kinds = []) {
       s.npcs[e.spawnNpc] = { hp: npcMaxHp(rules, def), attitude: def.attitude ?? 'neutral', location: e.at ?? s.location, status: 'active' };
     }
     if ('npcAttitude' in e && s.npcs[e.npcAttitude]) s.npcs[e.npcAttitude].attitude = e.value;
-    if ('npcLeaves' in e && s.npcs[e.npcLeaves]?.status === 'active') s.npcs[e.npcLeaves].status = 'gone';
+    if ('npcLeaves' in e && s.npcs[e.npcLeaves]?.status === 'active') {
+      const def = npcDef(s, e.npcLeaves);
+      if (s.npcs[e.npcLeaves].tamed || tagsAlong(def)) (res.kept ??= []).push(def.name); // PCが連れにした相手を、用意の出来事が取り上げない
+      else s.npcs[e.npcLeaves].status = 'gone';
+    }
     if ('damage' in e) {
       // to が party なら全員、そうでなければ行動した（先頭の）PCだけ
       for (const { pc } of e.to === 'party' ? partyOf(s).filter((x) => standing(x.pc)) : [{ pc: s.pc }]) {
@@ -1993,9 +1999,11 @@ export function runEvents(rules, s, res, rng = defaultRng) {
       if (!hit) continue;
       s.firedEvents.push(ev.id);
       delete res.already;
+      delete res.kept;
       applyScenarioEffects(rules, s, ev.effects ?? [], res, rng);
-      if (ev.gmText) texts.push(`${ev.gmText}${res.already ? `（「${res.already.join('」「')}」は、もう受け取っている。渡す場面はくり返さない）` : ''}${other ? '（PCが別のやり方で成り立たせた。場面の中身は、PCのしたことに合わせて変える）' : ''}`);
+      if (ev.gmText) texts.push(`${ev.gmText}${res.already ? `（「${res.already.join('」「')}」は、もう受け取っている。渡す場面はくり返さない）` : ''}${res.kept ? `（${res.kept.join('と')}は、もうPCについて来ているので、去らない）` : ''}${other ? '（PCが別のやり方で成り立たせた。場面の中身は、PCのしたことに合わせて変える）' : ''}`);
       delete res.already;
+      delete res.kept;
       res.events.push(ev.id);
       fired = true;
     }
@@ -2037,9 +2045,11 @@ export function applyNarrationEffects(rules, s, effects, passed = []) {
   const moved = (pc) => s.touched?.[pcId(s, pc) ?? 'pc'] ?? { items: [], money: false };
   const turn = {};
   const late = (e) => Number(!!e && typeof e === 'object' && 'npcFollows' in e); // 態度が変わってから、ついてくる
-  for (const e of Array.isArray(effects) ? [...effects].sort((a, b) => late(a) - late(b)) : []) {
-    const drop = (why) => dropped.push({ effect: e, why });
-    if (e == null || typeof e !== 'object') { drop('形式が不正'); continue; }
+  for (const x of Array.isArray(effects) ? [...effects].sort((a, b) => late(a) - late(b)) : []) {
+    const drop = (why) => dropped.push({ effect: x, why });
+    if (x == null || typeof x !== 'object') { drop('形式が不正'); continue; }
+    const stock = 'newItem' in x ? findGear(rules, x.newItem?.name ?? x.newItem) : null; // 決まった品の名前なら、その品を渡す
+    const e = stock && !stock.made ? { giveItem: stock.id, to: x.to } : x;
     if (IMPROV_KEYS.some((k) => k in e)) {
       if (s.clash) { drop('対決の最中は使えない'); continue; }
       const r = applyImprov(rules, s, e, turn, { to: taker(e), calm: !hasHostile(s), busy: hasHostile(s) });
@@ -2138,6 +2148,7 @@ export function applyNarrationEffects(rules, s, effects, passed = []) {
       if (!present.has(e.npcLeaves)) { drop('この場にいないNPC'); continue; }
       const where = s.scenario.locations.some((l) => l.id === e.to) ? e.to : null; // 行き先が書いてあれば、そこへ移っただけ
       if (where) s.npcs[e.npcLeaves].location = where; else s.npcs[e.npcLeaves].status = 'gone';
+      if (tagsAlong(npcDef(s, e.npcLeaves))) delete npcDef(s, e.npcLeaves).follow;
       applied.push(e);
     } else if ('money' in e) {
       const v = Math.max(-moneyLeft, Math.min(moneyLeft, Math.round(Number(e.money) || 0)));

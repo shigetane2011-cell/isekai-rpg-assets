@@ -5,7 +5,7 @@
 import { findGear, gain } from './gear.mjs';
 
 /** 作り足せる数。all は1つの冒険、once は1回の行動（描写の効果）ごと。 */
-const LIMIT = { place: { all: 14 }, npc: { all: 18, once: 2 }, item: { all: 8, once: 1 }, learn: { all: 40, once: 2 }, now: { once: 3 } };
+const LIMIT = { place: { all: 14 }, npc: { all: 18, once: 2 }, item: { all: 8, once: 1 }, learn: { all: 40, once: 2 }, now: { once: 4 }, look: { once: 1 } };
 /** 作り足した人や魔物の強さ。GMは段階だけを選ぶ。 */
 const STRENGTH = {
   weak: { hp: 7, dr: 0, speed: 5, dodge: 8, will: 9, per: 10, ht: 10, skill: 9, damage: '1d6-2' },
@@ -176,7 +176,10 @@ function bring(s, id, where) {
 
 /** 1回の描写の中で、種類ごとに数えて上限を見る。 */
 const over = (turn, kind) => { turn[kind] = (turn[kind] ?? 0) + 1; return turn[kind] > (LIMIT[kind].once ?? Infinity); };
-export const IMPROV_KEYS = ['learn', 'newNpc', 'npcComes', 'npcFollows', 'npcNow', 'placeNow', 'newItem', 'plan', 'offerEnding'];
+export const IMPROV_KEYS = ['learn', 'newNpc', 'npcComes', 'npcFollows', 'npcNow', 'placeNow', 'newItem', 'time', 'plan', 'offerEnding'];
+/** 1日の時刻。描写で進められるのは、その日のうちだけ（翌朝になるのは、休んだとき）。 */
+export const TIMES = ['朝', '昼', '夕方', '夜', '夜更け'];
+const hourOf = (t) => TIMES.findLastIndex((x) => String(t ?? '').includes(x) || (x === '夕方' && /夕/.test(t ?? '')));
 
 /**
  * 描写の効果のうち、即興で起きたことを検証して適用する。{ applied } か { why }。
@@ -217,8 +220,8 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
   if ('npcFollows' in e) {
     const def = personOf(s, e.npcFollows);
     const rt = s.npcs[def?.id];
+    if (def && e.value === false) { delete def.follow; return { applied: { npcFollows: def.id, value: false } }; }
     if (rt?.location !== s.location || rt.status !== 'active') return { why: 'この場にいないNPC' };
-    if (e.value === false) { delete def.follow; return { applied: { npcFollows: def.id, value: false } }; }
     if (!['favorable', 'friendly'].includes(rt.attitude)) return { why: '好意的でない相手は、ついてこない' };
     def.follow = {}; // 条件なし。いつもついてくる
     return { applied: { npcFollows: def.id, value: true } };
@@ -234,7 +237,7 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     return { applied: { npcNow: def.id } };
   }
   if ('placeNow' in e) {
-    if (over(turn, 'now')) return { why: '一度に変えることが多すぎる' };
+    if (over(turn, 'look')) return { why: '一度に変えることが多すぎる' };
     if (text(e.placeNow, 300)) here.public = text(e.placeNow, 300);
     if (text(e.secret, 300)) here.secret = text(e.secret, 300);
     return { applied: { placeNow: here.id } };
@@ -243,7 +246,6 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     const name = text(e.newItem?.name ?? e.newItem, 24);
     if (!name) return { why: '品の名前がない' };
     const known = findGear(rules, name);
-    if (known && !known.made) return { why: '決まった品なので、giveItem に書く' };
     if (known && (to.equipment ?? []).some((x) => x.id === known.id)) return { why: 'もう持っている' };
     const list = (sc.ruleExtensions ??= {}).equipment ??= [];
     if (over(turn, 'item') || (!known && countMade(list) >= LIMIT.item.all)) return { why: '作り足せる品は、もういっぱい' };
@@ -252,6 +254,13 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     if (!rules.equipment.has(def.id)) rules.equipment.set(def.id, def);
     gain(rules, to, def.id, 1, calm);
     return { applied: { giveItem: def.id } };
+  }
+  if ('time' in e) {
+    const to = TIMES.indexOf(e.time);
+    if (to < 0) return { why: '時刻の書き方が違う' };
+    if (to <= hourOf(s.time)) return { why: '時刻は戻せない。翌朝になるのは、休んだときだけ' };
+    s.time = e.time;
+    return { applied: { time: e.time } };
   }
   if ('plan' in e) {
     const aim = text(e.plan?.aim, 60);

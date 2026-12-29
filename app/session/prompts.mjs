@@ -3,7 +3,7 @@
 import { derivedValues, skillDef, detailText } from '../../engine/points.mjs';
 import { currentLocation, presentNpcs, npcsAt, exitsOf, follows, situationalTraits, urgeTraits, pcCombat, borrowable, isParty, partyOf, pvpHere, standing, playValue, hasHostile } from '../../engine/resolve.mjs';
 import { reachable, WHY_STOP } from '../../engine/steps.mjs';
-import { scenesOf, mayOffer, FACES } from '../../engine/improv.mjs';
+import { scenesOf, mayOffer, FACES, TIMES } from '../../engine/improv.mjs';
 import { witnessed, metPeople, pastOf, lineOf, toldTo, matesOf, nameNow } from '../../engine/chronicle.mjs';
 import { gearFacts, relicItem, lostRelics, cursesOf, isGoods, coins } from '../../engine/gear.mjs';
 import { powersOf, costLine, markLine, ownedEffect, gmUses } from '../../engine/powers.mjs';
@@ -462,7 +462,7 @@ kind は次のどれか。
 ${clash ? '' : thenText(party)}${clash ? '' : makeText(s)}武器や鎧を身に着ける・外す・しまう・投げた武器を拾うだけの行動は、no_roll に "equip":{"on":["着ける・手に取る・拾う物のid"],"off":["外す物のid"]} を足す。
 呪われた品の呪いを解こうとする行動で、やり方がもっともなら（手がかりを調べるだけの行動は除く）、check か spell に "lift":${party ? '{"trait":"lift に書くid","who":"呪われているPCのid（本人なら省く）"}' : '"lift に書くid"'} を足す（難しさの−4はシステムが足す。成功すれば呪いは解ける）。
 ${ownedEffect(rules, s.pc, 'craving').length ? 'このPCが断っている物（依存症）を口にする・使う行動なら "satisfies":true を、いちばん外側に足す（溜まっていた不利が消える）。\n' : ''}${gmUses(rules, s.pc).length ? 'used には、上の「回数の決まった特徴」のうち、この行動ではたらかせた物のidを入れる。\n' : ''}appliedTraits は check / contest / attack / spell に書ける。同じ判定に効く持ち物が2つ以上あっても、効くのはいちばん良い1つだけ。
-skill には上の「技能」か「習得していないが試せる技能」の id、または能力値 st / dx / iq / ht / will / per を使う。行動に合う技能があれば、習得していなくてもその技能で判定する（値に不慣れな分がもう入っているので、そのための修正は足さない）。能力値は、合う技能がない単純な力比べや我慢に使う。どちらの一覧にもない技能は使えないので、代わりの技能か能力値（修正を厳しく）にする。
+skill には上の「技能」か「習得していないが試せる技能」の id、または能力値 st / dx / iq / ht / will / per を使う。行動に合う技能があれば、習得していなくてもその技能で判定する（値に不慣れな分がもう入っているので、そのための修正は足さない）。合う技能がいくつもあるときは、値のいちばん高いもので判定する。能力値は、合う技能がない単純な力比べや我慢に使う。どちらの一覧にもない技能は使えないので、代わりの技能か能力値（修正を厳しく）にする。
 転生技能は、行動文がその力を使うと読めるときだけ使う（書かれていないのに勝手に使わせない）。「有利にしたい行動に power を添える」とあるものは、check / contest / attack / spell / move / no_roll に "power":{"id":"技能id"} を足す。有利の数値はシステムが足すので、modifier には入れない。残り0回のものや、条件（暗がりが要るなど）に合わない場面では使えない。
 修正値の目安: ${ladder}（範囲 -6〜+4。遠い的や暗さ、足場の悪さはここに入れる。負傷・持ち物・特徴・初対面の印象はシステムが別に足すので、入れない）。
 summary・modifierReason・question・reason は参加者の画面にそのまま出る。【GMのみ】の情報や、まだ見つけていないこと（隠し事・未発見の手がかり・見えていない道・フラグ）を書かない。隠れた事情で修正するときは「何かが引っかかる」のようにぼかす。
@@ -532,7 +532,7 @@ export function stalled(log) {
   let n = 0;
   for (const e of [...log].reverse()) {
     if (e.type === 'ooc' || e.type === 'refuse') { n += 1; continue; }
-    if (e.type !== 'action' || !e.outcome || e.outcome.place || e.outcome.chips?.length || e.effects?.applied?.length) break;
+    if (e.type !== 'action' || !e.outcome || e.outcome.place || e.outcome.chips?.length || e.outcome.lines?.some((x) => x.tone === 'good') || e.effects?.applied?.some((x) => !('plan' in x))) break;
     n += 1;
   }
   return n;
@@ -575,7 +575,7 @@ ${bare(actionText)}
 
 ## システムが確定した結果（この通りに描写する。数値や成否を変えない）
 ${resultLines(rules, s, adj, res).join('\n')}
-${acted.length ? `\n## 移る前に行動した場所（行動のあとで、ここを離れた）\n${acted.map((l) => [`- ${l.name}: ${l.public}`, ...npcsAt(s, l.id).map((n) => personLine(rules, s, log, n))].join('\n')).join('\n')}\n` : ''}${passed.some((l) => !acted.includes(l)) ? `\n## 途中で通った場所（通り過ぎるところは一文で済ませる）\n${passed.filter((l) => !acted.includes(l)).map((l) => `- ${l.name}: ${l.public}`).join('\n')}\n` : ''}${missed.length ? `\n## 出発した場所と途中の場所で、調べれば分かること（行動文で読む・調べると書いていたときだけ。書いたら revealClue に入れる）\n${missed.join('\n')}\n` : ''}${before.length ? `\n## この行動の前に起きていて、まだ書いていない出来事（品物や人の動きは、もう反映してある。直近の描写にすでに書かれている分は繰り返さない）\n${list(before)}\n` : ''}${after.length ? `\n## この行動で起きた出来事（材料として渡す。言い回しは写さず、場面の続きとして自分の言葉で書く。品物や人の動きは、もう反映してある）\n${list(after)}\n` : ''}
+${acted.length ? `\n## 移る前に行動した場所（行動のあとで、ここを離れた）\n${acted.map((l) => [`- ${l.name}: ${l.public}`, ...npcsAt(s, l.id).map((n) => personLine(rules, s, log, n))].join('\n')).join('\n')}\n` : ''}${passed.some((l) => !acted.includes(l)) ? `\n## 途中で通った場所（通り過ぎるところは一文で済ませる）\n${passed.filter((l) => !acted.includes(l)).map((l) => `- ${l.name}: ${l.public}`).join('\n')}\n` : ''}${missed.length ? `\n## 出発した場所と途中の場所で、調べれば分かること（行動文で読む・調べると書いていたときだけ。書いたら revealClue に入れる）\n${missed.join('\n')}\n` : ''}${before.length ? `\n## この行動の前に起きていて、まだ書いていない出来事（品物や人の動きは、もう反映してある。直近の描写にすでに書かれている分は繰り返さない）\n${list(before)}\n` : ''}${after.length ? `\n## この行動で起きた出来事（材料として渡す。言い回しは写さず、場面の続きとして自分の言葉で書く。品物や人の動きは、もう反映してある。PCがしたことや、判定の結果と合わない所は、結果のほうに合わせて変える）\n${list(after)}\n` : ''}
 ${PROSE}
 
 ## やること
@@ -583,7 +583,7 @@ ${PROSE}
    話の進め方（ここがいちばん大事）:
    - 最初の一文から、行動の結果を書く。行動文の言い直し、構える・手を伸ばす・息を整えるといった途中のしぐさ、分かりきった移動や準備は、書かないか、一言で済ませる。
    - 行動の目的が果たせた所まで書ききる。「あと数歩」「手を掛けた」のような手前で止めない。失敗や邪魔で果たせなかったなら、そのために何が起きたかまで書く。
-   - そのうえで、状況を一つ動かす。相手の返事や頼みごと、新しく分かったこと、開いた道、近づいてくる危険など、行動の前にはなかったものが、本文に必ず一つは出てくる。人に会ったなら、相手のほうから用件や知っていることを話させる。質問には、その場で中身のある答えを返す。
+   - そのうえで、状況を一つ動かす。相手の返事や頼みごと、新しく分かったこと、開いた道、近づいてくる危険など、行動の前にはなかったものが、本文に必ず一つは出てくる。人に会ったなら、相手のほうから用件や知っていることを話させる。質問には、その場で中身のある答えを返す。前から残っている頼みごと・約束・追っ手があれば、新しいものを足すより、それを一歩進める。
 ${s.ending ? `   - この行動で冒険は終わる。本文のすぐあとに、決まっている結末の文「${s.ending.text}」が続けて出る。そこへ自然につながるように書き、結末の文と同じことや食い違うことは書かない。新しい問いかけ・頼みごと・危険は出さず、返事を待つ形で終わらない（上の「状況を一つ動かす」は、結末に着いたことで足りている）。
 ` : ''}   - 考える・相談する行動には、${party ? '一行' : 'PC'}が知り得ることから、分かったことと、使えそうな手を具体的に返す（このときだけは、手をいくつか挙げてよい）。
    - PCの台詞や決断は、行動文に書かれたものだけにする。書き足さない。
@@ -609,6 +609,7 @@ ${s.ending ? `   - この行動で冒険は終わる。本文のすぐあとに�
    {"npcFollows":"その場のNPCのid","value":true}（好意的な相手が、PCについてくるようになった。やめるなら false）
    {"npcNow":"NPCのid","public":"いまの見た目","secret":"…","motivation":"…"}（人の様子や思惑が変わった。変わった欄だけ。PCが知ったことと食い違わせない）
    {"placeNow":"この場所の、いまの見た目","secret":"…"}（壊れた、燃えた、人が集まったなど、着いたときの説明と合わなくなった）
+   {"time":"${TIMES.slice(1).join(' | ')}"}（この行動の間に、時刻がそこまで進んだ。翌朝になるのは、休んだときだけ）
    {"newItem":"品の名前","note":"どんな物か"}（話の中で手に入れた、決まった品のどれでもない物。数値の効き目はない）
    {"plan":{"aim":"PCがいま目指していること（25字以内。PCが知っていることだけで書く。画面に出る）","next":"この先の見込み（GMだけの控え。誰が何をしようとしていて、放っておくと何が起きるか。節目へどうつながるか）"}}（毎回書く）${mayOffer(s) && !hasHostile(s) ? `
    {"offerEnding":{"title":"結末の題","text":"結末の文（3〜5文）"}}（PCの目当てが果たされて話がきれいに落ちた、または、もう用意した結末へは向かわないと分かったときだけ。${party ? 'プレイヤーたち' : 'プレイヤー'}が、ここで終えるか続けるかを選ぶ。本文では終わらせない）` : ''}

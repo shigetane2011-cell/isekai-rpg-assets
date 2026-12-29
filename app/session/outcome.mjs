@@ -82,12 +82,16 @@ const SAY = {
   performance: ['場を沸かせた', '場は沸かなかった'], animal_handling: ['動物をなだめた', '動物は言うことを聞かなかった'], interrogation: ['口を割らせた', '相手は口を割らなかった'], insight: ['相手の本心が見えた', '相手の本心は読めなかった'],
   gambling: ['賭けに勝った', '賭けに負けた'], taunt: ['挑発に乗せた', '挑発には乗ってこなかった'],
   survival: ['野外の知恵が役に立った', '野外の知恵が足りなかった'], tracking: ['跡をたどれた', '跡を見失った'], observation: ['気づいたことがあった', '何も気づけなかった'], navigation: ['道を見定めた', '道を見失った'], hunting: ['獲物をとった', '獲物はとれなかった'],
+  boating: ['うまく舵を取った', '舵を取りきれなかった'], teamster: ['うまく御した', '言うことを聞かせられなかった'], meditation: ['心を静めた', '心が静まらなかった'], flight: ['うまく飛べた', 'うまく飛べなかった'],
+  administration: ['段取りよく運んだ', '段取りが追いつかなかった'], lobbying: ['根回しが効いた', '根回しは効かなかった'], teaching: ['うまく教えた', 'うまく伝わらなかった'], carousing: ['酒の席に打ち解けた', '酒の席になじめなかった'],
+  counseling: ['話を引き出した', '話してもらえなかった'], caretaking: ['うまく世話をした', '手が行き届かなかった'], tactics: ['読みが当たった', '読みが外れた'],
+  sleight: ['手もとを見られずにすんだ', '手もとを見破られた'], dirty_tricks: ['うまく出し抜いた', '手の内を読まれた'],
   cooking: ['おいしくできた', 'うまく作れなかった'],
   st: ['力で押し切った', '力が足りなかった'], dx: ['うまく身をこなした', '体がついていかなかった'], iq: ['見当がついた', '見当がつかなかった'], ht: ['体が持ちこたえた', '体が持たなかった'], will: ['心を強く保った', '心が揺らいだ'], per: ['気づいたことがあった', '何も気づけなかった'],
 };
 /** 表にない技能は、種類で言い切る。 */
 const SAY_TAG = [
-  ['magic', ['魔法は思いどおりにかかった', '魔法はうまくかからなかった']], ['craft', ['手ぎわよく仕上げた', 'うまく仕上がらなかった']], ['knowledge', ['思い当たることがあった', '思い当たることがなかった']],
+  ['craft', ['手ぎわよく仕上げた', 'うまく仕上がらなかった']], ['knowledge', ['思い当たることがあった', '思い当たることがなかった']], ['magic', ['魔法は思いどおりにかかった', '魔法はうまくかからなかった']],
   ['social', ['うまく話を運べた', 'うまく話を運べなかった']], ['combat', ['思いどおりに動けた', '思いどおりには動けなかった']], ['body', ['うまく体を動かせた', '体がついていかなかった']],
 ];
 function say(rules, pc, id, ok) {
@@ -234,7 +238,7 @@ function changes(rules, was, s, eff, told, here = was) {
     }
     for (const k of old.keepsakes ?? []) if (!(pc.keepsakes ?? []).some((x) => x.name === k.name && x.scenarioId === k.scenarioId)) add(`${to}${k.name}を手放した`);
     const money = (pc.money ?? 0) - (old.money ?? 0);
-    if (money) add(`${to}${coins(s.world, Math.abs(money))}を${money > 0 ? '受け取った' : '払った'}（残り ${coins(s.world, pc.money ?? 0)}）`, money > 0 ? 'good' : '');
+    if (money) add(`${to}${coins(s.world, Math.abs(money))}${money > 0 ? 'を受け取った' : 'が減った'}（残り ${coins(s.world, pc.money ?? 0)}）`, money > 0 ? 'good' : '');
   }
   for (const id of s.revealedClues) {
     if (was.revealedClues.includes(id)) continue;
@@ -257,6 +261,7 @@ function changes(rules, was, s, eff, told, here = was) {
     for (const x of exitsOf(s)) if (x.open && !open.has(x.to)) add(`行ける所が増えた：${x.label}`, 'good');
   }
   if ((s.day ?? 1) !== (was.day ?? 1)) add(`${s.day}日目の${s.time}になった`);
+  else if (s.time !== was.time) add(`${s.time}になった`);
   return out;
 }
 /** 前にはなかったか、効き目が変わった印。 */
@@ -275,7 +280,7 @@ export function outcomeOf(rules, was, s, adj, res, eff = null, here = was) {
   const marked = partyOf(s).flatMap(({ id, pc }) => fresh(isParty(s) ? was.pcs[id] ?? pc : was.pc, pc).map((m) => m.name));
   // ひと続きの行動は、段ごとに書いて並べる
   const each = (res.steps ?? [{ adj, res }]).map((x) => ({ notes: sortNotes(x.adj, x.res, marked), own: verdict(rules, s, x.adj, x.res), rest: around(s, x.adj, x.res) }));
-  const lines = [...each.flatMap(({ own, notes, rest }) => [own, ...notes.lines, ...rest]), res.stopped ? unfinished(res.stopped) : null].filter(Boolean);
+  const lines = [...each.flatMap(({ own, notes, rest }) => [own, ...notes.lines, ...rest]), res.stopped ? unfinished(res.stopped) : null].filter((x, i, all) => x && all.findIndex((y) => y?.t === x.t) === i); // 同じ技能を続けて使うと、同じ文になる
   const said = lines.map((x) => x.t).join('\n');
   const chips = [...changes(rules, was, s, eff, res.notes.join('\n'), here), ...each.flatMap((x) => x.notes.chips)].filter((x) => !said.includes(x.t));
   const loc = currentLocation(s);

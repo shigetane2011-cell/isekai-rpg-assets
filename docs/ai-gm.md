@@ -226,7 +226,8 @@ AIは呼び出しのたびに記憶がリセットされる。そのため、必
 | `npcAttitude` | その場のNPC（hostile / unfriendly / neutral / favorable / friendly） |
 | `npcLeaves` | その場のNPC（立ち去った・逃げた）。`to` に場所のidを書けば、そこへ移ったことになる |
 | `npcComes` | ここにいない人。倒れた人は呼べない |
-| `npcFollows` | その場の、好意的なNPC。ついてくる・離れる |
+| `npcFollows` | その場の、好意的なNPC。ついてくる・離れる。ついてきている相手は、用意した出来事では去らない |
+| `time` | 昼・夕方・夜・夜更け。その日のうちで、いまより後の時刻だけ。翌朝になるのは休んだとき |
 | `newNpc`・`learn`・`newItem`・`npcNow`・`placeNow`・`plan`・`offerEnding` | 「即興で作り足す」の表を参照 |
 | `money` | 1回につき±20まで（結末の報酬は別枠） |
 | `handItem`・`handMoney` | 複数人のときだけ。行動したPCが持っている物・お金を、`to` のPCに渡す |

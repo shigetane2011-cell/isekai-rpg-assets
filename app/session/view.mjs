@@ -237,8 +237,9 @@ function effectText(e) {
   const npc = (id) => view.s.scenario.npcs.find((n) => n.id === id);
   if ('npcAttitude' in e) return `${npcName(e.npcAttitude)}の態度：${attitudeName(npc(e.npcAttitude), e.value)}`;
   if ('npcLeaves' in e) return `${npcName(e.npcLeaves)}が去った`;
+  if ('time' in e) return `${e.time}になった`;
   if ('npcComes' in e) return `${npcName(e.npcComes)}が現れた`;
   if ('npcFollows' in e) return `${npcName(e.npcFollows)}が${e.value ? '一緒に来ることになった' : '離れた'}`;
-  if ('money' in e) return `${to}${coins(view.s.world, Math.abs(e.money))}を${e.money > 0 ? '受け取った' : '払った'}`;
+  if ('money' in e) return `${to}${coins(view.s.world, Math.abs(e.money))}${e.money > 0 ? 'を受け取った' : 'が減った'}`;
   return '';
 }
