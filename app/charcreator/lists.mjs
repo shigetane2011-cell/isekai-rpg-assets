@@ -436,7 +436,7 @@ function traitRow(def, listKey, place, high, { grouped = false, why = null } = {
   const open = owned ? unsettled(def, entry) : null;
   const cost = owned ? traitCost(def, entry) : null;
   const asks = owned && (def.options || def.requiresDetail || targetsOf(state.rules, def));
-  const pvp = def.pvp ? h('details', { class: 'versus' }, h('summary', {}, 'ほかの参加者と戦うとき'), h('p', {}, versusText(def.pvp))) : null;
+  const pvp = def.pvp ? h('details', { class: 'versus' }, h('summary', {}, '参加者どうしで争うとき'), h('p', {}, versusText(def.pvp))) : null;
   const prices = costList(def);
   return itemRow({
     id,
