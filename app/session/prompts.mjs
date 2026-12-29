@@ -425,7 +425,7 @@ const makeText = (s) => `
 行動文が、用意した場所・人・やり方の外へ出るなら、要る物をここで作って進める。作るのは、いまある物では本当に間に合わないときだけにする（似た場所や人がいれば、それを使う）。
 - 用意のない場所へ行く：move の to を "new" にし、place に中身を書く。{"to":"new","place":{"name":"場所の名前","public":"着いたPCに見えるもの（2〜3文）","secret":"隠れていること（GMだけの控え。話の節目かPCの目当てにつながるもの）","label":"いまの場所から見た行き方（例：酒場へ）","background":"絵のid（${scenesOf(s).join(' / ') || 'なし'}）","clues":["そこを調べれば分かること"]}}。1回の行動で作れるのは1か所
 - まだ通れない所や、道のつながっていない所へ、別のやり方で行く：それを試す判定の段を先に置き、続きの move に {"to":"場所のid","via":"通り方（例：崖を登って祭壇へ）"} と書く
-- 用意のない人や魔物を相手にする：その段に "cast":[{"name":"名前","stranger":"名乗る前の呼び名（はじめから名前が分かるなら省く）","kind":"person か monster","public":"見た目と、いましていること","secret":"隠していること","motivation":"何をしたいか","knows":["知っていること"],"attitude":"${Object.keys(ATTITUDE_NAME).join(' | ')}","strength":"weak | normal | strong（ふつうの人は weak）","attack":"戦うときの武器や牙","face":"顔の絵のid（合うものがあれば。${FACES.join(' / ')}）"}] を足し、target や opponent の npc には名前を書く。すでにいる人をここへ来させるなら "cast":["その人のid"]
+- 用意のない人や魔物を相手にする：その段に "cast":[{"name":"名前","stranger":"名乗る前の呼び名（はじめから名前が分かるなら省く）","kind":"person か monster","public":"見た目と、いましていること","secret":"隠していること","motivation":"何をしたいか","knows":["知っていること"],"attitude":"${Object.keys(ATTITUDE_NAME).join(' | ')}","strength":"weak | normal | strong（ふつうの人は weak）","attack":"戦うときの武器や牙","face":"顔の絵のid（年ごろと男女が合うものがあれば。${Object.entries(FACES).map(([id, look]) => `${id}(${look})`).join('、')}）"}] を足し、target や opponent の npc には名前を書く。すでにいる人をここへ来させるなら "cast":["その人のid"]
 - 節目を、用意と違うやり方で成り立たせる：判定のある段の sets に {"flag":"フラグのid","how":"どうして成り立つか"} と書く。「用意では、出来事で変わる」フラグも、こう書けば成り立つ（1回に1つ）。鍵を借りる代わりに錠を壊す、倒す代わりに言いくるめる、というように、結果が同じなら認める
 `;
 

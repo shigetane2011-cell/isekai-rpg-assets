@@ -16,7 +16,11 @@ const ATTITUDES = ['hostile', 'unfriendly', 'neutral', 'favorable', 'friendly'];
 /** サイコロを振る行動。用意された道をよけて通るには、このどれかに成功していなければならない。 */
 export const ROLLED = ['check', 'contest', 'attack', 'spell', 'power'];
 /** 脇役の顔（data/backgrounds.json の faces と同じid）。 */
-export const FACES = ['elder', 'swordsman', 'innkeeper', 'merchant', 'guard', 'shopwoman', 'captain', 'constable', 'suit', 'child', 'scholar', 'healer', 'noble', 'informant', 'student'];
+export const FACES = {
+  elder: '老婆', swordsman: '剣を背負った若い男', innkeeper: '酒場の主人、中年の男', merchant: '旅の商人、三十代の女', guard: '門番、中年の男', scholar: '眼鏡の老学者、男', healer: '治療師、三十代の女',
+  noble: '貴族、五十代の女', informant: '裏通りの情報屋、中年の男', shopwoman: '現代の店の人、六十代の女', captain: '現代の消防の隊長、男', constable: '現代の若い警察官、男', suit: '現代の若い会社員、男',
+  child: '現代の子ども、男の子', student: '現代の高校生、女の子',
+};
 /** 結末を申し出てよくなるまでの行動の数と、断られてから次に申し出るまでの数。 */
 const OFFER = { first: 6, again: 5 };
 
@@ -49,7 +53,7 @@ function draftPerson(s, raw, id) {
       knows: [raw.knows ?? []].flat().map((x) => text(x, 160)).filter(Boolean).slice(0, 4),
       attitude: ATTITUDES.includes(raw.attitude) ? raw.attitude : 'neutral',
       statblock: { ...body, attacks: [{ name: text(raw.attack, 16) || (monster ? '牙' : '拳'), skill, damage, reach: ['engaged'] }], skills: {}, tags: monster ? ['animal'] : ['human'] },
-      ...(FACES.includes(raw.face) && !monster ? { face: raw.face } : {}),
+      ...(Object.keys(FACES).includes(raw.face) && !monster ? { face: raw.face } : {}),
     },
   };
 }
