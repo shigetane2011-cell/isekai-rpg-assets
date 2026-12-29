@@ -146,7 +146,7 @@ function boxHead(t, ctx, now) {
   return h('div', { class: 'box-head' },
     h('p', { class: `turn-line${now?.mine ? ' mine' : ''}` }, now?.text),
     now?.more ? h('p', { class: 'turn-more' }, now.more) : null,
-    t.mySeat ? h('div', { class: 'box-tabs', role: 'group', 'aria-label': '書く欄の切り替え' }, tab('act', '行動'), tab('talk', '相談', fresh.length && ui.tab !== 'talk' ? h('span', { class: 'count num', 'aria-label': `未読${fresh.length}件` }, fresh.length) : null)) : null,
+    t.mySeat ? h('div', { class: 'box-tabs', role: 'group', 'aria-label': '書く欄の切り替え' }, tab('act', '行動'), tab('talk', '相談', fresh.length && ui.tab !== 'talk' ? h('span', { class: 'unread num', 'aria-label': `未読${fresh.length}件` }, fresh.length) : null)) : null,
     last ? h('button', { type: 'button', class: 'talk-new', onclick: turn('talk') }, h('b', {}, `${last.who}：`), last.text) : null);
 }
 

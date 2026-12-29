@@ -3,7 +3,7 @@
 body[data-view="play"] .hero:not(.scene) .hero-in { min-height: clamp(180px, 25vh, 230px); }
 .hall { display: grid; gap: 22px; }
 .hall > .status { background: var(--ground); border-radius: 10px; padding: 12px 18px; }
-.hall h2, .past > summary { font: 700 26px/1.3 var(--font-display); }
+.hall h2, .shelf > summary { font: 700 26px/1.3 var(--font-display); }
 .hall h3 { font: 700 19px/1.4 var(--font-display); }
 .hall h3 .meta { font-family: var(--font-body); }
 .pills { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
@@ -31,7 +31,7 @@ body[data-view="play"] .hero:not(.scene) .hero-in { min-height: clamp(180px, 25v
 .last-line { font: 500 16px/1.8 var(--font-read); }
 
 /* 新しい冒険 */
-.new-adventure { display: grid; gap: 18px; scroll-margin-top: calc(var(--bar-h) + 12px); }
+.new-adventure { display: grid; gap: 18px; }
 .choose { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 24px 36px; align-items: start; }
 .choose > div { display: grid; gap: 14px; }
 .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 14px; }
@@ -61,13 +61,13 @@ body[data-view="play"] .hero:not(.scene) .hero-in { min-height: clamp(180px, 25v
 .start-bar.stick { position: sticky; bottom: 0; z-index: 5; margin-inline: -34px; padding: 12px 34px; background: var(--ground); box-shadow: 0 -1px 0 var(--line); }
 
 /* これまでの冒険 */
-.past { padding-block: 18px; }
-.past > summary { cursor: pointer; font-size: 20px; }
-.past > summary .pill { font: 700 13px/1.6 var(--font-body); margin-left: 10px; vertical-align: 2px; }
-.past .library { margin-top: 10px; }
-.past .who .pills { display: flex; margin-top: 4px; }
-.past .who .pill { font-size: 13px; }
-.past .who .pill.warn { color: var(--warn); }
+.shelf { padding-block: 18px; }
+.shelf > summary { cursor: pointer; font-size: 20px; }
+.shelf > summary .pill { font: 700 13px/1.6 var(--font-body); margin-left: 10px; vertical-align: 2px; }
+.shelf .library { margin-top: 10px; }
+.shelf .who .pills { display: flex; margin-top: 4px; }
+.shelf .who .pill { font-size: 13px; }
+.shelf .who .pill.warn { color: var(--warn); }
 
 /* ---------- 卓の控室 ---------- */
 .lobby { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
@@ -82,7 +82,7 @@ body[data-view="play"] .hero:not(.scene) .hero-in { min-height: clamp(180px, 25v
 .growth { font: 700 20px/1.5 var(--font-display); }
 .growth b { font-size: 34px; line-height: 1; color: var(--gold); margin-inline: 4px; }
 #growth-done { display: grid; gap: 6px; }
-:is(#growth-done, #kept-record, #ask-swap) { scroll-margin-top: calc(var(--bar-h) + 20px); }
+:is(#growth-done, #kept-record, #ask-swap) { scroll-margin-top: 8px; }
 .end-title { font: 700 20px/1.5 var(--font-display); }
 .chron { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 8px 16px; font-size: 15px; line-height: 1.75; }
 .chron dt { color: var(--muted); font-size: 14px; }

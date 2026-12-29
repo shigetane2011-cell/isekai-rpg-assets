@@ -213,10 +213,10 @@ export function changesBox({ id, rev, changes, maker, onGo, onUndo, onRedo }) {
   const shown = changes.filter((c) => maker || !c.hidden);
   const secret = changes.length - shown.length;
   if (rev.undone) {
-    return h('div', { class: 'changes', id }, h('div', { class: 'block-head' }, h('h3', {}, '手直しの前に戻しました'), h('button', { type: 'button', class: 'btn small', id: `${id}-redo`, onclick: onRedo }, '手直しした版に戻す')));
+    return h('div', { class: 'redline', id }, h('div', { class: 'block-head' }, h('h3', {}, '手直しの前に戻しました'), h('button', { type: 'button', class: 'btn small', id: `${id}-redo`, onclick: onRedo }, '手直しした版に戻す')));
   }
   const side = (label, text) => (text ? h('div', { class: 'side' }, h('b', {}, label), h('p', {}, text)) : null);
-  return h('div', { class: 'changes', id },
+  return h('div', { class: 'redline', id },
     h('div', { class: 'block-head' },
       h('h3', {}, rev.fix ? '点検で見つかった所を直してもらいました' : '手直しができました'),
       h('button', { type: 'button', class: 'btn small', id: `${id}-undo`, onclick: onUndo }, '元に戻す')),

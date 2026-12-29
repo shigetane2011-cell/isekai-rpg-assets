@@ -212,7 +212,7 @@ function beforeStart(st, act, ch, world) {
   if (!ch) return [note('キャラクターを選ぶと始められます。', null, { id: 'start-why' })];
   if (!world) return [note(`「${name}」の世界が見つかりません。登録票で世界を選び直すと始められます。`, btn('登録票を開いて直す', () => act.fix(ch), { class: 'btn small' }), { id: 'start-why' })];
   if (issues.length) {
-    return [note(`「${name}」は、このままでは冒険に出られません（${issues[0]}）。`, ch._sample ? null : btn('登録票を開いて直す', () => act.fix(ch), { class: 'btn small', id: 'btn-fix' }), { id: 'start-why' })];
+    return [note(`「${name}」は、このままでは冒険に出られません（${issues[0]}）。`, ch._sample ? null : btn('登録票を開いて直す', () => act.fix(ch), { class: 'btn small', id: 'btn-fix-sheet' }), { id: 'start-why' })];
   }
   if (!st.scenarios.length) return [note(`「${world.title}」のシナリオがまだないので、始められません。シナリオを作ると、ここで選べるようになります。`, null, { id: 'start-why' })];
   const left = st.unspent.get(st.pickChar) ?? 0;
@@ -269,7 +269,7 @@ function pastRow(st, act, x) {
 function past(st, act, done) {
   if (!done.length) return null;
   const owed = done.filter((x) => unpaid(st, x)).length;
-  return h('details', { class: 'sheet past', 'data-key': 'past' },
+  return h('details', { class: 'sheet shelf', 'data-key': 'past' },
     h('summary', {}, `これまでの冒険（${done.length}）`, owed ? pill('成長ポイントを受け取っていない冒険があります', 'warn') : null),
     h('div', { class: 'library' }, done.map((x) => pastRow(st, act, x))));
 }
@@ -277,7 +277,7 @@ function past(st, act, done) {
 /** 加われないほかの人の卓（満席・終わったもの）。読むことはできる。 */
 function others(act, rows) {
   if (!rows.length) return null;
-  return h('details', { class: 'sheet past', 'data-key': 'others' },
+  return h('details', { class: 'sheet shelf', 'data-key': 'others' },
     h('summary', {}, `ほかの人の卓（${rows.length}）`),
     h('div', { class: 'library' }, rows.map((c) => h('div', { class: 'lib-item' },
       h('div', { class: 'who' }, h('b', {}, `『${c.title}』`), h('span', {}, [namesOf(c).join('・'), c.ending ? `結末「${c.ending}」` : '満席', when(c.updatedAt)].filter(Boolean).join(' ／ '))),

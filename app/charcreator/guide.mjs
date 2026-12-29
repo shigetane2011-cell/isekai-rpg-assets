@@ -49,9 +49,9 @@ function drawStart() {
       h('h2', {}, `見本の「${state.ch.name}」です`),
       h('p', {}, 'このまま冒険に出られます。書き換えて保存すると、自分のキャラクターになります。'),
       h('div', { class: 'row-actions' },
-        btn(`${state.ch.name}で冒険に出る`, () => playWith({ characterId: null }), { id: 'btn-sample-go', primary: true }),
+        btn(`${state.ch.name}で冒険に出る`, () => playWith({ sample: true }), { id: 'btn-sample-go', primary: true }),
         btn('転生ガチャで作る', () => startGacha(), { id: 'btn-fate-2' }),
-        btn('白紙から自分で作る', () => startBlank(), { id: 'btn-blank' }))));
+        btn('白紙から自分で作る', () => startBlank(), { id: 'btn-sheet-blank' }))));
     return;
   }
   const { world } = state.start;
@@ -60,7 +60,7 @@ function drawStart() {
     h('p', {}, `生まれと力をガチャで引くか、白紙から自分で決めます。${noAi() ?? '名前や能力は、あとからAIに考えてもらえます。'}`),
     h('div', { class: 'row-actions' },
       btn('転生ガチャで作る（おすすめ）', () => startGacha(), { id: 'btn-fate-2', primary: true }),
-      btn('白紙から自分で作る', () => startBlank(), { id: 'btn-blank' }),
+      btn('白紙から自分で作る', () => startBlank(), { id: 'btn-sheet-blank' }),
       world ? null : btn('見本のユウトを見る', () => openSample(), { id: 'btn-sample' }))));
 }
 
@@ -180,7 +180,7 @@ function intro(r, full = false) {
   const attrs = ['st', 'dx', 'iq', 'ht'].map((k) => [ATTR_NAME[k], ch.attributes[k]]).filter(([, v]) => v > 10).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}${v}`);
   const skills = Object.entries(r.skillValues).filter(([id, v]) => v !== null && ch.skills[id] > 0).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, v]) => `${skillDef(state.rules, ch, id)?.name ?? id} ${v}`);
   const row = (k, v) => (v ? h('div', {}, h('dt', {}, k), h('dd', {}, v)) : null);
-  return h('div', { class: `intro${full ? ' full' : ''}` },
+  return h('div', { class: `intro-card${full ? ' full' : ''}` },
     thumbImg(characterArt(ch, state.world)),
     h('div', { class: 'intro-text' },
       h('p', { class: 'intro-name' }, ch.name.trim() || '名前がまだです'),

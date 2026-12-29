@@ -4,7 +4,7 @@
 /* 日本語の文を、言葉の途中で折り返さない（対応していないブラウザでは、ふつうに折り返す） */
 :is([data-view="world"], [data-view="scenario"]) .hero p, .workshop :is(h2, h3, h4, .lib-text b, .change summary, .next-bar > p) { word-break: auto-phrase; }
 .workshop { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; align-items: start; }
-.ws-editor { scroll-margin-top: calc(var(--bar-h) + 12px); }
+.ws-editor { }
 .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 20px; }
 .three-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px 20px; align-items: end; }
 
@@ -36,7 +36,7 @@
 .rows-more { display: none; }
 
 /* ---------- 表紙 ---------- */
-.cover { position: relative; isolation: isolate; overflow: hidden; border-radius: 12px; min-height: 230px; padding: 20px 24px; background: var(--dusk) center / cover no-repeat; color: #fff; display: grid; align-content: end; gap: 6px; scroll-margin-top: calc(var(--bar-h) + 12px); }
+.cover { position: relative; isolation: isolate; overflow: hidden; border-radius: 12px; min-height: 230px; padding: 20px 24px; background: var(--dusk) center / cover no-repeat; color: #fff; display: grid; align-content: end; gap: 6px; }
 .cover::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, rgb(26 14 46 / .92), rgb(26 14 46 / .5) 55%, rgb(26 14 46 / .12)); }
 .cover h2 { font-size: clamp(27px, 4vw, 38px); line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere; }
 .cover h2:focus { outline: none; }
@@ -46,7 +46,7 @@
 .cover-lead { font: 400 17px/1.9 var(--font-read); max-width: 46em; }
 
 /* ---------- 項目 ---------- */
-.ws-block { display: grid; gap: 14px; padding-block: 22px; border-top: 1px solid var(--line); scroll-margin-top: calc(var(--bar-h) + 4px); }
+.ws-block { display: grid; gap: 14px; padding-block: 22px; border-top: 1px solid var(--line); }
 .ws-block > .btn { justify-self: start; }
 .block-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 36px; }
 .block-head > .btn { margin-left: auto; }
@@ -70,7 +70,7 @@
 :is(.read-list > div, .incident-card).changed { box-shadow: inset 4px 0 0 var(--warn); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 20px; }
 .facts dt { font-size: 14px; font-weight: 700; color: var(--muted); }
-.intro { font: 400 17px/1.95 var(--font-read); max-width: 44em; }
+.opening { font: 400 17px/1.95 var(--font-read); max-width: 44em; }
 .list-edit { display: grid; gap: 12px; justify-items: start; }
 .row-edit { width: 100%; display: grid; gap: 12px; padding: 14px 16px; border-radius: 10px; background: var(--paper); }
 .row-edit > .btn { justify-self: end; }
@@ -101,7 +101,7 @@
 .ai-note:empty { display: none; }
 .ai-wait { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .ai-wait .waiting { flex: 1 1 240px; }
-.changes { background: var(--warn-soft); border-radius: 12px; padding: 16px 20px; display: grid; gap: 10px; scroll-margin-top: calc(var(--bar-h) + 12px); }
+.redline { background: var(--warn-soft); border-radius: 12px; padding: 16px 20px; display: grid; gap: 10px; }
 .asked { font-size: 15px; color: var(--muted); }
 .change-list, .issue-list { list-style: none; padding: 0; display: grid; gap: 8px; }
 .change-list details { background: var(--ground); border-radius: 9px; padding: 0 14px; }
@@ -124,7 +124,7 @@
   --ink: #f3edf9; --muted: #c5b6df; --paper: rgb(255 255 255 / .1); --line: rgb(255 255 255 / .22); --sheet: transparent; --ground: #1d1132; --accent: #b9ccff; --accent-ink: #1d1132; --accent-soft: rgb(255 255 255 / .1); --bad: #ffb0bb; --bad-soft: rgb(255 90 115 / .2); --warn: #ffdd94; --warn-soft: rgb(255 200 90 / .18); color-scheme: dark; }
 .role-bar.maker { border: 0; padding: 0 0 8px; }
 .gm-inner { display: grid; gap: 14px; }
-.gm-group { scroll-margin-top: calc(var(--bar-h) + 12px); }
+.gm-group { }
 .gm-group > h3 { padding-top: 14px; }
 .gm-group > .hint { margin-top: 4px; }
 .gm-group .ws-block { border: 0; background: var(--paper); border-radius: 10px; padding: 14px 16px; margin: 10px 0 0; }
@@ -171,7 +171,7 @@ body:has(.next-bar) #toast { bottom: 108px; }
 @media (max-width: 640px) {
   :is([data-view="world"], [data-view="scenario"]) .hero-in { min-height: 140px; }
   .cover { min-height: 190px; padding: 16px; }
-  .ai-box, .changes, .past-card { padding: 16px 14px; }
+  .ai-box, .redline, .past-card { padding: 16px 14px; }
   .role-box.maker { padding: 16px 14px; margin-inline: -8px; }
   .ws-block.editing { margin-inline: -10px; padding-inline: 10px; }
   .row-edit { padding: 12px; }

@@ -224,7 +224,7 @@
 | `ruleExtensions` | | この世界だけの技能・特徴・転生技能・装備（idは `x_` で始める） |
 | `ruleRestrictions` | | この世界で使えなくする技能・特徴・装備のid（例：現代の東京では大剣や板金鎧を使えない） |
 | `incidents` / `defaultIncident` | | 起こりうる異変の一覧（下の「異変」）と、シナリオに指定がないときの異変のid |
-| `gacha` | | 世界ガチャから作った世界だけが持つ記録 `{ seed, type, items, hidden }`。`hidden` なら、工房で秘密とシナリオの中身を伏せて表示する |
+| `gacha` | | 世界ガチャから作った世界だけが持つ記録 `{ seed, type, items, hidden }`。`hidden` なら、世界の画面で秘密とシナリオの中身を伏せて表示する |
 
 ### 異変
 

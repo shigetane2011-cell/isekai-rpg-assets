@@ -54,11 +54,11 @@ body.drawing .dock { display: none; }
 .waiting-row .hint { font-size: 15px; color: var(--ink); }
 
 /* できた人の紹介 */
-.intro { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 4px 18px; align-items: start; }
-.intro:not(:has(> .thumb)) { grid-template-columns: minmax(0, 1fr); }
-.intro .thumb { border-radius: 10px; aspect-ratio: 4 / 3; }
-.intro.full { grid-template-columns: 190px minmax(0, 1fr); }
-.intro.full:not(:has(> .thumb)) { grid-template-columns: minmax(0, 1fr); }
+.intro-card { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 4px 18px; align-items: start; }
+.intro-card:not(:has(> .thumb)) { grid-template-columns: minmax(0, 1fr); }
+.intro-card .thumb { border-radius: 10px; aspect-ratio: 4 / 3; }
+.intro-card.full { grid-template-columns: 190px minmax(0, 1fr); }
+.intro-card.full:not(:has(> .thumb)) { grid-template-columns: minmax(0, 1fr); }
 .intro-text { display: grid; gap: 6px; }
 .intro-name { font: 700 26px/1.3 var(--font-display); }
 .intro-concept { font: 500 16px/1.8 var(--font-read); }
@@ -66,7 +66,7 @@ body.drawing .dock { display: none; }
 .intro-list > div { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 10px; }
 .intro-list dt { color: var(--muted); font-size: 14px; }
 
-.proposal { background: var(--accent-soft); border-radius: 12px; padding: 20px; display: grid; gap: 12px; margin-bottom: 26px; scroll-margin-top: calc(var(--bar-h) + 12px); }
+.proposal { background: var(--accent-soft); border-radius: 12px; padding: 20px; display: grid; gap: 12px; margin-bottom: 26px; }
 #proposal > :is(.hint, .status) { margin-bottom: 22px; }
 .proposal-title { font-size: 17px; }
 .proposal details { display: grid; gap: 8px; }
@@ -165,9 +165,9 @@ body.drawing .dock { display: none; }
   .step { flex-direction: column; justify-content: center; gap: 4px; padding: 8px 4px; font-size: 14px; text-align: center; }
   .step-body { padding: 16px 14px; }
   .step-body .row-actions .btn { width: 100%; }
-  .intro { grid-template-columns: 84px minmax(0, 1fr); gap: 4px 12px; }
-  .intro.full { grid-template-columns: minmax(0, 1fr); }
-  .intro.full .thumb { aspect-ratio: 16 / 7; }
+  .intro-card { grid-template-columns: 84px minmax(0, 1fr); gap: 4px 12px; }
+  .intro-card.full { grid-template-columns: minmax(0, 1fr); }
+  .intro-card.full .thumb { aspect-ratio: 16 / 7; }
   .intro-name { font-size: 23px; }
   .intro-list > div { grid-template-columns: 6em minmax(0, 1fr); }
   .proposal { padding: 16px 14px; }

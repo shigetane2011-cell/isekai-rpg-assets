@@ -108,7 +108,7 @@ export function renderRoom(t, ctx) {
   const hostName = nameOf(t.seats[t.card.host]?.pc);
   const alone = seats.length < 2;
   const error = t.error ? h('p', { class: 'status error' }, t.error) : null;
-  const step = (n, title, ...body) => h('div', { class: 'sec step' }, h('h2', {}, h('span', { class: 'step-no num' }, n), title), ...body);
+  const step = (n, title, ...body) => h('div', { class: 'sec prep' }, h('h2', {}, h('span', { class: 'prep-no num' }, n), title), ...body);
   const start = (label, cls) => btn(t.busy ? '準備しています…' : label, () => t.start(), cls, !!t.busy);
   return h('div', { class: 'lobby room' },
     h('section', { class: 'sheet' },

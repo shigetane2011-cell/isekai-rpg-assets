@@ -267,9 +267,10 @@ const F = makeFields('s', () => desk.typed());
 /** 保存したシナリオで、次にできること。この世界のキャラクターがまだいなければ、先に作ってもらう。 */
 function nextSteps(item, primary) {
   const btn = (label, onclick, first) => h('button', { type: 'button', class: `btn${primary && first ? ' primary' : ''}`, onclick }, label);
-  const hero = item.from?.id ?? st.heroes[0] ?? null;
-  return [hero ? null : btn('この世界でキャラクターを作る', async () => { await go('create'); createFor(st.world); }, true),
-    btn('このシナリオで遊ぶ', () => playWith({ characterId: hero, scenarioId: item.key }), hero)];
+  const hero = item.from?.id ?? null; // 続きの話なら、その主人公。そうでなければ、だれで遊ぶかは冒険の一覧で選ぶ
+  const some = hero ?? st.heroes[0];
+  return [some ? null : btn('この世界でキャラクターを作る', async () => { await go('create'); createFor(st.world); }, true),
+    btn('このシナリオで遊ぶ', () => playWith({ characterId: hero, scenarioId: item.key }), some)];
 }
 
 function scenarioSheet() {
@@ -300,7 +301,7 @@ function scenarioSheet() {
 const basic = (sc, start) => desk.part('basic', '導入',
   () => {
     const on = incidentsOf(st.world).filter((x) => incidentIdsOf(st.world, sc).includes(x.id)).map((x) => x.name);
-    return [h('p', { class: 'intro' }, sc.start?.introduction || 'まだ書かれていません。'),
+    return [h('p', { class: 'opening' }, sc.start?.introduction || 'まだ書かれていません。'),
       h('dl', { class: 'facts' }, [['始まりの場所', start?.name], ['時刻', sc.start?.time], ['人数', people(sc.players)], ['ほかの参加者と戦うとき', fightText(sc)], ['起きている異変', on.join('、')]].filter(([, v]) => v).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))))];
   },
   () => {

@@ -116,14 +116,14 @@ export async function playHome() {
   if (st.s || st.table) await openLobby();
 }
 
-/** ほかの画面から「このキャラクターで」「このシナリオで」遊びに来たとき。一覧で選んだ状態にする（始めるのは本人）。 */
-export async function playWith({ characterId = null, scenarioId = null } = {}) {
+/** ほかの画面から「このキャラクターで」「このシナリオで」遊びに来たとき。一覧で選んだ状態にする（始めるのは本人）。sample は、見本の人で遊ぶとき。 */
+export async function playWith({ characterId = null, scenarioId = null, sample = false } = {}) {
   await go('play');
   if (!st.ready) return;
   if (st.busy || st.live) { notify('いまの行動の結果が出てから、もう一度押してください。'); return; }
   if (!(await openLobby())) return;
   const sc = scenarioId ? await getScenario(scenarioId) : null;
-  let i = st.characters.findIndex((c) => c.id && c.id === characterId);
+  let i = st.characters.findIndex((c) => (sample ? c._sample : c.id && c.id === characterId));
   if (i < 0 && sc) { // その舞台で遊べる人を選んでおく。いま選んでいる人が遊べるなら、そのまま
     const fits = [st.pickChar, ...st.characters.keys()].filter((k) => (st.characters[k]?.worldId ?? DEFAULT_WORLD) === sc.worldId);
     i = fits.find((k) => !st.issues.get(k)?.length) ?? fits[0] ?? -1;
@@ -525,6 +525,7 @@ function render() {
 
 /** いま画面の上の方で読んでいる記録と、その高さ。 */
 function readingAt() {
+  if (scrollY < 1) return null; // いちばん上にいるなら、上に何か足されても動かさない（卓の「加わる」欄など）
   const bar = $('.bar')?.offsetHeight ?? 0;
   const e = [...($('#log')?.querySelectorAll('[data-i]') ?? [])].find((x) => x.getClientRects().length && x.getBoundingClientRect().bottom > bar + 20);
   return e ? { i: e.dataset.i, top: e.getBoundingClientRect().top } : null;

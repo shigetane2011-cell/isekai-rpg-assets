@@ -14,7 +14,7 @@
 .box-tab:first-child { border-radius: 99px 0 0 99px; }
 .box-tab + .box-tab { border-left: 0; border-radius: 0 99px 99px 0; }
 .box-tab[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
-.count { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 5px; border-radius: 99px; background: var(--bad); color: var(--sheet); font-size: 14px; line-height: 20px; text-align: center; }
+.unread { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 5px; border-radius: 99px; background: var(--bad); color: var(--sheet); font-size: 14px; line-height: 20px; text-align: center; }
 .talk-new { flex: 1 1 100%; order: 2; min-height: 36px; padding: 4px 14px; border: 0; border-radius: 10px; background: var(--warn-soft); color: var(--ink); font-size: 14px; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .talk-box { display: grid; gap: 10px; }
 .talk-box .talk { max-height: min(38vh, 260px); }
@@ -54,8 +54,8 @@
 .steps { padding-left: 1.4em; display: grid; gap: 8px; line-height: 1.8; }
 .invite > :not(summary) { margin-top: 10px; }
 .invite .steps { color: var(--ink); font-size: 15px; }
-.step h2 { display: flex; align-items: center; gap: 10px; }
-.step-no { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-size: 20px; line-height: 1; }
+.prep h2 { display: flex; align-items: center; gap: 10px; }
+.prep-no { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-size: 20px; line-height: 1; }
 .joined { background: var(--accent-soft); border-radius: 12px; padding: 16px 20px; margin-bottom: 24px; }
 .act-box .join { padding: 0; }
 .join h2 .pill { margin-left: 10px; vertical-align: middle; font-family: var(--font-body); }
