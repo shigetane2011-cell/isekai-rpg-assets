@@ -60,3 +60,12 @@ export function thumbImg(id) {
   img.addEventListener('error', () => img.remove());
   return img;
 }
+
+/** 脇役の顔（docs/art-order-05.md）。絵が届いたら、ここにidを足す。人物の face にidを書いておくと、名前のそばに出る。 */
+export const FACES = [];
+export function faceImg(npc) {
+  if (!npc?.face || !FACES.includes(npc.face)) return null;
+  const img = h('img', { class: 'face', src: `img/face/${npc.face}.jpg`, alt: '', loading: 'lazy', width: 256, height: 256 });
+  img.addEventListener('error', () => img.remove());
+  return img;
+}

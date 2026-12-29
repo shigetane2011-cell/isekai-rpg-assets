@@ -1,0 +1,65 @@
+/* 冒険の途中 */
+/* ---------- 冒険：進行中 ---------- */
+.play { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; align-items: start; }
+.play-side { position: sticky; top: calc(var(--bar-h) + 18px); max-height: calc(100vh - var(--bar-h) - 36px); overflow-y: auto; scrollbar-width: thin; }
+.play-main { max-width: 840px; width: 100%; justify-self: center; padding: 38px 44px 0; }
+.log { display: grid; gap: 40px; padding-bottom: 28px; }
+.entry { display: grid; gap: 14px; align-content: start; scroll-margin-top: calc(var(--bar-h) + 20px); }
+.log.follow .entry:last-child { min-height: calc(100vh - var(--bar-h) - 270px); }
+.entry.intro, .entry.system, .narration { font: 500 18px/2 var(--font-read); display: grid; gap: .6em; }
+.entry.intro > p:first-child::first-letter { font: 700 3.1em/.95 var(--font-display); float: left; padding: .06em .1em 0 0; color: var(--gold); }
+.entry.system { color: var(--muted); }
+.entry.ending { background: var(--gold-soft); border-radius: 14px; padding: 28px; min-height: 0 !important; font: 500 18px/2 var(--font-read); }
+.entry.ending h3 { font: 700 28px/1.3 var(--font-display); color: var(--gold); }
+.you { background: var(--accent-soft); border-radius: 12px 12px 12px 2px; padding: 12px 18px; font-weight: 700; justify-self: start; max-width: 100%; }
+.who-tag { display: none; }
+.gm-ask { background: var(--paper); border-radius: 12px; padding: 12px 18px; }
+.adj { font-size: 15px; color: var(--muted); }
+.rolls { list-style: none; padding: 0; display: grid; gap: 8px; }
+.roll { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 4px 16px; align-items: center; background: var(--paper); border-radius: 10px; padding: 10px 16px; font-size: 15px; }
+.dice { display: flex; gap: 5px; }
+.die { width: 28px; height: 28px; border-radius: 6px; background: #fff; box-shadow: inset 0 0 0 1px rgb(40 20 70 / .25), 0 1px 2px rgb(40 20 70 / .25); display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; }
+.die i { width: 5px; height: 5px; border-radius: 50%; place-self: center; }
+.die i.on { background: #2a1a46; }
+.roll.ok .die i.on { background: #2b57d6; }
+.roll.ng .die i.on { background: #b81c3b; }
+.roll-num { color: var(--muted); font-size: 14px; white-space: nowrap; }
+.roll-num b { font-size: 24px; line-height: 1; color: var(--ink); }
+.roll-num .num { font-size: 18px; }
+.roll-num b.num { font-size: 26px; }
+.roll-out { font-family: var(--font-display); font-size: 18px; min-width: 3em; text-align: right; }
+.roll.ok .roll-out { color: var(--accent); }
+.roll.ng .roll-out { color: var(--bad); }
+.roll:is(.crit-success, .crit-failure) { box-shadow: inset 0 0 0 2px currentColor; }
+.roll.crit-success { color: var(--accent); }
+.roll.crit-failure { color: var(--bad); }
+.roll .roll-label { color: var(--ink); }
+.record { font-size: 14px; color: var(--muted); }
+.record summary { cursor: pointer; width: fit-content; }
+.phase { font-size: 15px; color: var(--accent); font-weight: 700; }
+.act-box { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 10px; background: var(--ground); padding: 14px 0 20px; border-radius: 0 0 14px 14px; box-shadow: 0 -1px 0 var(--line); }
+.act-top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.mini-status { display: none; color: var(--muted); }
+.act-box textarea { min-height: 68px; resize: none; }
+.quick { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.quick .filter { flex: none; }
+.act-box:is(.down, .end) { position: static; margin-bottom: 40px; background: var(--gold-soft); border-radius: 14px; padding: 24px; box-shadow: none; }
+.gauge { display: grid; gap: 4px; }
+.gauge-top { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; }
+.gauge-top .num { font-size: 21px; }
+ul.clues li { padding-left: 14px; position: relative; }
+ul.clues li::before { content: ""; position: absolute; left: 0; top: .7em; width: 6px; height: 6px; border-radius: 50%; background: var(--gold); }
+
+/* ---------- 狭い画面 ---------- */
+@media (max-width: 960px) {
+  .play { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .play-side { position: static; max-height: none; }
+  .mini-status { display: inline; }
+}
+@media (max-width: 640px) {
+  .play-main { padding: 26px 18px 0; }
+  .roll { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .roll-label { grid-column: 1 / -1; order: -1; font-size: 14px; }
+  .entry.intro, .entry.system, .narration, .entry.ending { font-size: 17px; line-height: 1.95; }
+  .log.follow .entry:last-child { min-height: calc(100vh - var(--bar-h) - 250px); }
+}

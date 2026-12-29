@@ -10,6 +10,7 @@ import { textField, textArea, issuesBox, aiBox, jsonEditor, sourceTag, toEditor,
 import { MAX_INCIDENTS, incidentsOf, incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { buildScenarioPrompt } from './prompts.mjs';
 import { thumbImg } from '../art.mjs';
+import { go } from '../nav.mjs';
 
 const EXAMPLE = new URL('../../docs/examples/scenario-minimal.json', import.meta.url);
 const ATT = { hostile: '敵対', unfriendly: '冷たい', neutral: '中立', favorable: '好意的', friendly: '友好的' };
@@ -46,6 +47,25 @@ export async function showScenario() {
   st.worlds = await listWorlds().catch(() => []);
   if (!st.worldId || !st.worlds.some((w) => w.id === st.worldId)) st.worldId = st.worlds[0]?.id ?? null;
   await setWorld(st.worldId, { keepSelection: true });
+}
+
+/**
+ * ほかの画面から「この世界のシナリオを作る」「この続きの話を作る」で来たとき。
+ *   character: 続きの話の主人公（登録票のキャラクター）　after: 前の冒険の記録（engine/chronicle.mjs の記録1つ）
+ */
+export async function newScenarioFor({ worldId, character = null, after = null }) {
+  await go('scenario');
+  await setWorld(worldId);
+  st.from = character || after ? { character, after } : null;
+  startNew();
+}
+
+/** 白紙の、これから作る欄を開く。 */
+function startNew() {
+  Object.assign(st, { selected: { id: null, source: 'new' }, draft: null, msg: '', maker: false, peeked: false });
+  resetAi();
+  render();
+  toEditor('view-scenario');
 }
 
 async function setWorld(id, { keepSelection = false } = {}) {
@@ -99,7 +119,7 @@ function renderList() {
     h('h2', {}, 'シナリオ'),
     h('div', { class: 'field' }, h('label', { for: 'sc-world' }, '舞台の世界'), worldSel),
     h('div', { class: 'lib-rows' }, items.length ? items : h('p', { class: 'hint' }, 'この世界のシナリオはまだありません。')),
-    h('button', { type: 'button', class: 'btn', disabled: !st.world, onclick: () => { st.selected = { id: null, source: 'new' }; st.draft = null; st.msg = ''; st.maker = st.peeked = false; resetAi(); render(); toEditor('view-scenario'); } }, '新しいシナリオ')));
+    h('button', { type: 'button', class: 'btn', disabled: !st.world, onclick: startNew }, '新しいシナリオ')));
 }
 
 function condText(c) {

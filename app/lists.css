@@ -1,0 +1,40 @@
+/* 登録票の、選ぶ欄（能力値・技能・特徴と欠点・転生技能・持ち物） */
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.stat { background: var(--paper); border-radius: 10px; padding: 14px 16px; display: grid; grid-template-columns: 1fr auto; gap: 0 12px; align-items: center; }
+.stat .name { font: 700 19px/1.4 var(--font-display); }
+.stat .sub { font-size: 13px; color: var(--muted); grid-column: 1; }
+.stepper { display: inline-flex; align-items: center; border-radius: 8px; overflow: hidden; background: var(--ground); box-shadow: inset 0 0 0 1px var(--line); }
+.stat .stepper { grid-row: span 2; grid-column: 2; }
+.window .stepper { background: var(--paper); }
+.stepper button { border: 0; background: none; width: 42px; height: 44px; cursor: pointer; font-size: 20px; line-height: 1; color: var(--accent); }
+.stepper button:hover:not(:disabled) { background: var(--accent-soft); }
+.stepper button:disabled { opacity: .3; cursor: not-allowed; }
+.stepper output { min-width: 42px; text-align: center; font: 600 24px/1 var(--font-num); }
+.list { display: grid; }
+.item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 18px; padding: 13px 14px; border-bottom: 1px solid var(--line); align-items: center; }
+.item.owned { background: var(--accent-soft); border-radius: 10px; border-bottom-color: transparent; margin-block: 2px; }
+.item.reinc.owned { background: var(--gold-soft); }
+.item.locked { opacity: .55; }
+.filter[aria-pressed="true"] .meta { color: inherit; }
+.unlock { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.item .title { font-weight: 700; display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
+.item .desc { font-size: 14px; color: var(--muted); grid-column: 1; line-height: 1.6; }
+.item .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-end; grid-row: span 2; }
+.item .controls select { width: auto; }
+.item .sub-controls { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.item .sub-controls :is(select, .inline-input) { width: auto; flex: 1 1 200px; background: var(--ground); }
+.value { font: 600 27px/1 var(--font-num); min-width: 2em; text-align: right; color: var(--accent); }
+.value.untrained { color: var(--muted); font-size: 18px; }
+.cost { font: 600 16px/1.4 var(--font-num); color: var(--muted); }
+.cost.neg { color: var(--good); }
+.kits { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.kit { display: grid; gap: 6px; align-content: start; grid-template-rows: auto auto 1fr auto auto; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-size: 15px; line-height: 1.65; }
+.kit.selected { border-color: var(--accent); background: var(--accent-soft); }
+.kit h4 { margin: 0; font: 700 18px/1.4 var(--font-display); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.kit .desc { font-size: 14px; color: var(--muted); }
+.kit-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 4px; grid-row: -1; }
+
+/* ---------- 狭い画面 ---------- */
+@media (max-width: 640px) {
+  .item { padding-inline: 10px; }
+}

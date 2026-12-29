@@ -9,18 +9,24 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600&family=Kaisei+Decol:wght@700&family=Shippori+Mincho:wght@500&family=Zen+Kaku+Gothic+New:wght@400;700&display=swap">
 <link rel="stylesheet" href="app/style.css">
+<link rel="stylesheet" href="app/create.css">
+<link rel="stylesheet" href="app/lists.css">
+<link rel="stylesheet" href="app/workshop.css">
+<link rel="stylesheet" href="app/lobby.css">
+<link rel="stylesheet" href="app/play.css">
+<link rel="stylesheet" href="app/table.css">
 </head>
-<body data-view="create">
+<body data-view="play">
 <div class="backdrop" id="backdrop" aria-hidden="true"></div>
 
 <nav class="bar" aria-label="画面">
   <div class="bar-in">
     <span class="brand">転生者の卓</span>
     <div class="views">
-      <a class="view-link" id="nav-world" href="#world">ワールド工房</a>
-      <a class="view-link" id="nav-create" href="#create">転生者登録票</a>
-      <a class="view-link" id="nav-scenario" href="#scenario">シナリオ工房</a>
       <a class="view-link" id="nav-play" href="#play">冒険</a>
+      <a class="view-link" id="nav-create" href="#create">キャラクター</a>
+      <a class="view-link make" id="nav-world" href="#world">世界</a>
+      <a class="view-link make" id="nav-scenario" href="#scenario">シナリオ</a>
     </div>
   </div>
 </nav>
@@ -28,8 +34,8 @@
 <header class="hero" id="hero">
   <div class="hero-in">
     <div>
-      <h1 id="hero-title">転生者登録票</h1>
-      <p id="hero-lead">どの世界で、どんな人として遊ぶかを決めます。</p>
+      <h1 id="hero-title">冒険</h1>
+      <p id="hero-lead"></p>
     </div>
     <div class="toolbar create-only">
       <button class="btn primary" id="btn-save">保存</button>
@@ -42,7 +48,7 @@
 </header>
 
 <div class="wrap">
-  <div id="view-create">
+  <div id="view-create" hidden>
   <section class="sheet" id="library-sec" hidden>
     <div class="sec">
       <h2>保存済みのキャラクター</h2>
@@ -119,7 +125,7 @@
   </div>
   <div id="view-world" hidden></div>
   <div id="view-scenario" hidden></div>
-  <div id="view-play" hidden></div>
+  <div id="view-play"></div>
 </div>
 
 <div class="dock create-only">

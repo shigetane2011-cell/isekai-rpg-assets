@@ -1,0 +1,57 @@
+/* 複数人の卓と、PC同士の対決 */
+/* ---------- 複数人の卓 ---------- */
+.you.other { background: var(--paper); border-radius: 12px 12px 12px 2px; }
+.who-tag.name { display: block; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.entry.system .after { font-size: 14px; line-height: 1.8; }
+.secret-note { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.turn-line { font-weight: 700; color: var(--muted); font-size: 15px; }
+.turn-line.mine { color: var(--accent); }
+.sent { display: grid; gap: 6px; }
+.sent .you { max-height: 6.4em; overflow-y: auto; }
+.mate { display: grid; gap: 6px; padding: 10px 0; justify-items: start; }
+.mate .bar { width: 100%; height: 7px; z-index: auto; }
+.mate-top { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.mate.now b { color: var(--accent); }
+.talk { max-height: 260px; overflow-y: auto; scrollbar-width: thin; }
+.talk li { display: grid; gap: 1px; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+.talk li b { font-size: 13px; color: var(--muted); }
+.talk li.mine b { color: var(--accent); }
+.say { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-top: 10px; }
+.table-item .pills { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 4px; }
+.table-item .pills .pill { font-size: 13px; color: var(--muted); }
+.table-item .pills .pill.good { color: var(--good); }
+.table-item .pills .pill.warn { color: var(--warn); }
+.table-item .pills .pill.bad { color: var(--bad); }
+.seats li { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 0; }
+.seats li img { width: 72px; height: 54px; object-fit: cover; border-radius: 8px; }
+.seats li .pill { margin-left: 8px; }
+.steps { padding-left: 1.4em; display: grid; gap: 8px; line-height: 1.8; }
+.act-box .join { padding: 0; }
+
+/* ---------- PC同士の対決 ---------- */
+.entry[hidden], .entry:has(~ .entry:not([hidden])) .duel-go { display: none; }
+.you { overflow-wrap: anywhere; }
+.entry.clash > h3 { font: 700 24px/1.3 var(--font-display); color: var(--bad); }
+.clash-acts { gap: 18px; }
+.clash-acts li { display: grid; gap: 8px; padding-left: 16px; border-left: 3px solid var(--line); }
+.void { color: var(--bad); font-size: 15px; }
+.clash-end { font: 700 17px/1.6 var(--font-display); }
+.act-box.clash { box-shadow: 0 -3px 0 var(--bad); padding-top: 16px; scroll-margin-top: calc(var(--bar-h) + 12px); }
+.act-box.clash:is(.judge, .choose, .roll) { position: static; margin-bottom: 40px; }
+.clash-head { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; justify-content: space-between; }
+.clash-head > b { font: 700 20px/1.3 var(--font-display); color: var(--bad); }
+.steps-line { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 0; margin: 0; font-size: 13px; color: var(--muted); }
+.steps-line li:not(:last-child)::after { content: "›"; margin-left: 6px; }
+.steps-line .now { color: var(--ink); font-weight: 700; }
+.sealed-by { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0; }
+.reroll-picks { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; }
+.rulings { gap: 12px; }
+.ruling { display: grid; gap: 8px; background: var(--paper); border-radius: 12px; padding: 14px 16px; }
+.ruling .you { padding: 8px 14px; }
+.ruling .you.other { background: var(--ground); }
+.ruling.objecting { box-shadow: inset 0 0 0 2px var(--bad); }
+.odds { font-size: 14px; color: var(--muted); }
+.odds b { font-size: 22px; color: var(--ink); }
+.choices { display: grid; gap: 10px; }
+.choice { display: grid; gap: 6px; justify-items: start; padding: 12px 14px; border-radius: 10px; background: var(--ground); }
+.offer { display: grid; gap: 8px; background: var(--gold-soft); border-radius: 12px; padding: 14px 18px; }

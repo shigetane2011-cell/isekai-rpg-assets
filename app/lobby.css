@@ -1,0 +1,41 @@
+/* 冒険の一覧・始める前・終わったあと */
+/* ---------- 冒険：始める前 ---------- */
+.lobby { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
+.lobby h3 { margin-top: 10px; }
+.picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.picks:has(.wide-pick) { grid-template-columns: minmax(0, 1fr); }
+.pick { grid-template-columns: 120px minmax(0, 1fr); padding: 0 0 14px; column-gap: 0; grid-template-rows: repeat(5, auto) 1fr; }
+.pick .thumb { grid-row: 1 / span 6; height: calc(100% + 14px); aspect-ratio: auto; min-height: 120px; }
+.pick > :nth-child(2) { margin-top: 14px; }
+.wide-pick { grid-template-columns: minmax(0, 42%) minmax(0, 1fr); }
+.wide-pick .thumb { min-height: 190px; }
+.wide-pick .pick-title { font-size: 24px; }
+.pick .meta { font: 400 13px/1.5 var(--font-body); color: var(--muted); }
+.pick-warn { font-size: 14px; color: var(--bad); font-weight: 700; }
+
+/* ---------- 終わったあとと、冒険の記録 ---------- */
+.entry.recap { border-left: 3px solid var(--line); padding: 4px 0 4px 18px; color: var(--muted); font: 500 16px/1.9 var(--font-read); gap: 6px; }
+.entry.recap h3 { font: 700 16px/1.5 var(--font-body); }
+.wrap-up { display: grid; gap: 12px; }
+.wrap-up h3 { margin-top: 6px; }
+.end-title { font: 700 20px/1.5 var(--font-display); }
+.chron { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 8px 16px; font-size: 15px; line-height: 1.75; }
+.chron dt { color: var(--muted); font-size: 14px; }
+.chron li + li { margin-top: 4px; }
+.chron-edit { display: grid; gap: 12px; }
+.chron-item { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.chron-item > summary { cursor: pointer; }
+.chron-item > :not(summary) { margin-top: 12px; }
+.people li + li { margin-top: 4px; }
+@media (max-width: 640px) { .chron { grid-template-columns: minmax(0, 1fr); gap: 2px; } .chron dd { margin-bottom: 10px; } }
+
+/* ---------- 狭い画面 ---------- */
+@media (max-width: 960px) {
+  .lobby { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+}
+@media (max-width: 640px) {
+  .picks { grid-template-columns: minmax(0, 1fr) !important; }
+  .pick { grid-template-columns: 100px minmax(0, 1fr); }
+  .wide-pick { grid-template-columns: minmax(0, 1fr); }
+  .wide-pick .thumb { grid-row: auto; height: auto; min-height: 0; aspect-ratio: 16 / 9; }
+}
