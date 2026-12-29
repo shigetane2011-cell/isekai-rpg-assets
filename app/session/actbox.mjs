@@ -166,7 +166,9 @@ export function actBox({ s, rules, sid, log, me = null, busy, error = '', off = 
   const someone = here.find((n) => n.def.kind === 'npc');
   const foes = here.filter((n) => n.rt.attitude === 'hostile');
   const wary = foes.length ? here.filter((n) => n.def.kind === 'monster' && !foes.includes(n)) : []; // 戦いに加わっていないだけの魔物も、数に入れておけるように出す
-  const hint = `あなたの行動を書く（例：${someone ? `${name(someone)}に、気になっていることを尋ねる` : '周りに変わったところがないか調べる'}）`;
+  // 続けてすることを1回にまとめて書けると、例で伝える
+  const hint = `あなたの行動を書く（例：${foes.length ? `身を守りながら、${name(foes[0])}の隙をさぐる` : `${someone ? `${name(someone)}に話を聞いてから` : '周りをよく調べてから'}、次の場所へ向かう`}）`;
+  const first = !log.some((e) => e.type === 'action');
   const ta = writeArea(sid, hint, () => { if (!busy) send(); });
   const chips = hints(rules, s, log, me);
   const list = chips.map((x) => x.text ?? x).join('\n');
@@ -188,6 +190,7 @@ export function actBox({ s, rules, sid, log, me = null, busy, error = '', off = 
       h('button', { type: 'button', class: 'btn primary', id: 'btn-act', disabled: busy || blocked, onclick: send }, busy ? '進行中…' : label),
       busy ? h('button', { type: 'button', class: 'btn stop', onclick: stop }, '中止') : extra,
       h('span', { class: 'hint keys' }, 'Ctrl+Enter でも送れます')),
+    first && !off && !busy ? h('p', { class: 'hint more' }, '続けてすることは、1回にまとめて書けます。') : null,
     off ? h('p', { class: 'hint' }, off) : null,
     error ? h('p', { class: 'status error' }, error) : null);
 }
