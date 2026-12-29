@@ -1,35 +1,44 @@
-// 冒険の画面の部品：サイコロ、裁定の1行、記録の1件、ゲージなど。1人用と複数人の卓で共通。
+// 冒険の画面の部品：裁定の1行、結論と変わったこと、場所の札、記録の1件、ゲージなど。1人用と複数人の卓で共通。サイコロの札は rolls.mjs。
 // ここに出すのは、PCが知り得ることだけ。フラグ・採用しなかった提案・まだ見つけていない道など、GMだけの情報は出さない
 // （シナリオを作った人が開いても同じ。中身を確かめるのは工房の「制作者として」の表示）。
 // 描く前に useView で「いまの状態・ルール・自分のPC」を渡しておく。
 import { h } from '../dom.mjs';
+import { wide, focus } from '../art.mjs';
 import { ownedEffect, usesLeft, costLine, gmUses } from '../../engine/powers.mjs';
 import { coins, silverNote } from '../../engine/gear.mjs';
 import { wornText } from '../../engine/resolve.mjs';
+import { rollList } from './rolls.mjs';
+import { attitudeName } from './outcome.mjs';
 
-const none = { me: null, onReveal: null, onDuel: null, onAudit: null };
+// onTell は、届かなかった描写だけを頼み直す操作。firstRoll は、この冒険で初めてサイコロを振った記録（そこにだけ読み方をそえる）
+const none = { me: null, onReveal: null, onDuel: null, onAudit: null, onTell: null, firstRoll: null };
 const view = { s: null, rules: null, ...none };
 export const useView = (v) => Object.assign(view, none, v);
 
 const ATTR = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
 const signed = (n) => (n < 0 ? `−${-n}` : `+${n}`);
-/** 1人用の判定の記録にある「PC」を「あなた」にする（GMに渡す文と同じものを使っているため）。 */
-const toYou = (e, text) => (e.who ? text : String(text ?? '').replace(/[A-Za-z]PC|PC(?=[のにはがをだ])/g, (m) => (m === 'PC' ? 'あなた' : m)));
-export const ATTITUDE = { hostile: ['敵対', 'bad'], unfriendly: ['冷たい', 'warn'], neutral: ['中立', ''], favorable: ['好意的', 'good'], friendly: ['友好的', 'good'] };
-/** 態度の札の文。魔物の unfriendly は、近づけば襲ってくる手前の構え。 */
-export const attitudeName = (def, value) => (def?.kind === 'monster' && value === 'unfriendly' ? '警戒している' : ATTITUDE[value]?.[0] ?? value);
+/** 記録の文を、画面の言葉に直す。1人用なら「PC」を「あなた」にする（GMに渡す文と同じものを使っているため）。 */
+const plain = (e, text) => {
+  const t = String(text ?? '').replace(/決定的成功/g, '大成功').replace(/致命的失敗/g, '大失敗');
+  return e.who ? t : t.replace(/[A-Za-z]PC|PC(?=[のにはがをだ])/g, (m) => (m === 'PC' ? 'あなた' : m));
+};
 
+export const rollChips = (rolls, first = false) => rollList(view.s, rolls, first);
 
-/** サイコロの目。1〜6を点の並びで描く。 */
-const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
-const die = (n) => h('span', { class: 'die' }, Array.from({ length: 9 }, (_, i) => h('i', { class: PIPS[n]?.includes(i) ? 'on' : '' })));
+/** 行動の結論と、それで変わったこと（outcome.mjs が作ったもの）。 */
+function resultBox(outcome) {
+  if (!outcome?.lines.length && !outcome?.chips.length) return null;
+  return h('div', { class: 'result' },
+    outcome.lines.map((x) => h('p', { class: `verdict ${x.tone}` }, x.t)),
+    outcome.chips.length ? h('ul', { class: 'changes', 'aria-label': '変わったこと' }, outcome.chips.map((x) => h('li', { class: x.tone }, x.t))) : null);
+}
 
-export function rollChips(rolls) {
-  return h('ul', { class: 'rolls' }, rolls.map((r) => h('li', { class: `roll ${r.success ? 'ok' : 'ng'}${r.critical ? ` crit-${r.critical}` : ''}` },
-    h('span', { class: 'dice', role: 'img', 'aria-label': `出目 ${r.dice.join('、')}` }, r.dice.map(die)),
-    h('span', { class: 'roll-label' }, r.label),
-    h('span', { class: 'roll-num' }, h('b', { class: 'num' }, r.total), ' ／ 目標 ', h('span', { class: 'num' }, r.effective), ' 以下'),
-    h('b', { class: 'roll-out' }, r.forced ? '成功に変えた' : r.critical === 'success' ? '決定的成功' : r.critical === 'failure' ? '致命的失敗' : r.success ? '成功' : '失敗'))));
+/** 場所が変わったことを知らせる札。その場所の絵の帯に、名前と時を重ねる。 */
+function placeCard(place) {
+  if (!place) return null;
+  const art = view.s.scenario.locations.find((l) => l.id === place.id)?.background;
+  return h('div', { class: 'place-card', ...(art ? { style: `background-image:url("${wide(art)}");background-position:${focus(art)}` } : {}) },
+    h('p', {}, h('b', {}, place.name), place.when ? h('span', {}, place.when) : null));
 }
 
 const AIM = { hinder: '勝てば体勢を崩す', stop: '勝てば相手の行動を止める', draw: '勝てば注意を引きつける', take: '勝てば奪う', escape: '勝てば争いから身を引く' };
@@ -40,13 +49,14 @@ export function adjLine(adj) {
   const parts = [];
   const foe = [adj.attack?.target, adj.check?.opponent?.npc, adj.spell?.target, adj.power?.target, ...(adj.power?.targets ?? [])].filter((id) => view.s.pcs?.[id]).map((id) => view.s.pcs[id].name || '名前なし');
   const npcName = (id) => view.s.scenario.npcs.find((n) => n.id === id)?.name;
-  const mod = (x) => (x.modifier ? `修正 ${signed(x.modifier)}` : null);
+  const mod = (x) => (x.modifier ? `修正 ${signed(x.modifier)}${x.modifierReason ? `（${x.modifierReason}）` : ''}` : null);
+  const own = [view.s.pc, ...Object.values(view.s.pcs ?? {})].flatMap((x) => x?.customSkills ?? []); // 前世の知識の技能は、その人だけが持つ
   const whom = (id) => npcName(id) ?? (view.s.pcs?.[id] ? view.s.pcs[id].name || '名前なし' : null);
-  const name = (id) => view.rules.skills.get(id)?.name ?? ATTR[id] ?? id;
+  const name = (id) => view.rules.skills.get(id)?.name ?? ATTR[id] ?? own.find((x) => x.id === id)?.name ?? '技能';
   const used = (list) => (list ?? []).map((id) => id.split('#')[0]).map((id) => view.rules.traits.get(id)?.name ?? view.rules.reincarnation.get(id)?.name ?? view.rules.equipment.get(id)?.name).filter(Boolean).map((n) => `「${n}」`).join('');
-  if (adj.check) parts.push(`${name(adj.check.skill)}で判定`, mod(adj.check) ?? '修正なし', adj.check.modifierReason, used(adj.check.appliedTraits), adj.check.patient ? `${whom(adj.check.patient) ?? '自分'}の手当て` : null);
-  if (adj.attack) parts.push(`${view.rules.equipment.get(adj.attack.weapon)?.name}${adj.attack.thrown ? 'を投げる' : 'で攻撃'}`, mod(adj.attack), adj.attack.modifierReason, used(adj.attack.appliedTraits));
-  if (adj.spell) parts.push(`${name(adj.spell.school)}（${view.rules.core.magic.scales.find((x) => x.id === adj.spell.scale)?.name}）`, mod(adj.spell), adj.spell.modifierReason, used(adj.spell.appliedTraits));
+  if (adj.check) parts.push(`${name(adj.check.skill)}で判定`, mod(adj.check), used(adj.check.appliedTraits), adj.check.patient ? `${whom(adj.check.patient) ?? '自分'}の手当て` : null);
+  if (adj.attack) parts.push(`${view.rules.equipment.get(adj.attack.weapon)?.name}${adj.attack.thrown ? 'を投げる' : 'で攻撃'}`, mod(adj.attack), used(adj.attack.appliedTraits));
+  if (adj.spell) parts.push(`${name(adj.spell.school)}（${view.rules.core.magic.scales.find((x) => x.id === adj.spell.scale)?.name}）`, mod(adj.spell), used(adj.spell.appliedTraits));
   if (adj.stance) parts.push(adj.stance === 'defend' ? '守りに徹する' : '狙いをつける');
   if (adj.attack?.maneuver?.startsWith('all_out')) parts.push('捨て身の攻撃（直後は防げない）');
   if (['vitals', 'head', 'limb'].includes(adj.attack?.location)) parts.push(`${view.rules.core.combat.hitLocations.find((x) => x.id === adj.attack.location).name}を狙う`);
@@ -55,7 +65,7 @@ export function adjLine(adj) {
   if (adj.power) {
     const def = view.rules.reincarnation.get(adj.power.id);
     parts.unshift(`「${def?.name}」を使う`);
-    if (adj.power.modifier) parts.push(mod(adj.power), adj.power.modifierReason);
+    if (adj.power.modifier) parts.push(mod(adj.power));
   }
   if (foe.length) parts.push(`相手は${[...new Set(foe)].join('と')}`);
   if (AIM[adj.check?.aim]) parts.push(AIM[adj.check.aim]);
@@ -75,7 +85,7 @@ const entryCache = new WeakMap();
 /** 記録の1件。同じ記録なら同じ要素を使い回す（開いた「判定の記録」が、描き直しで閉じないように）。 */
 export function renderEntry(e) {
   const hit = entryCache.get(e);
-  if (hit && hit.me === view.me) return hit.el;
+  if (hit && hit.me === view.me && !e.untold) return hit.el; // 頼み直せるかは変わるので、描写の届いていないものは作り直す
   const el = buildEntry(e);
   entryCache.set(e, { me: view.me, el });
   return el;
@@ -95,7 +105,7 @@ function buildEntry(e) {
   if (e.type === 'pass') {
     return h('article', { class: 'entry system' }, h('p', {}, e.narration),
       e.rolls?.length ? rollChips(e.rolls) : null,
-      e.resultText ? h('p', { class: 'after' }, toYou(e, e.resultText)) : null);
+      e.outcome ? resultBox(e.outcome) : e.resultText ? h('p', { class: 'after' }, plain(e, e.resultText)) : null);
   }
   if (e.type === 'clash') return clashEntry(e);
   if (e.type === 'duel-ask') return duelAsk(e);
@@ -108,13 +118,28 @@ function buildEntry(e) {
     you,
     secret ? h('p', { class: 'secret-note' }, h('span', { class: 'pill warn' }, 'あなただけに見えています'),
       h('button', { type: 'button', class: 'btn small', onclick: () => view.onReveal?.(e.i) }, 'みんなに明かす')) : null,
-    adjLine(e.adj),
-    e.rolls?.length ? rollChips(e.rolls) : null,
-    h('div', { class: 'narration' }, paragraphs(e.narration)),
-    h('details', { class: 'record' }, h('summary', {}, '判定の記録'),
-      h('p', {}, toYou(e, e.resultText ?? '')),
-      changesLine(e.effects)));
+    actBody(e),
+    records(e) ? h('details', { class: 'record' }, h('summary', {}, '判定の記録'),
+      h('ul', { class: 'plain' }, plain(e, e.resultText).split(' ／ ').map((t) => h('li', {}, t))),
+      e.outcome ? null : changesLine(e.effects)) : null);
 }
+
+/** 行動1回の中身：裁定、サイコロ、結論と変わったこと、場所の札、描写。記録と、解決の途中の表示で共通。 */
+export function actBody(e) {
+  return [
+    adjLine(e.adj),
+    e.rolls?.length ? rollChips(e.rolls, view.firstRoll === undefined || e.i === view.firstRoll) : null,
+    resultBox(e.outcome),
+    placeCard(e.outcome?.place),
+    e.narration ? h('div', { class: 'narration' }, paragraphs(e.narration)) : null,
+    e.untold ? h('div', { class: 'untold' },
+      h('p', {}, `${e.narration ? 'GMの文章が途中で止まりました' : 'GMの文章が届きませんでした'}。行動の結果は、もう決まっています。`),
+      h('p', { class: 'hint' }, e.untold),
+      view.s.untold?.i === e.i && view.onTell ? h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn small', onclick: () => view.onTell() }, '描写だけもう一度頼む')) : null) : null];
+}
+
+/** 判定の記録に、結論と札のほかに読むものがあるか（「結果: 成功」だけなら出さない）。 */
+const records = (e) => !e.outcome || !!e.rolls?.length || (e.resultText ?? '').includes(' ／ ');
 
 /** ほかのPCに手を出そうとした行動。対決を始めるまで、本人にしか見せない（あったことも伏せる）。 */
 function duelAsk(e) {
@@ -211,11 +236,3 @@ export function bar(label, cur, max, cls) {
     h('div', { class: 'gauge-top' }, h('span', {}, label), h('span', { class: 'num' }, `${cur} / ${max}`)),
     h('div', { class: 'bar' }, h('span', { class: cls, style: `width:${pct}%` })));
 }
-
-export function hurt(rt, def) {
-  const max = def.statblock?.hp ?? 10;
-  if (rt.status === 'defeated' || rt.hp <= 0) return '倒れている';
-  const r = rt.hp / max;
-  return r >= 1 ? '無傷' : r > 0.5 ? '軽傷' : '深手';
-}
-

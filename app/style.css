@@ -68,7 +68,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .hero-in { max-width: 1240px; margin: 0 auto; padding: 24px 20px 26px; min-height: clamp(230px, 38vh, 360px); display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 18px 32px; }
 .hero h1 { font: 700 clamp(34px, 5vw, 52px)/1.1 var(--font-display); text-shadow: 0 1px 3px rgb(20 8 40 / .8), 0 2px 24px rgb(20 8 40 / .9); text-wrap: balance; }
 .hero p { margin-top: 8px; font-size: 17px; text-shadow: 0 1px 3px rgb(20 8 40 / .9), 0 1px 14px rgb(20 8 40); max-width: 36em; }
-.hero.scene .hero-in { min-height: clamp(260px, 48vh, 460px); }
+.hero.scene .hero-in { min-height: clamp(170px, 26vh, 250px); padding-block: 18px 20px; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .toolbar .btn { background: rgb(255 255 255 / .94); color: #24163c; border-color: transparent; }
 .toolbar .btn:hover:not(:disabled) { background: #fff; color: #2b57d6; }
@@ -284,7 +284,7 @@ table.bd tr.total td { border-bottom: 0; font-weight: 700; }
   .views { flex: 1; justify-content: space-between; }
   .view-link { padding: 0 10px; font-size: 14px; flex: 1 1 auto; justify-content: center; }
   .hero-in { padding: 20px 16px; min-height: 250px; }
-  .hero.scene .hero-in { min-height: 230px; }
+  .hero.scene .hero-in { min-height: 150px; padding-block: 14px 16px; }
   .hero p { font-size: 15px; }
   .gacha-form { grid-template-columns: minmax(0, 1fr); }
   .gacha-row, .gacha-rows .gacha-row:nth-child(n) { grid-column: 1 / -1; min-height: 0; }

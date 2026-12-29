@@ -12,7 +12,6 @@ import {
   sanitizeAdjudication, resolveAction, passTurn, rerollFrom, runEvents, pcCombat, currentLocation,
 } from './resolve.mjs';
 import { rerollChoices } from './powers.mjs';
-import { seededRng } from './dice.mjs';
 
 export const PHASES = ['seal', 'open', 'judge', 'choose', 'roll'];
 

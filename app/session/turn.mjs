@@ -1,10 +1,11 @@
 // 1回の行動の流れ：①裁定（AI）→ 検証 → ②解決（engine/resolve.mjs）→ ③描写（AI）→ 効果の検証と適用。
 // 1人用と複数人の卓が同じものを使う。画面にも保存先にも触れないので、将来サーバーへ移すときもそのまま使える。
 import {
-  sanitizeAdjudication, resolveAction, runEvents, applyNarrationEffects, rerollFrom, isParty,
+  sanitizeAdjudication, resolveAction, runEvents, applyNarrationEffects, rerollFrom, isParty, setActor,
 } from '../../engine/resolve.mjs';
 import { rerollChoices } from '../../engine/powers.mjs';
 import { buildAdjudicationPrompt, buildNarrationPrompt, splitNarration, parseEffects, resultLines, buildSummaryPrompt } from './prompts.mjs';
+import { outcomeOf, changesAfter } from './outcome.mjs';
 
 export const SUMMARY_EVERY = 12;
 
@@ -30,11 +31,12 @@ export async function adjudicate({ rules, data, gm, s, log, text, signal, clash 
 /**
  * 行動を1つ解決する。渡した s は書き換えず、新しい状態と、記録に足すものを返す。
  *   askReroll(options, rolls) → 選んだもの | null   失敗を変えられる力が残っているときに呼ぶ。省くとそのまま受け入れる
- *   onProgress({ phase, adj, rolls, narration, state })   途中経過
- * 裁定までに失敗したら投げる（状態は何も変わっていない）。描写に失敗したら、結果だけを文章にして続ける。
+ *   onProgress({ phase, adj, rolls, outcome, narration, state })   途中経過
+ * 裁定までに失敗したら投げる（状態は何も変わっていない）。描写に失敗したら、結果はそのままにして、描写だけを頼み直せるように控える（tellAgain）。
  */
 export async function playTurn({ rules, data, gm, s, log, text, signal, askReroll = null, onProgress = () => {} }) {
   const who = isParty(s) ? { pid: s.actor, who: s.pc.name || '名前なし' } : {};
+  const was = s; // 行動の前の状態。変わったことを調べるのに使う
 
   // ① 裁定
   onProgress({ phase: 'GMが裁定しています…' });
@@ -63,38 +65,28 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     res = resolveAction(rules, trial, adj, undefined, rerollFrom(res, choice));
   }
   s = trial;
+  delete s.untold; // 届かなかった前の描写は、もう頼み直せない（場面が先へ進むため）
   const gmTexts = [...(s.pendingGmTexts ?? []), ...runEvents(rules, s, res)];
   s.pendingGmTexts = [];
   // 敵の手番や移動など、一行の全員に関わることが起きたら、ひそかな行動のままにはできない
   if (isParty(s) && (res.npcActions.length || res.moved || res.hazards.length || res.rewound || gmTexts.length || s.ending)) adj.visibility = 'all';
-  onProgress({ phase: 'GMが結果を描写しています…', adj, rolls: res.rolls, narration: '', state: s });
+  onProgress({ phase: 'GMが結果を描写しています…', adj, rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res), narration: '', state: s });
 
   // ③ 描写
-  let narration = '';
-  let effects = [];
-  try {
-    const full = await gm.text(buildNarrationPrompt(rules, data, s, log, text, adj, res, gmTexts), {
-      tier: 'default', signal,
-      onText: ({ text: t }) => onProgress({ narration: splitNarration(t).narration }),
-    });
-    const sp = splitNarration(full);
-    narration = sp.narration;
-    effects = parseEffects(sp.effectsText);
-  } catch (e) {
-    // 出来事の文はGMへの説明なので、そのまま見せずに次の描写へ回す
-    narration = `（描写を用意できませんでした：${e.message}）\n${resultLines(rules, s, adj, res).join('\n')}${gmTexts.length ? '\nまわりで何か起きています。続きは次の場面で出ます。' : ''}`;
+  const told = await tell({ rules, data, gm, s, log, text, adj, res, gmTexts, signal, onProgress });
+  let eff = { applied: [], dropped: [] };
+  if (told.error) {
+    // 出来事の文はGMへの説明なので、そのまま見せない。頼み直すか、次の行動の描写へ回す
     s.pendingGmTexts = gmTexts;
-  }
+    const { before: _b, boost: _p, reroll, ...rest } = res; // 行動の前の状態などは大きいので、描写に要るものだけを残す
+    s.untold = { i: log.length, text, adj, gmTexts, res: { ...rest, reroll: reroll && { force: reroll.force, names: reroll.names } }, ...who };
+  } else eff = settle(rules, s, res, told.effects);
 
-  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects)
-    : { applied: [], dropped: effects.map((x) => ({ effect: x, why: res.rewound ? '時が巻き戻った' : 'PCが倒れている' })) };
-  const after = { ...res, moved: null, defeated: [], tamed: [], ending: null };
-  const later = runEvents(rules, s, after);
-  if (after.rewound && !res.rewound) later.push(`PCは倒れたが「${after.rewound}」が起き、この行動の前まで時が巻き戻った。覚えているのはPCだけ`);
-  if (later.length) s.pendingGmTexts = [...s.pendingGmTexts, ...later];
-
+  const outcome = outcomeOf(rules, was, s, adj, res, eff);
   const resultText = resultLines(rules, s, adj, res).join(' ／ ');
-  const entries = [{ type: 'action', action: text, adj, rolls: res.rolls, resultText, narration, effects: eff, location: s.location, ...who }];
+  const entries = [{
+    type: 'action', action: text, adj, rolls: res.rolls, resultText, outcome, narration: told.narration, effects: eff, location: s.location, ...who, ...(told.error ? { untold: told.error } : {}),
+  }];
   if (isParty(s) && adj.visibility === 'actor') {
     entries[0].visibility = 'actor';
     s.secretNotes = [...(s.secretNotes ?? []), { pid: who.pid, text: `${adj.summary}（${resultText.split(' ／ ')[0]}）` }].slice(-20);
@@ -103,6 +95,56 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   }
   if (s.ending && !log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });
   return { s, acted: true, entries };
+}
+
+/** 描写を頼み、本文と、描写が提案した効果に分ける。届かなければ error に訳を入れ、本文はそこまでに届いた分にする。 */
+async function tell({ rules, data, gm, s, log, text, adj, res, gmTexts, signal, onProgress }) {
+  let heard = '';
+  try {
+    const full = await gm.text(buildNarrationPrompt(rules, data, s, log, text, adj, res, gmTexts), {
+      tier: 'default', signal,
+      onText: ({ text: t }) => { heard = splitNarration(t).narration; onProgress({ narration: heard }); },
+    });
+    const { narration, effectsText } = splitNarration(full);
+    return { narration, effects: parseEffects(effectsText) };
+  } catch (e) {
+    return { narration: heard, effects: [], error: e.message };
+  }
+}
+
+/** 描写の効果を検証して適用し、それで起きた出来事を次の描写へ回す。 */
+function settle(rules, s, res, effects) {
+  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects)
+    : { applied: [], dropped: effects.map((x) => ({ effect: x, why: res.rewound ? '時が巻き戻った' : 'PCが倒れている' })) };
+  const after = { ...res, moved: null, defeated: [], tamed: [], ending: null };
+  const later = runEvents(rules, s, after);
+  if (after.rewound && !res.rewound) later.push(`PCは倒れたが「${after.rewound}」が起き、この行動の前まで時が巻き戻った。覚えているのはPCだけ`);
+  if (later.length) s.pendingGmTexts = [...s.pendingGmTexts, ...later];
+  return eff;
+}
+
+/**
+ * 届かなかった最後の描写だけを、もう一度頼む。裁定と結果は変えない。渡した s は書き換えず、新しい状態と、その行動から後ろを書き直した記録を返す。
+ * また届かなければ投げる（何も変わらない）。
+ */
+export async function tellAgain({ rules, data, gm, s, log, signal, onProgress = () => {} }) {
+  s = structuredClone(s);
+  const { i, text, adj, res, gmTexts, pid } = s.untold;
+  if (pid) setActor(s, pid);
+  const was = structuredClone(s);
+  const told = await tell({ rules, data, gm, s, log: log.slice(0, i), text, adj, res, gmTexts, signal, onProgress });
+  if (told.error) throw { message: told.error };
+  delete s.untold;
+  s.pendingGmTexts = [];
+  const eff = settle(rules, s, res, told.effects);
+  const { untold: _u, ...entry } = log[i];
+  // ひそかな行動の描写で見つけた手がかりは、その人だけのもの
+  const found = entry.visibility === 'actor' ? eff.applied.map((x) => x.revealClue).filter(Boolean) : [];
+  if (found.length) s.clueOwner = { ...(s.clueOwner ?? {}), ...Object.fromEntries(found.map((id) => [id, pid])) };
+  const more = changesAfter(rules, was, s, eff);
+  const entries = [{ ...entry, narration: told.narration, effects: eff, outcome: { ...entry.outcome, chips: [...entry.outcome.chips, ...more] } }, ...log.slice(i + 1)];
+  if (s.ending && !log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });
+  return { s, log: log.slice(0, i), from: i, entries };
 }
 
 /** 行動がたまっていれば、あらすじをまとめ直す。まとめたら true。失敗しても次の機会にやり直せる。 */

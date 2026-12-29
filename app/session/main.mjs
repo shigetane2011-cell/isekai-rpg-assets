@@ -1,7 +1,7 @@
 // 冒険の画面（1人用セッション）。
-// 1回の行動の流れは turn.mjs、記録などの部品は view.mjs、複数人の卓は table.mjs（進行）と party.mjs（画面）。
+// 1回の行動の流れは turn.mjs、行動の欄は actbox.mjs、記録は log.mjs と view.mjs、横の欄は side.mjs、複数人の卓は table.mjs（進行）と party.mjs（画面）。
 // 数値はすべてエンジンが決め、保存とAI呼び出しは app/adapters を通す。
-import { h, $, ensureSeen, askChoice, bringTo, notify } from '../dom.mjs';
+import { h, $, ensureSeen, askChoice, bringTo, notify, waitLine } from '../dom.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
@@ -13,19 +13,21 @@ import { go } from '../nav.mjs';
 import { looksModern } from '../../engine/fate.mjs';
 import { incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { PAGE_ART } from '../art.mjs';
-import { validateCharacter, checkAs, derivedValues } from '../../engine/points.mjs';
-import { rulesFor, initSession, currentLocation, presentNpcs, exitsOf, follows, wakeParty } from '../../engine/resolve.mjs';
-import { gearFacts, lostRelics, coins, ledger } from '../../engine/gear.mjs';
-import { powersOf, markLine } from '../../engine/powers.mjs';
+import { validateCharacter, checkAs } from '../../engine/points.mjs';
+import { rulesFor, initSession, currentLocation, wakeParty } from '../../engine/resolve.mjs';
+import { coins, ledger } from '../../engine/gear.mjs';
 import { createHome } from './homecoming.mjs';
 import { pastOf, worldNews, lineOf, lastLine } from '../../engine/chronicle.mjs';
-import { conditionName } from './prompts.mjs';
-import { playTurn, summarize, SUMMARY_EVERY } from './turn.mjs';
+import { playTurn, tellAgain, summarize } from './turn.mjs';
+import { wakeLine, foesAround } from './outcome.mjs';
 import { openTable, createTable, writeError } from './table.mjs';
 import { renderLobby, lobbyHead, goingOn, scenarioOrder } from './lobby.mjs';
 import { renderRoom } from './room.mjs';
 import { partyPanel, talkPanel, othersLive, tableInput } from './party.mjs';
-import { useView, bubble, clashBody, ATTITUDE, attitudeName, adjLine, rollChips, paragraphs, renderEntry, powerRows, bar, hurt } from './view.mjs';
+import { useView, bubble, clashBody, actBody } from './view.mjs';
+import { actBox, watchBox, fitBox, foldBox, letGo, refocus, noteDraft, keepDraft, dropDraft, giveBack, recover } from './actbox.mjs';
+import { logItems, logTop, soFar } from './log.mjs';
+import { selfPane, scenePane, worldPane } from './side.mjs';
 
 const DEFAULT_WORLD = 'astra';
 const SAMPLE_CHAR = new URL('../../docs/examples/character-sample.json', import.meta.url);
@@ -60,7 +62,9 @@ const st = {
   log: [],
   busy: false,
   ctl: null,
-  live: null, // 処理中の表示 { action, phase, adj, rolls, narration }
+  live: null, // 処理中の表示 { action, phase, adj, rolls, outcome, narration }。描写だけを頼み直しているときは、その記録の番号 retell を持つ
+  liveSince: 0, // 処理を始めた時刻（待っている秒数を出す）
+  self: false, // 狭い画面で、自分の欄を下から出しているか
   error: '',
   home: null, // 終わった冒険の後始末 { key, home }
   sentAt: 0, // 卓で行動を送った時刻
@@ -83,6 +87,8 @@ export async function showPlay() {
       Object.assign(st, { data, store, gm, ready: true });
       root().addEventListener('compositionstart', () => { composing = true; });
       root().addEventListener('compositionend', () => { composing = false; if (renderLater) { renderLater = false; render(); } });
+      watchBox();
+      document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && st.self) showSelf(false); });
       watchTables();
     } catch (e) {
       root().replaceChildren(h('p', { class: 'status error' }, `読み込めませんでした：${e.message ?? e}`));
@@ -95,7 +101,9 @@ export async function showPlay() {
     if (table) await enterTable(sid); else await openSession(sid);
     if (st.s || st.table) { st.keepAct = act; const a = $('#act'); if (a && act) a.value = act; return; }
   }
-  if (!st.s && !st.table) { await openLobby(); return; }
+  // 登録票へ持ち帰るところまで済んだ冒険は、ほかの画面から戻ってきたら、一覧から始める
+  const finished = !st.table && st.s?.status === 'ended' && st.home?.home.done;
+  if ((!st.s && !st.table) || finished) { await openLobby(); if (finished) window.scrollTo({ top: 0, behavior: 'instant' }); return; }
   render();
   // 登録票でキャラクターを作って戻ってきたら、加わる欄の候補に出す
   if (st.table && !st.table.mySeat) { await loadCharacters(); render(); }
@@ -138,7 +146,7 @@ export function restorePlay(saved) {
 async function openLobby(msg = '', bad = false) {
   if (st.home?.home.editing && !(await st.home.home.leave('一覧へ戻る'))) return false;
   st.table?.close();
-  Object.assign(st, { table: null, sid: null, s: null, log: [], home: null, error: '', live: null, busy: false, unsaved: false, starting: false, touched: false, need: null, lobbyMsg: msg, lobbyBad: bad });
+  Object.assign(st, { table: null, sid: null, s: null, log: [], home: null, error: '', live: null, busy: false, unsaved: false, self: false, starting: false, touched: false, need: null, lobbyMsg: msg, lobbyBad: bad });
   let failed = false;
   st.sessions = await st.store.sessions.list().catch(() => { failed = true; return []; });
   st.readFailed = !(await loadCharacters()) || failed;
@@ -159,6 +167,7 @@ const lobbyAct = {
   open: (x) => (x.table ? enterTable(x.id) : openSession(x.id)),
   removeSession: async (id) => {
     try { await st.store.sessions.remove(id); } catch (e) { openLobby(`削除できませんでした：${e.message ?? e.code ?? e}`, true); return; }
+    dropDraft(id);
     openLobby('削除しました。');
   },
   startSession: () => startSession(),
@@ -290,7 +299,7 @@ async function enterTable(sid) {
       const watching = (grew || began) && (lastInView() || (began && Date.now() - st.sentAt < 5000)); // 送った直後なら、記録の途中を見ていても結果のところへ送る
       syncTable(t);
       render();
-      if (first && t.s) { first = false; if (st.log.length > 1) showLast(); } else if (watching) showLast();
+      if (first && st.log.length) { first = false; if (st.log.length > 1) showLast(); else showHead(); } else if (watching) showLast();
       // 対決で裁定の返事を求められたら、その欄が見えるところまで送る
       const stage = t.raw?.clash ? `${t.raw.clash.no}:${t.raw.clash.phase}` : null;
       if (stage !== st.stage && /judge|choose/.test(stage ?? '')) $('.act-box.clash')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -299,7 +308,7 @@ async function enterTable(sid) {
   });
   syncTable(st.table);
   render();
-  window.scrollTo({ top: 0 });
+  if (st.s) showHead(); else window.scrollTo({ top: 0 });
   if (!st.characters.length) { await loadCharacters(); render(); }
 }
 
@@ -329,6 +338,7 @@ async function submitToTable() {
   st.follow = true;
   st.sentAt = Date.now();
   input.value = '';
+  letGo();
   await st.table.submit(text);
   if (st.table?.error) { const a = $('#act'); if (a && !a.value) a.value = text; }
 }
@@ -377,7 +387,7 @@ async function startSession() {
     await st.store.sessions.saveLog(sid, log, 0);
     Object.assign(st, { sid, s, rules, log, error: '', home: null, unsaved: false, follow: false, starting: false });
     render();
-    window.scrollTo({ top: 0 });
+    showHead();
   } catch (e) {
     Object.assign(st, { starting: false, lobbyMsg: `始められませんでした：${e.message ?? e.code ?? e}`, lobbyBad: true });
     render();
@@ -394,8 +404,9 @@ async function openSession(id) {
       state.world = w.id ? withIncidents(w, incidentIdsOf(w, state.scenario)) : null;
     }
     Object.assign(st, { sid: id, s: state, rules: rulesFor(st.data, state.world, state.scenario), log, error: '', home: null, unsaved: false, follow: false });
+    if (recover(id, log)) st.error = 'この行動は、GMが答える前に途切れました。もう一度送ってください。';
     render();
-    if (log.length > 1) showLast(); else window.scrollTo({ top: 0 });
+    if (log.length > 1) showLast(); else showHead();
   } catch (e) {
     Object.assign(st, { lobbyMsg: `開けませんでした：${e.message ?? e.code ?? e}`, lobbyBad: true });
     render();
@@ -410,18 +421,33 @@ function render() {
   const el = root();
   const focus = document.activeElement?.closest?.('#view-play') ? document.activeElement : null;
   const typing = focus?.id && /^(TEXTAREA|INPUT)$/.test(focus.tagName) && focus.type !== 'radio' ? { id: focus.id, from: focus.selectionStart, to: focus.selectionEnd } : null;
+  noteDraft();
+  st.liveSince = st.live ? st.liveSince || Date.now() : 0;
   const kept = ['act', 'say'].map((id) => [id, $(`#${id}`)?.value ?? '']);
   // 記録の要素は使い回すので、描き直す途中で一瞬ページが縮む。読んでいる位置がずれないよう、その間だけ高さを保つ
   el.style.minHeight = st.s ? `${el.offsetHeight}px` : '';
+  const at = readingAt();
   const open = [...el.querySelectorAll('details[data-key][open]')].map((x) => x.dataset.key); // 開いて読んでいる説明を閉じない
   const side = $('.play-side')?.scrollTop ?? 0;
   paint(el);
   for (const x of open.length ? el.querySelectorAll('details[data-key]') : []) if (open.includes(x.dataset.key)) x.open = true;
   if (side && $('.play-side')) $('.play-side').scrollTop = side;
-  el.style.minHeight = '';
   for (const [id, value] of kept) { const a = $(`#${id}`); if (a && !a.value) a.value = value; }
-  const a = typing && !st.busy ? $(`#${typing.id}`) : null;
-  if (a && !a.disabled) { a.focus({ preventScroll: true }); if (typeof typing.from === 'number') a.setSelectionRange(typing.from, typing.to); }
+  const a = typing ? $(`#${typing.id}`) : focus?.id ? $(`#${focus.id}`) : null;
+  if (a && !a.disabled) { if (typing) refocus(a, typing.from, typing.to); else a.focus({ preventScroll: true }); }
+  fitBox();
+  el.style.minHeight = '';
+  // 前の場所の分を畳むと、上の記録が縮む。読んでいたものが、画面の同じ高さに残るようにする
+  const el2 = at && $(`#log [data-i="${at.i}"]`);
+  if (el2?.getClientRects().length) { const moved = el2.getBoundingClientRect().top - at.top; if (Math.abs(moved) > 1) window.scrollBy({ top: moved, behavior: 'instant' }); }
+  foldBox();
+}
+
+/** いま画面の上の方で読んでいる記録と、その高さ。 */
+function readingAt() {
+  const bar = $('.bar')?.offsetHeight ?? 0;
+  const e = [...($('#log')?.querySelectorAll('[data-i]') ?? [])].find((x) => x.getClientRects().length && x.getBoundingClientRect().bottom > bar + 20);
+  return e ? { i: e.dataset.i, top: e.getBoundingClientRect().top } : null;
 }
 
 function paint(el) {
@@ -442,14 +468,20 @@ function paint(el) {
   const loc = currentLocation(st.s);
   const art = (st.s.status === 'down' && PAGE_ART.down) || (st.s.status === 'ended' && PAGE_ART.ending) || loc.background || PAGE_ART.road;
   setHero('play', { art, title: loc.name, lead: [st.s.scenario.title, [st.s.day > 1 ? `${st.s.day}日目の` : '', st.s.time].join('')].filter(Boolean).join('　'), scene: true });
-  useView({ s: st.s, rules: st.rules, me: st.table?.myPid ?? null, onReveal: (i) => st.table?.reveal(i), onDuel: (text) => st.table?.declare(text), onAudit: (e) => st.table.audit(e) });
+  useView({ s: st.s, rules: st.rules, me: st.table?.myPid ?? null, onReveal: (i) => st.table?.reveal(i), onDuel: (text) => st.table?.declare(text), onAudit: (e) => st.table.audit(e),
+    onTell: st.busy ? null : st.table ? () => st.table.tell() : tellMore, firstRoll: st.log.find((e) => e.rolls?.length)?.i });
   el.replaceChildren(h('div', { class: 'play' }, renderMain(), renderSide()));
+  document.body.classList.toggle('self-up', st.self);
 }
 
 /** 最後の記録の頭を、画面の上に寄せる。 */
 function showLast() {
-  const last = $('#log')?.lastElementChild;
-  last?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  bringTo($('#log')?.lastElementChild);
+}
+
+/** 始まったばかりの冒険では、導入の文の頭から読めるようにする。 */
+function showHead() {
+  $('#log')?.firstElementChild?.scrollIntoView({ block: 'start', behavior: 'instant' });
 }
 
 function renderLive() {
@@ -460,15 +492,23 @@ function renderLive() {
   }
   return h('article', { class: 'entry live', 'aria-live': 'polite' },
     bubble(L),
-    L.adj ? adjLine(L.adj) : null,
-    L.rolls?.length ? rollChips(L.rolls) : null,
-    L.narration ? h('div', { class: 'narration' }, paragraphs(L.narration)) : null,
+    actBody(L),
     L.choice ? h('div', { class: 'fate-choice' },
       h('p', {}, '判定に失敗した。運命を変えるか？'),
       h('div', { class: 'row-actions' },
-        L.choice.options.map((o) => h('button', { type: 'button', class: 'btn primary', onclick: () => L.choice.done(o) }, `${o.name}で${o.force ? '成功に変える' : '振り直す'}（残り${o.left}回）`)),
+        L.choice.options.map((o, i) => h('button', { type: 'button', class: `btn${i ? '' : ' primary'}`, onclick: () => L.choice.done(o) }, `${o.name}で${o.force ? '成功に変える' : '振り直す'}（残り${o.left}回）`)),
         h('button', { type: 'button', class: 'btn', onclick: () => L.choice.done(null) }, 'このまま受け入れる'))) : null,
-    L.phase ? h('p', { class: 'phase' }, L.phase) : null);
+    L.phase ? h('div', { class: 'phase' }, L.choice || !st.liveSince ? h('p', {}, L.phase) : waitLine(st.liveSince, L.phase)) : null);
+}
+
+/** 描写が届いている間は、その行動の表示だけを差し替える（欄に次の文を書いている人の、手を止めないため）。 */
+function paintLive() {
+  const old = $('#log .entry.live');
+  const el = old && renderLive();
+  if (!el || composing) { render(); return; }
+  el.dataset.i = old.dataset.i;
+  old.replaceWith(el);
+  foldBox();
 }
 
 /** 失敗した判定を変えるかをプレイヤーに選んでもらう。中止は「受け入れる」と同じ。 */
@@ -487,7 +527,6 @@ function askReroll(options, rolls, signal, limitMs = 0) {
 
 function renderMain() {
   const s = st.s;
-  const entries = st.log.map(renderEntry);
   let input = null;
   const table = st.table;
   if (s.status === 'ended' && st.busy) input = h('div', { class: 'act-box end' }, h('p', { class: 'hint' }, '冒険の結果をまとめています…')); // 結果が保存されるまで、登録票へは何も戻さない
@@ -496,103 +535,56 @@ function renderMain() {
   else if (table && !table.myPid) input = h('div', { class: 'act-box end' }, h('p', {}, `冒険は終わった。結末「${s.ending?.title ?? ''}」`));
   else if (s.status === 'active') input = actForm();
   else if (s.status === 'down') {
+    const foes = foesAround(s);
     input = h('div', { class: 'act-box down' },
       h('p', {}, s.pc.state.conditions?.includes('dead') ? 'あなたは命を落とした。' : 'あなたは気を失って倒れた。'),
+      h('p', { class: 'hint' }, `次に気がつくのは、しばらくたってからです。${foes ? `${foes}は、そのころにはもういません。` : ''}`),
       h('div', { class: 'row-actions' },
         h('button', { type: 'button', class: 'btn primary', onclick: wakeUp }, s.pc.state.conditions?.includes('dead') ? '運命をやり直す（HP1で蘇る）' : 'HP1で目を覚ます'),
         h('button', { type: 'button', class: 'btn', onclick: () => openLobby() }, '一覧に戻る')));
   } else if (s.status === 'ended') {
     input = renderEnd();
   }
+  const live = renderLive() ?? (table ? othersLive(table) : null);
   return h('main', { class: 'sheet play-main' },
-    h('div', { class: `log${st.follow ? ' follow' : ''}`, id: 'log' }, entries, renderLive() ?? (table ? othersLive(table) : null)),
+    logTop({ s, log: st.log, me: table?.myPid ?? null, busy: st.busy, back: () => openLobby() }),
+    h('div', { class: `log${st.follow ? ' follow' : ''}`, id: 'log' }, logItems(s, st.log, live, st.live?.retell)),
     input);
 }
 
-/** 行動を書く欄。複数人の卓では、見出し・ボタン・添え書きを渡して使う。 */
-function actForm({ send = submit, label = '行動する', note = null, extra = null } = {}) {
-  const s = st.s;
-  const d = derivedValues(st.rules, s.pc);
-  const someone = presentNpcs(s).find((n) => n.def.kind === 'npc');
-  const ta = h('textarea', { id: 'act', rows: 2, maxlength: 600, placeholder: `あなたの行動を書く（例：${someone ? `${someone.def.name}に、気になっていることを尋ねる` : '周りに変わったところがないか調べる'}）`, disabled: st.busy });
-  ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); send(); } });
-  const hints = [
-    ...presentNpcs(s).filter((n) => n.def.kind === 'npc').map((n) => `${n.def.name}に話しかける`),
-    '周りをよく調べる',
-    ...powersOf(st.rules, s.pc).filter((p) => p.left !== 0 && p.eff.target !== 'defeated').slice(0, 2).map((p) => `「${p.name}」を使って、`),
-    ...exitsOf(s).filter((x) => x.open).map((x) => x.label),
-  ].slice(0, 7);
-  return h('div', { class: 'act-box' },
-    note,
-    h('div', { class: 'act-top' }, h('label', { for: 'act', class: 'act-label' }, `${s.pc.name || 'あなた'}の行動`),
-      h('span', { class: 'mini-status num' }, `HP ${s.pc.state.hp}/${d.hp}　MP ${s.pc.state.mp}/${d.mp}`)),
-    ta,
-    h('div', { class: 'filters quick' }, hints.map((t) => h('button', { type: 'button', class: 'filter', disabled: st.busy, onclick: () => { const a = $('#act'); a.value = t; a.focus(); } }, t))),
-    h('div', { class: 'row-actions' },
-      h('button', { type: 'button', class: 'btn primary', id: 'btn-act', disabled: st.busy || (!st.table && !st.gm?.available), onclick: send }, st.busy ? '進行中…' : label),
-      st.busy ? h('button', { type: 'button', class: 'btn', onclick: () => (st.table ? st.table.abort() : st.ctl?.abort()) }, '中止') : extra,
-      h('span', { class: 'hint keys' }, 'Ctrl+Enter でも送れます')),
-    !st.table && !st.gm?.available ? h('p', { class: 'hint' }, `いまはGMのAIを使えません。${st.gm?.reason ?? ''}`) : null,
-    st.error ? h('p', { class: 'status error' }, st.error) : null);
-}
-
-/** 持ち物の一覧。押すと効き目が読める。身に着けている物を先に出す。 */
-function bagRows(pc) {
-  const item = (e) => {
-    const def = st.rules.equipment.get(e.id);
-    const left = def?.uses ? def.uses - (pc.state.used?.[`gear:${e.id}`] ?? 0) : null;
-    const tags = [e.equipped ? (def?.kind === 'weapon' && !def.worn ? '手に持っている' : '身に着けている') : null, e.away ? '投げて手元にない' : null, e.temp ? '一晩で消える' : null, left !== null ? `残り${left}回` : null, def?.cursed ? '呪われている' : null].filter(Boolean);
-    const facts = def ? gearFacts(st.rules, { ...def, notes: null }) : [];
-    return h('li', {}, h('details', { 'data-key': `bag-${e.id}` },
-      h('summary', {}, `${def?.name ?? e.id}${(e.qty ?? 1) > 1 ? ` ×${e.qty}` : ''}`, tags.length ? h('span', { class: 'meta' }, ` ${tags.join('・')}`) : null),
-      h('p', {}, [facts.join('、') || '数値の効き目はない', def?.notes].filter(Boolean).join('。'))));
-  };
-  const lost = lostRelics(st.rules, pc);
-  return [
-    ...[...(pc.equipment ?? [])].sort((a, b) => !!b.equipped - !!a.equipped).map(item),
-    lost.length ? h('li', { class: 'hint' }, `失くしている：${lost.map((x) => x.item.name).join('、')}`) : null,
-    pc.keepsakes?.length ? h('li', { class: 'hint' }, `思い出の品：${pc.keepsakes.map((k) => k.name).join('、')}`) : null,
-  ];
+/** 行動を書く欄（actbox.mjs）。複数人の卓では、見出し・ボタン・添え書きを渡して使う。 */
+function actForm({ send = submit, ...rest } = {}) {
+  const off = !st.table && !st.gm?.available;
+  return actBox({
+    s: st.s, rules: st.rules, sid: st.table?.sid ?? st.sid, log: st.log, me: st.table?.myPid ?? null, busy: st.busy, error: st.error,
+    blocked: off, off: off ? `いまはGMのAIを使えません。${st.gm?.reason ?? ''}` : null,
+    send, stop: () => (st.table ? st.table.abort() : st.ctl?.abort()), openSelf: () => showSelf(true), ...rest,
+  });
 }
 
 function renderSide() {
-  const s = st.s;
-  const pc = s.pc;
-  const d = derivedValues(st.rules, pc);
-  const npcs = presentNpcs(s);
-  const allClues = s.scenario.locations.flatMap((l) => l.clues ?? []);
-  // ひそかに見つけた手がかりは、見つけた本人にだけ見せる
-  const clues = s.revealedClues.filter((id) => !s.clueOwner?.[id] || s.clueOwner[id] === st.table?.myPid);
-  const powers = powerRows();
-  const special = st.rules.origins.get(pc.origin?.type)?.reincarnated === false ? '覚醒スキル' : '転生技能';
-  const states = [...(pc.state.conditions ?? []).map(conditionName), ...(pc.state.marks ?? []).map(markLine), ...(pc.state.borrowed ? [`${pc.state.borrowed.from}から得た「${pc.state.borrowed.name}」`] : [])];
-  const mine = !st.table || st.table.myPid; // 見ているだけの人には、自分のPCの欄はない
-  return h('aside', { class: 'window play-side', 'aria-label': 'ステータス' },
-    st.table ? partyPanel(st.table, tableCtx()) : null,
-    !mine ? null : h('div', { class: 'sec' },
-      h('h2', {}, pc.name || '名前なし'),
-      bar('HP', pc.state.hp, d.hp, pc.state.hp <= d.hp / 3 ? 'over' : ''),
-      bar('MP', pc.state.mp, d.mp, 'mp'),
-      states.length ? h('p', { class: 'hint' }, `状態：${states.join('、')}`) : null,
-      powers.length ? [h('h3', {}, special), h('ul', { class: 'plain powers' }, powers)] : null,
-      h('h3', {}, '持ち物'),
-      h('ul', { class: 'plain powers bag' }, bagRows(pc), h('li', { class: 'hint' }, `所持金 ${coins(s.world, pc.money ?? 0)}`))),
+  const { s, table } = st;
+  const mine = !table || table.myPid; // 見ているだけの人には、自分のPCの欄はない
+  const side = h('aside', { class: `window play-side${st.self ? ' up' : ''}`, id: 'play-side', 'aria-label': 'ステータス', ...(st.self ? { role: 'dialog', 'aria-modal': 'true' } : {}) },
+    h('div', { class: 'self-close' }, h('button', { type: 'button', class: 'btn small', id: 'btn-self-close', onclick: () => showSelf(false) }, '閉じる')),
+    table ? partyPanel(table, tableCtx()) : null,
+    mine ? selfPane(st.rules, s) : null,
+    scenePane(s, table?.myPid ?? null),
+    table ? talkPanel(table) : null,
+    worldPane(s, st.log),
     h('div', { class: 'sec' },
-      h('h3', {}, 'この場にいる者'),
-      npcs.length ? h('ul', { class: 'plain' }, npcs.map(({ def, rt }) => h('li', {}, def.name, ' ',
-        rt.tamed ? h('span', { class: 'pill good' }, '配下') : h('span', { class: `pill ${ATTITUDE[rt.attitude]?.[1] ?? ''}` }, attitudeName(def, rt.attitude)),
-        follows(s, def) ? [' ', h('span', { class: 'pill good' }, '同行中')] : null,
-        rt.hp < (def.statblock?.hp ?? 10) ? h('span', { class: 'meta' }, ` ${hurt(rt, def)}`) : null)))
-        : h('p', { class: 'hint' }, '誰もいない'),
-      h('h3', {}, '行ける場所'),
-      h('ul', { class: 'plain' }, exitsOf(s).filter((x) => x.open || x.hidden === false).map((x) => h('li', { class: x.open ? '' : 'closed' }, x.label, x.open ? '' : '（まだ通れない）'))),
-      clues.length ? [h('h3', {}, '見つけた手がかり'), h('ul', { class: 'plain clues' }, clues.map((id) => h('li', {}, allClues.find((c) => c.id === id)?.text ?? id)))] : null),
-    st.table ? talkPanel(st.table) : null,
-    h('div', { class: 'sec' },
-      h('h3', {}, 'あらすじ'),
-      h('p', { class: 'hint' }, s.summary || `行動が${SUMMARY_EVERY}回に達すると、GMがここにあらすじをまとめます。`),
       h('div', { class: 'row-actions' },
+        h('button', { type: 'button', class: 'btn small', 'aria-haspopup': 'dialog', onclick: () => soFar(s, st.log, table?.myPid ?? null) }, 'これまでのあらすじ'),
         h('button', { type: 'button', class: 'btn small', disabled: st.busy, onclick: () => openLobby() }, '冒険の一覧に戻る'))));
+  return [st.self ? h('div', { class: 'self-back', onclick: () => showSelf(false) }) : null, side];
+}
+
+/** 狭い画面で、自分の欄を下から出す・しまう。 */
+function showSelf(on) {
+  st.self = on;
+  render();
+  if (on) $('.play-side').scrollTop = 0;
+  $(on ? '#btn-self-close' : '#btn-self')?.focus({ preventScroll: true });
 }
 
 /** 卓の途中で別れた人の欄。その時点までの持ち物と記録を、登録票に戻す。 */
@@ -677,29 +669,38 @@ function pushLog(entry) {
   return i;
 }
 
+/** 1人用の行動を、処理中にする。中止に使う信号を返す。 */
+function begin(live) {
+  const ctl = new AbortController();
+  Object.assign(st, { busy: true, ctl, error: '', follow: true, live, liveSince: Date.now() });
+  letGo();
+  render();
+  return ctl;
+}
+/** 途中経過を出す。状態が変わったときだけ全体を描き直す。 */
+const progress = ({ state, ...x }) => { if (state) st.s = state; Object.assign(st.live, x); if (state) render(); else paintLive(); };
+
 async function submit() {
   const input = $('#act');
   const text = input?.value.trim();
   if (st.busy) return;
   if (!text) { needAction(); return; }
-  const rules = st.rules;
-  const ctl = new AbortController();
-  Object.assign(st, { busy: true, ctl, error: '', follow: true, live: { action: text, phase: 'GMが裁定しています…' } });
+  const { rules, sid } = st;
+  const typing = document.activeElement === input || document.activeElement?.id === 'btn-act';
   if (input) input.value = '';
-  render();
+  keepDraft(sid, { text: '', sent: { text, n: st.log.length } });
+  const ctl = begin({ action: text, phase: 'GMが裁定しています…' });
   showLast();
 
   const askChoice = (options, rolls) => askReroll(options, rolls, ctl.signal);
   let out;
   try {
-    out = await playTurn({
-      rules, data: st.data, gm: st.gm, s: st.s, log: st.log, text, signal: ctl.signal, askReroll: askChoice,
-      onProgress: ({ state, ...x }) => { if (state) st.s = state; Object.assign(st.live, x); render(); },
-    });
+    out = await playTurn({ rules, data: st.data, gm: st.gm, s: st.s, log: st.log, text, signal: ctl.signal, askReroll: askChoice, onProgress: progress });
   } catch (e) {
     Object.assign(st, { busy: false, ctl: null, live: null, error: `${e.message}${ctl.signal.aborted ? '書いた行動は、欄に戻してあります。' : ''}` });
+    giveBack(sid, text);
+    keepDraft(sid, { sent: null });
     render();
-    $('#act').value = text;
     ensureSeen($('.act-box .status.error'), true);
     return;
   }
@@ -708,16 +709,40 @@ async function submit() {
   for (const e of out.entries) pushLog(e);
   Object.assign(st, { ctl: null, live: null });
   await persist(start);
+  keepDraft(sid, { sent: null });
   st.busy = false;
   render();
+  // 続けて書けるように、欄へ戻す。指で触る画面では、文字盤が出て読めなくなるので戻さない
+  const next = $('#act');
+  if (typing && next && [document.body, null].includes(document.activeElement) && matchMedia('(hover: hover) and (pointer: fine)').matches) refocus(next);
   if (await summarize(st.gm, st.s, st.log)) { await persist(st.log.length); render(); }
+}
+
+/** 届かなかった描写だけを、もう一度頼む。裁定と結果は変えない。 */
+async function tellMore() {
+  const retell = st.s.untold.i;
+  const { untold: _u, narration: _n, ...entry } = st.log[retell];
+  const ctl = begin({ ...entry, retell, phase: 'GMが結果を描写しています…' });
+  try {
+    const out = await tellAgain({ rules: st.rules, data: st.data, gm: st.gm, s: st.s, log: st.log, signal: ctl.signal, onProgress: progress });
+    st.s = out.s;
+    st.log = out.log;
+    for (const e of out.entries) pushLog(e);
+    await persist(out.from);
+  } catch (e) { st.error = `描写は、まだ届いていません。${e.message}`; }
+  Object.assign(st, { busy: false, ctl: null, live: null });
+  render();
+  ensureSeen($('.act-box .status.error'), true);
 }
 
 async function wakeUp() {
   const s = st.s;
+  const narration = wakeLine(s, 'あなた', s.pc.state.conditions?.includes('dead'));
   wakeParty(s);
   const start = st.log.length;
-  pushLog({ type: 'system', narration: 'しばらくたってから、あなたは地面の上で目を覚ました。襲ってきた相手はもういない。体じゅうが痛い。' });
+  pushLog({ type: 'system', narration });
   await persist(start);
+  st.follow = true;
   render();
+  showLast();
 }

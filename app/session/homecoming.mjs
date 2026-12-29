@@ -249,6 +249,8 @@ export function createHome(env) {
 
   return {
     settle, view, get phase() { return H.phase; },
+    /** 登録票への持ち帰りが済み、待っているものも書きかけもない。 */
+    get done() { return H.phase === 'done' && !H.wrap?.busy && !this.editing; },
     /** 記録の手直しを始めていて、まだ保存していないか。 */
     get editing() { return !!H.edit && JSON.stringify(H.edit) !== JSON.stringify(draftOf(record() ?? {})); },
     /** 手直しの途中で離れようとしたとき。離れてよければ true。 */

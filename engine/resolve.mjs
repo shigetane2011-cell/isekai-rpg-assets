@@ -712,17 +712,31 @@ export function borrowable(rules, def, shownOnly = false) {
 /** 効果の相手になるPC。指定がなければ行動している本人。 */
 const recipient = (s, id) => (isParty(s) && s.pcs[id] && !s.pcs[id].away ? s.pcs[id] : s.pc);
 
-function roll(rules, label, effective, rng) {
+/** 判定を1つ振る。show は、画面がサイコロの札を読みやすく出すための控えで、解決にもAIへの文にも使わない（rollBy・rollOf）。 */
+function roll(rules, label, effective, rng, show = null) {
   const r = check(effective, rules.core.check, rng);
-  return { label, effective, dice: r.dice, total: r.total, margin: r.margin, success: r.success, critical: r.critical };
+  return { label, effective, dice: r.dice, total: r.total, margin: r.margin, success: r.success, critical: r.critical, ...(show ? { show: shown(show, effective) } : {}) };
 }
 
-/** 当てはまる特徴と持ち物の修正の合計。持ち物は、その技能に自動で付いている分を超えたところだけ足す（いちばん良い1つだけが効く）。 */
-function traitBonus(rules, pc, ids, skill, versusPc = false) {
+/** 控えの目標値の内訳から、0の修正を除く。足しても目標値に合わなければ、内訳ごと出さない。 */
+function shown({ base, mods = [], ...show }, effective) {
+  const list = mods.filter((m) => m?.v);
+  return list.length && base + list.reduce((n, m) => n + m.v, 0) === effective ? { ...show, base, mods: list } : show;
+}
+/** PCが振った判定の控え。tag は判定の種類、what は札に出す名前、base と mods [{ n: 訳, v: 値 }] は目標値の内訳。 */
+const rollBy = (s, pc, tag, what, base = null, mods = []) => ({ side: 'pc', ...(isParty(s) ? { by: pc.name || '名前なし' } : {}), tag, what, base, mods });
+/** PCでない者が振った判定の控え。値の内訳は、遊ぶ人が知らないことなので持たせない。 */
+const rollOf = (s, id, tag, what) => ({ side: s.npcs[id].tamed ? 'pet' : s.npcs[id].attitude === 'hostile' ? 'foe' : 'npc', by: npcDef(s, id).name, tag, what });
+
+/** 当てはまる特徴と持ち物の修正 [{ n: 名前, v: 値 }]。持ち物は、その技能に自動で付いている分を超えたところだけ足す（いちばん良い1つだけが効く）。 */
+function traitMods(rules, pc, ids, skill, versusPc = false) {
   const sit = new Map(situationalTraits(rules, pc).map((t) => [t.id, t]));
   return ids.map((id) => sit.get(id)).filter(Boolean)
-    .reduce((sum, t) => sum + (t.gear ? overAuto(rules, pc, skill, t.value) : (versusPc ? t.versusPc : null) ?? t.value), 0);
+    .map((t) => ({ n: t.name, v: t.gear ? overAuto(rules, pc, skill, t.value) : (versusPc ? t.versusPc : null) ?? t.value }));
 }
+const total = (mods) => mods.reduce((n, m) => n + m.v, 0);
+/** 当てはまる特徴と持ち物の修正の合計。 */
+const traitBonus = (...args) => total(traitMods(...args));
 
 /**
  * この行動で動いた品とお金を控える（s.touched）。直後の描写がもう一度同じ増減を提案しても、二重には効かせないため。
@@ -854,11 +868,11 @@ function pcConsciousness(rules, s, pc, res, rng, by = null) {
   }
   if (hp <= -2 * max) { fall('dead'); return; }
   if (hp <= -max) {
-    const r = roll(rules, `${whose(s, pc)}死亡判定（体力）`, ht + checkBonus(rules, pc, 'survive'), rng);
+    const r = roll(rules, `${whose(s, pc)}死亡判定（体力）`, ht + checkBonus(rules, pc, 'survive'), rng, rollBy(s, pc, 'survive', '命をつなぐ（体力）', ht, [{ n: '特徴', v: checkBonus(rules, pc, 'survive') }]));
     res.rolls.push(r);
     if (!r.success) { fall('dead'); return; }
   }
-  const r = roll(rules, `${whose(s, pc)}意識判定（体力）`, ht + checkBonus(rules, pc, 'awake'), rng);
+  const r = roll(rules, `${whose(s, pc)}意識判定（体力）`, ht + checkBonus(rules, pc, 'awake'), rng, rollBy(s, pc, 'awake', '気を保つ（体力）', ht, [{ n: '特徴', v: checkBonus(rules, pc, 'awake') }]));
   res.rolls.push(r);
   if (!r.success) fall('unconscious');
 }
@@ -894,13 +908,15 @@ function pcDefend(rules, s, pc, ranged, res, rng, { modifier = 0, dodgeOnly = fa
   if (!ranged && !dodgeOnly && prof.parry !== null) options.push(['受け', prof.parry]);
   if (!dodgeOnly && prof.block !== null) options.push(['盾防御', prof.block]);
   const [label, value] = options.sort((a, b) => b[1] - a[1])[0];
-  let r = roll(rules, `${whose(s, pc)}防御（${label}）`, value + (pc.state.stance?.defense ?? 0) + modifier, rng);
+  const stance = pc.state.stance?.defense ?? 0;
+  const tag = { 回避: 'dodge', 受け: 'parry', 盾防御: 'block' }[label];
+  let r = roll(rules, `${whose(s, pc)}防御（${label}）`, value + stance + modifier, rng, rollBy(s, pc, tag, label, value, [{ n: '守りの構え', v: stance }, { n: '力', v: modifier }]));
   res.rolls.push(r);
   if (!r.success) {
     const re = ownedEffect(rules, pc, 'reroll').find((x) => x.eff.scope === 'defense' && usesLeft(pc, x.def.id, x.eff) > 0);
     if (re) {
       markUsed(pc, re.def.id);
-      const again = roll(rules, `${subject(s, pc)}${re.def.name}で防御を振り直し`, r.effective, rng);
+      const again = roll(rules, `${subject(s, pc)}${re.def.name}で防御を振り直し`, r.effective, rng, rollBy(s, pc, tag, `${re.def.name}で振り直し`));
       res.rolls.push(again);
       r = betterRoll(r, again);
     }
@@ -941,7 +957,7 @@ function ache(rules, s, pc, dmg, res, rng) {
   let value = -Math.max(0, Math.min(dmg, c.painPenaltyMax) - checkBonus(rules, pc, 'pain'));
   let dazed = false;
   if (dmg > max * c.majorWoundRatio) {
-    const r = roll(rules, `${whose(s, pc)}重傷の朦朧判定（体力）`, ht + checkBonus(rules, pc, 'stun'), rng);
+    const r = roll(rules, `${whose(s, pc)}重傷の朦朧判定（体力）`, ht + checkBonus(rules, pc, 'stun'), rng, rollBy(s, pc, 'stun', '大けがに耐える（体力）', ht, [{ n: '特徴', v: checkBonus(rules, pc, 'stun') }]));
     res.rolls.push(r);
     if (!r.success) { value = c.stunPenalty; dazed = true; }
   }
@@ -962,7 +978,7 @@ function woundNpc(rules, s, id, raw, location, res, rng, opts) {
   const max = npcMaxHp(rules, def);
   rt.pain = Math.max(rt.pain ?? 0, Math.min(dmg, c.painPenaltyMax));
   if (dmg > max * c.majorWoundRatio) {
-    const r = roll(rules, `${def.name}の朦朧判定（体力）`, npcValue(rules, s, id, 'ht'), rng);
+    const r = roll(rules, `${def.name}の朦朧判定（体力）`, npcValue(rules, s, id, 'ht'), rng, rollOf(s, id, 'stun', '大けがに耐える'));
     res.rolls.push(r);
     if (!r.success) { rt.stunned = Math.max(rt.stunned ?? 0, 1); res.notes.push(`${def.name}は大けがで朦朧としている`); }
   }
@@ -981,12 +997,14 @@ function misled(rules, s, id, { res, rng }) {
   const st = s.pcs[id].state.stance;
   if (!st?.guard) return null;
   if (!st.see) return `${s.pcs[id].name}は${st.guard}のうちにあって、手が届かなかった`;
-  const a = roll(rules, `${whose(s, s.pc)}見分け（${ATTR_LABEL(rules, s.pc, st.see.skill)}）`, baseValue(rules, s.pc, st.see.skill), rng);
+  const a = roll(rules, `${whose(s, s.pc)}見分け（${ATTR_LABEL(rules, s.pc, st.see.skill)}）`, baseValue(rules, s.pc, st.see.skill), rng, rollBy(s, s.pc, 'see', `見分け（${ATTR_LABEL(rules, s.pc, st.see.skill)}）`));
   res.rolls.push(a);
   if (!st.see.against) return a.success ? null : `${s.pcs[id].name}の${st.guard}を見破れなかった`;
-  const b = roll(rules, `${s.pcs[id].name}の${st.guard}（${ATTR_LABEL(rules, s.pc, st.see.against)}）`, pcValue(rules, s.pcs[id], st.see.against), rng);
+  const b = roll(rules, `${s.pcs[id].name}の${st.guard}（${ATTR_LABEL(rules, s.pc, st.see.against)}）`, pcValue(rules, s.pcs[id], st.see.against), rng, rollBy(s, s.pcs[id], 'oppose', `${st.guard}（${ATTR_LABEL(rules, s.pc, st.see.against)}）`));
   res.rolls.push(b);
-  return a.success && (!b.success || a.margin > b.margin) ? null : `${s.pcs[id].name}の${st.guard}を見破れなかった`;
+  const seen = a.success && (!b.success || a.margin > b.margin);
+  b.show.won = !seen;
+  return seen ? null : `${s.pcs[id].name}の${st.guard}を見破れなかった`;
 }
 
 /** 配下にした魔物の手番。敵対する相手を1体ずつ攻撃する。 */
@@ -995,11 +1013,11 @@ function allyTurns(rules, s, res, rng) {
     const atk = def.statblock?.attacks?.[0];
     const foe = presentNpcs(s).find((n) => n.rt.attitude === 'hostile' && !n.rt.tamed);
     if (!atk || !foe) continue;
-    const a = roll(rules, `配下の${def.name}の${atk.name}`, atk.skill, rng);
+    const a = roll(rules, `配下の${def.name}の${atk.name}`, atk.skill, rng, rollOf(s, id, 'attack', atk.name));
     res.rolls.push(a);
     let hit = a.success;
     if (hit && a.critical !== 'success') {
-      const d = roll(rules, `${foe.def.name}の回避`, npcValue(rules, s, foe.id, 'dodge'), rng);
+      const d = roll(rules, `${foe.def.name}の回避`, npcValue(rules, s, foe.id, 'dodge'), rng, rollOf(s, foe.id, 'dodge', '回避'));
       res.rolls.push(d);
       hit = !d.success;
     }
@@ -1042,7 +1060,7 @@ function hostileTurns(rules, s, res, rng) {
     if (!atk || !targets.length) continue;
     const { id: tid, pc } = pickTarget(rt, targets, rng);
     delete rt.drawn;
-    const a = roll(rules, `${def.name}の${atk.name}${isParty(s) ? `（${pc.name}へ）` : ''}`, atk.skill - (rt.pain ?? 0) + (rt.crippled ? rules.core.combat.crippled.attack : 0), rng);
+    const a = roll(rules, `${def.name}の${atk.name}${isParty(s) ? `（${pc.name}へ）` : ''}`, atk.skill - (rt.pain ?? 0) + (rt.crippled ? rules.core.combat.crippled.attack : 0), rng, rollOf(s, id, 'attack', `${atk.name}${isParty(s) ? `（${pc.name}へ）` : ''}`));
     delete rt.pain;
     res.rolls.push(a);
     const act = { npc: id, attack: atk.name, hit: false, damage: 0, ...(isParty(s) ? { target: tid } : {}) };
@@ -1125,34 +1143,36 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null) {
   // 欠点の衝動：失敗すると、その行動はとれない
   for (const id of reroll ? [] : adj.urges ?? []) {
     const u = urgeTraits(rules, pc).find((t) => t.id === id);
-    const r = roll(rules, `${whose(s, pc)}${u.name}の衝動（${ATTR_NAME[u.check]}）`, baseValue(rules, pc, u.check) + u.modifier + checkBonus(rules, pc, 'urge'), rng);
+    const r = roll(rules, `${whose(s, pc)}${u.name}の衝動（${ATTR_NAME[u.check]}）`, baseValue(rules, pc, u.check) + u.modifier + checkBonus(rules, pc, 'urge'), rng,
+      rollBy(s, pc, 'urge', `「${u.name}」の衝動（${ATTR_NAME[u.check]}）`, baseValue(rules, pc, u.check), [{ n: u.name, v: u.modifier }, { n: '特徴', v: checkBonus(rules, pc, 'urge') }]));
     res.rolls.push(r);
     if (!r.success) { Object.assign(res, { urgeFailed: id, urgeName: u.name, urgeThen: u.onFail ?? null, outcome: 'urge' }); break; }
   }
   // PC同士で交わした破れない契約に背くには、意志−6の判定に勝たなければならない
   if (adj.breaksPact && !res.urgeFailed && !reroll) {
-    const r = roll(rules, `${whose(s, pc)}契約に背く意志`, derivedValues(rules, pc).will - 6, rng);
+    const r = roll(rules, `${whose(s, pc)}契約に背く意志`, derivedValues(rules, pc).will - 6, rng, rollBy(s, pc, 'pact', '契約に背く（意志）', derivedValues(rules, pc).will, [{ n: '破れない契約', v: -6 }]));
     res.rolls.push(r);
     if (!r.success) { res.urgeFailed = 'pact'; res.outcome = 'urge'; }
   }
 
-  // 自分の行動の判定。転生技能の後押しと反動を足し、振り直しならその結果と比べて良い方を採る
-  const mainRoll = (what, effective) => {
+  // 自分の行動の判定。転生技能の後押しと反動を足し、振り直しならその結果と比べて良い方を採る。base と mods は、技能値とそこに足す修正
+  const mainRoll = (what, base, mods, tag, name) => {
     const label = `${whose(s, pc)}${what}`;
-    const eff = effective + rollMod(pc) + (res.boost?.eff.bonus ?? 0);
+    const eff = base + total(mods) + rollMod(pc) + (res.boost?.eff.bonus ?? 0);
+    const show = rollBy(s, pc, tag, name, base, [...mods, ...(pc.state.marks ?? []).map((m) => ({ n: m.name, v: m.mods.roll ?? 0 })), { n: res.boost?.name, v: res.boost?.eff.bonus ?? 0 }]);
     let r;
     if (reroll?.force) r = { ...reroll.best, success: true, critical: null, margin: 0, forced: true };
     else {
-      r = roll(rules, label, eff, rng);
-      if (reroll) { const again = r; res.rolls.push(reroll.best); r = betterRoll(reroll.best, again); res.rolls.push({ ...again, label: `${label}（振り直し）` }); }
+      r = roll(rules, label, eff, rng, show);
+      if (reroll) { const again = r; res.rolls.push(reroll.best); r = betterRoll(reroll.best, again); res.rolls.push({ ...again, label: `${label}（振り直し）`, show: { ...again.show, what: `${name}（振り直し）` } }); }
     }
     if (!reroll || reroll.force) res.rolls.push(r);
     res.mainRoll = r;
     return r;
   };
   // 相手の抵抗・対抗の判定。振り直しでは、相手の出目は前のものを使う
-  const opposedRoll = (label, effective) => {
-    const r = reroll?.opposed ?? roll(rules, label, effective, rng);
+  const opposedRoll = (label, effective, show) => {
+    const r = reroll?.opposed ?? roll(rules, label, effective, rng, show);
     res.rolls.push(r);
     res.opposedRoll = r;
     return r;
@@ -1255,7 +1275,7 @@ function applyBacklash(rules, s, p, ok, { res, rng }) {
   const b = p.eff.backlash;
   if (!b || (b.onFail && ok)) return;
   if (b.check) {
-    const r = roll(rules, `${whose(s, s.pc)}${p.name}の反動（${ATTR_NAME[b.check]}）`, baseValue(rules, s.pc, b.check), rng);
+    const r = roll(rules, `${whose(s, s.pc)}${p.name}の反動（${ATTR_NAME[b.check]}）`, baseValue(rules, s.pc, b.check), rng, rollBy(s, s.pc, 'backlash', `「${p.name}」の反動（${ATTR_NAME[b.check]}）`));
     res.rolls.push(r);
     if (r.success) return;
   }
@@ -1278,13 +1298,19 @@ function showSkill(s, id) {
   if (isParty(s) && id && !ATTR_IDS.includes(id) && !s.pc.state.shown?.includes(id)) s.pc.state.shown = [...(s.pc.state.shown ?? []), id];
 }
 
+/** 対抗・抵抗で、振った側が上回ったかを控えて返す（出目は成功でも、成功度で負けることがあるため）。 */
+function beat(r, won) {
+  if (r.show) r.show = { ...r.show, won };
+  return won;
+}
+
 /** PCの抵抗。複数あれば、いちばん高いもので抵抗する。必ず成功する力でも、PCには抵抗の余地がある。 */
 function pcResists(rules, s, id, what, r, { opposedRoll, res }, kinds = []) {
   if (r?.critical === 'success') return false;
   const pc = s.pcs[id];
   const [how, value] = [what].flat().map((w) => [w, pcValue(rules, pc, w) + (w === 'dodge' ? 0 : resistBonus(rules, pc, kinds.filter((k) => k !== 'mind' || w === 'will')))]).sort((a, b) => b[1] - a[1])[0];
-  const d = opposedRoll(`${pc.name}の抵抗（${ATTR_LABEL(rules, pc, how)}）`, value + (res.boost?.eff.pc?.defense ?? 0));
-  return how === 'dodge' ? d.success : d.success && (!r || d.margin >= r.margin);
+  const d = opposedRoll(`${pc.name}の抵抗（${ATTR_LABEL(rules, pc, how)}）`, value + (res.boost?.eff.pc?.defense ?? 0), rollBy(s, pc, how === 'dodge' ? 'dodge' : 'resist', how === 'dodge' ? '回避' : `抵抗（${ATTR_LABEL(rules, pc, how)}）`));
+  return beat(d, how === 'dodge' ? d.success : d.success && (!r || d.margin >= r.margin));
 }
 
 /** 相手の抵抗。敏捷な回避は成功すれば防げ、意志や体力は成功度で上回れば防げる。 */
@@ -1293,8 +1319,9 @@ function resists(rules, s, npcId, what, r, ctx, kinds = ['mind']) {
   const { opposedRoll, res } = ctx;
   if (what === 'none' || r?.forced || r?.critical === 'success' || res.boost?.eff.sure) return false;
   const master = s.clash && s.npcs[npcId].tamed && s.npcs[npcId].tamer !== s.actor ? s.pcs[s.npcs[npcId].tamer] : null; // ほかのPCの配下は、主人の意志で抵抗する
-  const d = opposedRoll(`${npcDef(s, npcId).name}の抵抗（${master ? `主人の${ATTR_NAME.will}` : what === 'dodge' ? '回避' : ATTR_NAME[what]}）`, master ? derivedValues(rules, master).will : npcValue(rules, s, npcId, what));
-  return what === 'dodge' ? d.success : d.success && (!r || d.margin >= r.margin);
+  const d = opposedRoll(`${npcDef(s, npcId).name}の抵抗（${master ? `主人の${ATTR_NAME.will}` : what === 'dodge' ? '回避' : ATTR_NAME[what]}）`, master ? derivedValues(rules, master).will : npcValue(rules, s, npcId, what),
+    rollOf(s, npcId, what === 'dodge' ? 'dodge' : 'resist', master ? '抵抗（主人の意志）' : what === 'dodge' ? '回避' : `抵抗（${ATTR_NAME[what]}）`));
+  return beat(d, what === 'dodge' ? d.success : d.success && (!r || d.margin >= r.margin));
 }
 
 /** 呪いを解く試み。成功すれば欠点が消え、品はただの物になる。失敗したら、一晩休むまでやり直せない。 */
@@ -1341,21 +1368,22 @@ function resolveKind(rules, s, adj, ctx) {
     const c = adj.check;
     const foe = adj.kind === 'contest' && isPc(s, c.opponent.npc) ? c.opponent.npc : null;
     const charm = foe ? 0 : reactionTo(rules, pc, c.skill);
-    const r = mainRoll(`${ATTR_LABEL(rules, pc, c.skill)}判定${gearNote(rules, pc, c.skill)}${charm ? `（印象${signed(charm)}）` : ''}`, baseValue(rules, pc, c.skill) + c.modifier + charm + traitBonus(rules, pc, c.appliedTraits, c.skill, !!foe) + (adj.lift ? LIFT_PENALTY : 0));
+    const r = mainRoll(`${ATTR_LABEL(rules, pc, c.skill)}判定${gearNote(rules, pc, c.skill)}${charm ? `（印象${signed(charm)}）` : ''}`, baseValue(rules, pc, c.skill),
+      [{ v: c.modifier }, { n: '印象', v: charm }, ...traitMods(rules, pc, c.appliedTraits, c.skill, !!foe), { n: '呪いを解く', v: adj.lift ? LIFT_PENALTY : 0 }], 'act', `${ATTR_LABEL(rules, pc, c.skill)}${gearNote(rules, pc, c.skill)}`);
     useUp(rules, s, c.appliedTraits, c.skill, res);
     showSkill(s, c.skill);
     if (foe) {
       const scare = ['intimidation', 'interrogation'].includes(c.skill) ? ['fear'] : [];
       const his = new Map(situationalTraits(rules, s.pcs[foe]).map((t) => [t.id, t]));
       const own = (c.opponent.appliedTraits ?? []).filter((id) => !his.get(id)?.against?.some((k) => scare.includes(k))); // 恐怖への強さ弱さは、下で自動に足す
-      const r2 = opposedRoll(`${s.pcs[foe].name}の${ATTR_LABEL(rules, s.pcs[foe], c.opponent.skill)}`, pcValue(rules, s.pcs[foe], c.opponent.skill) + resistBonus(rules, s.pcs[foe], scare) + traitBonus(rules, s.pcs[foe], own, c.opponent.skill, true) + (res.boost?.eff.pc?.defense ?? 0));
-      res.outcome = r.success && (!r2.success || r.margin > r2.margin) ? 'success' : 'failure';
+      const r2 = opposedRoll(`${s.pcs[foe].name}の${ATTR_LABEL(rules, s.pcs[foe], c.opponent.skill)}`, pcValue(rules, s.pcs[foe], c.opponent.skill) + resistBonus(rules, s.pcs[foe], scare) + traitBonus(rules, s.pcs[foe], own, c.opponent.skill, true) + (res.boost?.eff.pc?.defense ?? 0),
+        rollBy(s, s.pcs[foe], 'oppose', ATTR_LABEL(rules, s.pcs[foe], c.opponent.skill)));
+      res.outcome = beat(r2, !(r.success && (!r2.success || r.margin > r2.margin))) ? 'failure' : 'success';
       if (res.outcome === 'success') winContest(rules, s, foe, c, res);
     } else if (adj.kind === 'contest' && !(r.success && (r.forced || res.boost?.eff.sure))) {
       const o = c.opponent;
-      const r2 = opposedRoll(`${npcDef(s, o.npc).name}の${ATTR_LABEL(rules, pc, o.skill)}`, npcValue(rules, s, o.npc, o.skill));
-      const win = r.success && (!r2.success || r.margin > r2.margin);
-      res.outcome = win ? 'success' : 'failure';
+      const r2 = opposedRoll(`${npcDef(s, o.npc).name}の${ATTR_LABEL(rules, pc, o.skill)}`, npcValue(rules, s, o.npc, o.skill), rollOf(s, o.npc, 'oppose', ATTR_LABEL(rules, pc, o.skill)));
+      res.outcome = beat(r2, !(r.success && (!r2.success || r.margin > r2.margin))) ? 'failure' : 'success';
     } else {
       res.outcome = r.success ? 'success' : 'failure';
     }
@@ -1386,9 +1414,9 @@ function resolveKind(rules, s, adj, ctx) {
     const hl = rules.core.combat.hitLocations.find((h) => h.id === a.location);
     const foe = isPc(s, a.target) ? a.target : null;
     if (a.draw && !wear(rules, pc, w.id)) res.notes.push(`${w.name}に持ち替えた${a.slow ? `（命中${signed(DRAW_PENALTY)}）` : ''}`);
-    const r = mainRoll(`${w.name}${a.thrown ? 'を投げて' : 'で'}攻撃（${hl.name}）`, weaponValue(rules, pc, w, prof.derived, a.thrown) + a.modifier + hl.modifier + (a.slow ? DRAW_PENALTY : 0)
-      + traitBonus(rules, pc, a.appliedTraits ?? [], a.thrown ? w.throwSkill : w.skill, !!foe) + (a.maneuver === 'all_out_hit' ? rules.core.combat.allOutAttackHit : 0)
-      + (w.ranged || a.thrown ? (pc.state.marks ?? []).reduce((n, m) => n + (m.mods.aim ?? 0), 0) : 0));
+    const r = mainRoll(`${w.name}${a.thrown ? 'を投げて' : 'で'}攻撃（${hl.name}）`, weaponValue(rules, pc, w, prof.derived, a.thrown),
+      [{ v: a.modifier }, { n: `${hl.name}を狙う`, v: hl.modifier }, { n: '持ち替え', v: a.slow ? DRAW_PENALTY : 0 }, ...traitMods(rules, pc, a.appliedTraits ?? [], a.thrown ? w.throwSkill : w.skill, !!foe),
+        { n: '捨て身', v: a.maneuver === 'all_out_hit' ? rules.core.combat.allOutAttackHit : 0 }, { n: '狙い', v: w.ranged || a.thrown ? (pc.state.marks ?? []).reduce((n, m) => n + (m.mods.aim ?? 0), 0) : 0 }], 'attack', `${w.name}${a.thrown ? 'を投げる' : 'で攻撃'}${a.location === 'torso' ? '' : `（${hl.name}）`}`);
     if (a.maneuver.startsWith('all_out')) pc.state.stance = { ...(pc.state.stance ?? {}), open: true };
     provoke(s, a.target);
     showSkill(s, a.thrown ? w.throwSkill : w.skill);
@@ -1403,7 +1431,7 @@ function resolveKind(rules, s, adj, ctx) {
         const ev = defended ? null : autoEvade(rules, s.pcs[foe], true);
         if (ev) { res.notes.push(`${s.pcs[foe].name}の「${ev}」が自動でかわした`); defended = true; }
       } else if (r.critical !== 'success' && !r.forced && !res.boost?.eff.sure) {
-        defended = opposedRoll(`${npcDef(s, a.target).name}の回避`, npcValue(rules, s, a.target, 'dodge')).success;
+        defended = opposedRoll(`${npcDef(s, a.target).name}の回避`, npcValue(rules, s, a.target, 'dodge'), rollOf(s, a.target, 'dodge', '回避')).success;
       }
       if (defended) res.outcome = 'defended';
       else {
@@ -1420,8 +1448,9 @@ function resolveKind(rules, s, adj, ctx) {
   } else if (adj.kind === 'spell') {
     const sp = adj.spell;
     const sc = rules.core.magic.scales.find((x) => x.id === sp.scale);
-    const r = mainRoll(`${skillDef(rules, pc, sp.school).name}（${sc.name}）`, baseValue(rules, pc, sp.school) + sc.modifier + (sp.area ? rules.core.magic.areaModifier : 0) + sp.modifier
-      + traitBonus(rules, pc, sp.appliedTraits ?? [], sp.school) + (adj.lift ? LIFT_PENALTY : 0));
+    const r = mainRoll(`${skillDef(rules, pc, sp.school).name}（${sc.name}）`, baseValue(rules, pc, sp.school),
+      [{ n: `規模は${sc.name}`, v: sc.modifier }, { n: '範囲に広げる', v: sp.area ? rules.core.magic.areaModifier : 0 }, { v: sp.modifier }, ...traitMods(rules, pc, sp.appliedTraits ?? [], sp.school), { n: '呪いを解く', v: adj.lift ? LIFT_PENALTY : 0 }],
+      'act', `${skillDef(rules, pc, sp.school).name}（${sc.name}）`);
     useUp(rules, s, sp.appliedTraits ?? [], sp.school, res);
     const cost = r.success ? sc.mp : Math.ceil(sc.mp * rules.core.magic.failureMpRatio);
     pc.state.mp -= cost;
@@ -1449,7 +1478,7 @@ function resolveKind(rules, s, adj, ctx) {
       // 範囲に効かせたら、その場の敵すべてが対象になる
       const all = [sp.target, ...(sp.area ? presentNpcs(s).filter((n) => ['hostile', 'unfriendly'].includes(n.rt.attitude) && !n.rt.tamed).map((n) => n.id) : [])].filter((id, i, l) => l.indexOf(id) === i);
       const dr = sp.form === 'attack' ? rollDice(sc.damage, rng) : null;
-      const own = (label, effective) => { const x = roll(rules, label, effective, rng); res.rolls.push(x); return x; };
+      const own = (label, effective, show) => { const x = roll(rules, label, effective, rng, show); res.rolls.push(x); return x; };
       for (const id of all) provoke(s, id);
       let first = null;
       for (const [i, id] of all.entries()) {
@@ -1646,7 +1675,7 @@ function restPc(rules, s, pc, night, res, rng) {
   // 悪夢・不眠：よく眠れなかった夜は、戻る量が半分になる
   const poor = new Set();
   for (const { def, eff } of night ? ownedEffect(rules, pc, 'restless') : []) {
-    const r = roll(rules, `${whose(s, pc)}${def.name}（${ATTR_NAME[eff.check]}）`, d[eff.check], rng);
+    const r = roll(rules, `${whose(s, pc)}${def.name}（${ATTR_NAME[eff.check]}）`, d[eff.check], rng, rollBy(s, pc, 'sleep', `${def.name}（${ATTR_NAME[eff.check]}）`));
     res.rolls.push(r);
     if (!r.success) { poor.add(eff.lose); res.notes.push(`${subject(s, pc)}${def.name}のせいで、よく眠れなかった`); }
   }
@@ -1700,7 +1729,7 @@ function resolvePower(rules, s, use, ctx) {
     const base = ATTR_IDS.includes(eff.skill) ? d[eff.skill] : Math.max(playValue(rules, pc, eff.skill) ?? -Infinity, d.iq - 2);
     showSkill(s, eff.skill);
     const healthy = eff.healthyPenalty && s.npcs[use.target] && s.npcs[use.target].hp * 2 > npcMaxHp(rules, npcDef(s, use.target)) ? eff.healthyPenalty : 0;
-    r = mainRoll(`${p.name}（${ATTR_LABEL(rules, pc, eff.skill)}）`, base + (eff.modifier ?? 0) + healthy + use.modifier);
+    r = mainRoll(`${p.name}（${ATTR_LABEL(rules, pc, eff.skill)}）`, base, [{ n: p.name, v: eff.modifier ?? 0 }, { n: '相手に余力がある', v: healthy }, { v: use.modifier }], 'act', `${p.name}（${ATTR_LABEL(rules, pc, eff.skill)}）`);
   }
   const harmful = vs.onSuccess.some((x) => HARMFUL.includes(x.kind));
   if (harmful) for (const id of targets) provoke(s, id);
@@ -1809,8 +1838,9 @@ function enterLocation(rules, s, res, rng) {
     if (s.triggeredHazards.includes(hz.id)) continue;
     s.triggeredHazards.push(hz.id);
     const id = hz.check?.skill ?? 'per';
-    const v = (baseValue(rules, s.pc, id) ?? (derivedValues(rules, s.pc)[skillDef(rules, s.pc, id)?.attr] ?? 10) - 5) + (hz.check?.modifier ?? 0) + checkBonus(rules, s.pc, 'hazard') + resistBonus(rules, s.pc, hz.kinds);
-    const r = roll(rules, `${hz.text}（${whose(s, s.pc)}${ATTR_LABEL(rules, s.pc, id)}）`, v, rng);
+    const base = baseValue(rules, s.pc, id) ?? (derivedValues(rules, s.pc)[skillDef(rules, s.pc, id)?.attr] ?? 10) - 5;
+    const mods = [{ n: '場所', v: hz.check?.modifier ?? 0 }, { n: '特徴', v: checkBonus(rules, s.pc, 'hazard') }, { n: '耐性', v: resistBonus(rules, s.pc, hz.kinds) }];
+    const r = roll(rules, `${hz.text}（${whose(s, s.pc)}${ATTR_LABEL(rules, s.pc, id)}）`, base + total(mods), rng, rollBy(s, s.pc, 'hazard', `${hz.text}（${ATTR_LABEL(rules, s.pc, id)}）`, base, mods));
     res.rolls.push(r);
     res.hazards.push({ id: hz.id, text: hz.text, success: r.success });
     if (!r.success) applyScenarioEffects(rules, s, hz.onFail ?? [], res, rng, hz.kinds);

@@ -1,12 +1,11 @@
 // AI GM に渡すプロンプトの組み立てと、返答の読み取り（docs/ai-gm.md の実装）。
 // ブラウザ・Node 両対応。将来サーバーへ移すときも、このファイルはそのまま使う。
-import { derivedValues, skillValue, skillDef, detailText } from '../../engine/points.mjs';
+import { derivedValues, skillDef, detailText } from '../../engine/points.mjs';
 import { currentLocation, presentNpcs, exitsOf, follows, situationalTraits, urgeTraits, pcCombat, borrowable, isParty, partyOf, pvpHere, standing, playValue, hasHostile } from '../../engine/resolve.mjs';
 import { witnessed, metPeople, pastOf, lineOf, toldTo, matesOf } from '../../engine/chronicle.mjs';
 import { gearFacts, relicItem, lostRelics, cursesOf, isGoods, coins } from '../../engine/gear.mjs';
 import { powersOf, costLine, markLine, ownedEffect, gmUses } from '../../engine/powers.mjs';
 
-const ATTR_NAME = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
 const ATTITUDE_NAME = { hostile: '敵対', unfriendly: '威嚇・冷淡', neutral: '中立', favorable: '好意的', friendly: '友好的' };
 export const EFFECTS_MARK = '===効果===';
 

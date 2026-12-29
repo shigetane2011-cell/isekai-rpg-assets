@@ -12,7 +12,8 @@ import { incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { worldNews, lineOf, lastLine } from '../../engine/chronicle.mjs';
 import { makerSeen } from '../adapters/store.mjs';
 import { clashNeeds, stepClash, judgeClash, dropMoves, sealOf, STEP_LABEL } from './clash.mjs';
-import { playTurn, summarize } from './turn.mjs';
+import { playTurn, tellAgain, summarize } from './turn.mjs';
+import { outcomeOf, wakeLine } from './outcome.mjs';
 import { resultLines } from './prompts.mjs';
 
 const LEASE_MS = 60000;
@@ -451,18 +452,30 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
       return withTurn(own ? '手番を終えています' : '手番を飛ばしています', (cur) => {
         const s = cur.state;
         if (!canAct(t.rules, s, id)) return null;
+        const was = structuredClone(s);
         const res = passTurn(t.rules, s, id);
         const texts = runEvents(t.rules, s, res);
         if (texts.length) s.pendingGmTexts = [...(s.pendingGmTexts ?? []), ...texts];
         const name = s.pcs[id].name || '名前なし';
         const entries = [{
           type: 'pass', pid: id, who: name, narration: own ? `${name}は様子を見た。` : `${name}の手番を飛ばした（${myName()}が進めた）。`,
-          rolls: res.rolls, resultText: resultLines(t.rules, s, {}, { ...res, rolls: [] }).join(' ／ '),
+          rolls: res.rolls, resultText: resultLines(t.rules, s, {}, { ...res, rolls: [] }).join(' ／ '), outcome: outcomeOf(t.rules, was, s, {}, res),
         }];
         if (s.ending && !cur.log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });
         return { s, entries };
       });
     },
+
+    /** 届かなかった描写だけを、もう一度頼む。 */
+    tell: () => withTurn('描写をもう一度頼んでいます', (cur, signal) => {
+      const i = cur.state.untold?.i;
+      if (i === undefined) return null;
+      t.busy.live = true;
+      t.live = { ...cur.log[i], retell: i, untold: null, narration: '', phase: 'GMが結果を描写しています…' };
+      changed();
+      return tellAgain({ rules: t.rules, data, gm, s: cur.state, log: cur.log, signal, onProgress: (x) => { Object.assign(t.live, x); changed(); } })
+        .catch((e) => { throw { code: 'cancelled', message: `描写は、まだ届いていません。${e.message}` }; }); // 描写だけのことなので、ほかの行動の解決は止めない
+    }),
 
     /** 控室の全員で冒険を始める。 */
     start: () => withTurn('冒険を始めています', (cur) => {
@@ -525,8 +538,9 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
       const all = s.status === 'down';
       if (s.clash || (!all && (standing(s.pcs[id]) || hasHostile(setActor(s, id))))) return null;
       const names = partyOf(s).filter((x) => (all || x.id === id) && !standing(x.pc)).map((x) => x.pc.name || '名前なし').join('と');
+      const line = wakeLine(s, names);
       wakeParty(s, all ? null : [id]);
-      return { s, entries: [{ type: 'system', narration: all ? `${names}は、しばらくたってから地面の上で目を覚ました。襲ってきた相手はもういない。体じゅうが痛い。` : `${names}は息を吹き返し、目を開けた。体はすっかり冷えている。` }] };
+      return { s, entries: [{ type: 'system', narration: all ? line : `${names}は息を吹き返し、目を開けた。体はすっかり冷えている。` }] };
     }),
 
     /** 自分だけが知る行動を、みんなに明かす。 */
