@@ -73,9 +73,9 @@ export function differing(a, b) {
   return [only(a), only(b)];
 }
 
-/** 中身の指紋。保存してある版と同じかどうかを、丸ごと控えずに見分ける。 */
+/** 中身の指紋。保存してある版と同じかどうかを、丸ごと控えずに見分ける。欄の並びだけの違いは、同じとみなす。 */
 export function printOf(data) {
-  const s = JSON.stringify(data);
+  const s = JSON.stringify(data, (_, v) => (plain(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
   let [a, b] = [0x811c9dc5, 0x1b873593];
   for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995); }
   return `${s.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
