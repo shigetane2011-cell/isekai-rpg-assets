@@ -10,25 +10,25 @@ import { nameNow } from '../../engine/chronicle.mjs';
 import { hurt, markText, peril, minus, attitudeName } from './outcome.mjs';
 
 // ---------- 書きかけ ----------
-// { text: 欄の文, asked: 文を戻し終えた聞き返しの時刻, given: そのとき戻した文, sent: GMに渡して、まだ記録になっていない行動 { text, n: 送ったときの記録の数 } }
+// { text: 欄の文, asked: 文を戻し終えた聞き返しの時刻, given: そのとき戻した文, sent: GMに渡して、まだ記録になっていない行動 { text, n: 送ったときの記録の数 }, aside: 対決が始まって解決しなかったので、文を戻し終えた行動のid }
 
 const KEY = (sid) => `isekai-trpg.draft.${sid}`;
 let draft = { sid: null };
-function draftOf(sid) {
+export function draftOf(sid) {
   if (draft.sid !== sid) {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(KEY(sid)) ?? 'null'); } catch { /* 読めなければ、書きかけはないものとする */ }
-    draft = { text: '', asked: null, given: null, sent: null, ...saved, sid };
+    draft = { text: '', asked: null, given: null, sent: null, aside: null, ...saved, sid };
   }
   return draft;
 }
 export function keepDraft(sid, patch) {
   const { sid: _sid, ...rest } = Object.assign(draftOf(sid), patch);
   try {
-    if (rest.text || rest.asked || rest.sent) localStorage.setItem(KEY(sid), JSON.stringify(rest)); else localStorage.removeItem(KEY(sid));
+    if (rest.text || rest.asked || rest.sent || rest.aside) localStorage.setItem(KEY(sid), JSON.stringify(rest)); else localStorage.removeItem(KEY(sid));
   } catch { /* 保存できない端末では、開いている間だけ覚えておく */ }
 }
-export function dropDraft(sid) { keepDraft(sid, { text: '', asked: null, given: null, sent: null }); }
+export function dropDraft(sid) { keepDraft(sid, { text: '', asked: null, given: null, sent: null, aside: null }); }
 
 /** 描き直す前に、欄の中身を控える（ほかの処理が欄を書き換えたり空にしたりした分も、ここで拾う）。 */
 export function noteDraft() {
@@ -126,13 +126,35 @@ function careOf(rules, pc, d, fight) {
 
 // ---------- 欄 ----------
 
+/** 行動を書く欄。書きかけを覚え、触れると広がる。対決の伏せて書く欄（clash-view.mjs）と共通。 */
+export function writeArea(sid, hint, send, rows = 2) {
+  const ta = h('textarea', { id: 'act', rows, maxlength: 600, 'data-draft': sid, 'data-hint': hint, placeholder: hint });
+  ta.value = draftOf(sid).text;
+  ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); send(); } });
+  // 押している途中で広げると、指の下に送るボタンが来て押し間違える。離してから広げる
+  ta.addEventListener('pointerdown', () => { pressing = true; });
+  ta.addEventListener('click', () => { pressing = false; open(true); });
+  ta.addEventListener('focus', () => { if (!quiet) setTimeout(() => { if (!pressing && document.activeElement === ta) open(true); }); });
+  ta.addEventListener('input', () => { keepDraft(sid, { text: ta.value }); keepingEnd(() => { open(true); grow(ta); }); });
+  return ta;
+}
+
+/** 畳んでいる間に出す「続きを読む ↓」。foldBox が文を決めて出し入れする。 */
+export const moreButton = () => h('button', { type: 'button', class: 'act-more', hidden: true, onclick: readOn });
+
+/** 狭い画面で、押すと自分の欄が開くHPの札。 */
+export function selfChip(rules, pc, openSelf) {
+  const d = derivedValues(rules, pc);
+  return h('button', { type: 'button', class: 'mini-status', id: 'btn-self', 'aria-haspopup': 'dialog', onclick: openSelf },
+    h('span', { class: `num${pc.state.hp <= d.hp / 3 ? ' low' : ''}` }, `HP ${minus(pc.state.hp)}/${d.hp}`), h('span', { class: 'num more' }, `MP ${pc.state.mp}/${d.mp}`), h('span', { class: 'meta more' }, '自分の欄'));
+}
+
 /**
  * sid: 冒険　log: 記録　me: 卓での自分のPC　busy: 解決の途中か　error: うまくいかなかった訳　off: AIを使えない訳
  * send・stop・openSelf: 送る・中止する・自分の欄を開く　label・note・extra: 送るボタンの文、欄の上の知らせ、並べるボタン
  */
 export function actBox({ s, rules, sid, log, me = null, busy, error = '', off = null, blocked = false, send, stop, openSelf, label = '行動する', note = null, extra = null }) {
   const { pc } = s;
-  const d = derivedValues(rules, pc);
   // 聞き返されたり、できないと言われたりしたら、書いた文を直して送り直せるように、1度だけ欄に戻す
   const last = me ? log.findLast((e) => e.pid === me) : log.at(-1);
   if (!busy && ['ooc', 'refuse'].includes(last?.type) && draftOf(sid).asked !== last.at) {
@@ -145,25 +167,16 @@ export function actBox({ s, rules, sid, log, me = null, busy, error = '', off = 
   const foes = here.filter((n) => n.rt.attitude === 'hostile');
   const wary = foes.length ? here.filter((n) => n.def.kind === 'monster' && !foes.includes(n)) : []; // 戦いに加わっていないだけの魔物も、数に入れておけるように出す
   const hint = `あなたの行動を書く（例：${someone ? `${name(someone)}に、気になっていることを尋ねる` : '周りに変わったところがないか調べる'}）`;
-  const ta = h('textarea', { id: 'act', rows: 2, maxlength: 600, 'data-draft': sid, 'data-hint': hint, placeholder: hint });
-  ta.value = draftOf(sid).text;
-  ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && !busy) { ev.preventDefault(); send(); } });
-  // 押している途中で広げると、指の下に送るボタンが来て押し間違える。離してから広げる
-  ta.addEventListener('pointerdown', () => { pressing = true; });
-  ta.addEventListener('click', () => { pressing = false; open(true); });
-  ta.addEventListener('focus', () => { if (!quiet) setTimeout(() => { if (!pressing && document.activeElement === ta) open(true); }); });
-  ta.addEventListener('input', () => { keepDraft(sid, { text: ta.value }); keepingEnd(() => { open(true); grow(ta); }); });
+  const ta = writeArea(sid, hint, () => { if (!busy) send(); });
   const chips = hints(rules, s, log, me);
   const list = chips.map((x) => x.text ?? x).join('\n');
   const marks = (pc.state.marks ?? []).filter((m) => (m.mods?.roll ?? 0) < 0).map((m) => markText(m).split('（')[0]);
   const danger = peril(rules, s);
   return h('div', { class: 'act-box writing', 'data-error': error ? '' : null },
-    h('button', { type: 'button', class: 'act-more', hidden: true, onclick: readOn }),
+    moreButton(),
     danger ? h('p', { class: 'peril' }, danger.match(/[^。]+。?/g).map((x) => h('span', {}, x))) : null,
     note,
-    h('div', { class: 'act-top' }, h('label', { for: 'act', class: 'act-label' }, `${pc.name || 'あなた'}の行動`),
-      h('button', { type: 'button', class: 'mini-status', id: 'btn-self', 'aria-haspopup': 'dialog', onclick: openSelf },
-        h('span', { class: `num${pc.state.hp <= d.hp / 3 ? ' low' : ''}` }, `HP ${minus(pc.state.hp)}/${d.hp}`), h('span', { class: 'num more' }, `MP ${pc.state.mp}/${d.mp}`), h('span', { class: 'meta more' }, '自分の欄'))),
+    h('div', { class: 'act-top' }, h('label', { for: 'act', class: 'act-label' }, `${pc.name || 'あなた'}の行動`), selfChip(rules, pc, openSelf)),
     foes.length || marks.length ? h('p', { class: 'fight-line' }, marks.map((x) => h('span', {}, x)),
       [...foes, ...wary].map((n) => h('span', {}, h('b', {}, name(n)), ` ${foes.includes(n) ? hurt(n.rt, n.def) : attitudeName(n.def, n.rt.attitude)}`))) : null,
     ta,

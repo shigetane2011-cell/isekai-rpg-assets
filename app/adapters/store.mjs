@@ -38,6 +38,8 @@
 import { openWorld } from '../../engine/incident.mjs';
 
 const LOG_CHUNK = 20;
+/** 保存先の決まらない保存は、別の新しい冒険を作ってしまうので断る。 */
+const needId = (id) => { if (!id) throw { code: 'invalid_argument', message: '保存先の冒険が決まっていません' }; };
 /** 冒険の一覧に出す要点。前の版で保存した分には、あとから足した項目がないことがある。 */
 function summaryOf(id, st) {
   const here = st.scenario?.locations?.find((l) => l.id === st.location);
@@ -162,11 +164,13 @@ function createDeviceSessions() {
       return { state, log: readJson(`isekai-trpg.session.${id}.log`, []) };
     },
     async save(id, state) {
+      needId(id);
       const st = { ...state, updatedAt: new Date().toISOString() };
       writeJson(`isekai-trpg.session.${id}`, st);
       touchIndex(id, st);
     },
     async saveLog(id, log) {
+      needId(id);
       writeJson(`isekai-trpg.session.${id}.log`, log);
     },
     async remove(id) {
@@ -264,9 +268,11 @@ function createArtifactSessions(db, uid) {
       return structuredClone({ state: snap.data(), log });
     },
     async save(id, state) {
+      needId(id);
       await col.doc(id).set(plain({ ...state, updatedAt: new Date().toISOString() }));
     },
     async saveLog(id, log, fromIndex = 0) {
+      needId(id);
       const first = Math.floor(fromIndex / LOG_CHUNK);
       const last = Math.floor(Math.max(0, log.length - 1) / LOG_CHUNK);
       for (let c = first; c <= last; c++) {

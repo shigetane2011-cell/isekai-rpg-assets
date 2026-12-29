@@ -25,7 +25,7 @@ import { wakeLine, foesLeft, firstMet } from './outcome.mjs';
 import { openTable, createTable, writeError } from './table.mjs';
 import { renderLobby, lobbyHead, goingOn, scenarioOrder } from './lobby.mjs';
 import { renderRoom, backToTable } from './room.mjs';
-import { partyPanel, othersLive, tableInput, tableTop, uiOf, nowOf, watchPage, newsText } from './party.mjs';
+import { partyPanel, othersLive, tableInput, tableTop, uiOf, nowOf, watchPage, newsText, mayMove } from './party.mjs';
 import { duelHinted } from './clash-view.mjs';
 import { useView, bubble, clashBody, actBody, renderEntry } from './view.mjs';
 import { actBox, watchBox, fitBox, foldBox, letGo, refocus, showEnd, writeIn, noteDraft, keepDraft, dropDraft, giveBack, recover } from './actbox.mjs';
@@ -340,12 +340,13 @@ async function enterTable(sid) {
     askReroll: (options, rolls, signal) => askReroll(options, rolls, signal, REROLL_LIMIT_MS),
     onClose: () => { stop(); setMark(''); },
     onChange: (x) => {
-      const was = { log: st.log, live: st.live, end: atEnd() };
+      const was = { log: st.log, live: st.live, told: toldLive(), end: atEnd() };
       syncTable(x);
       render();
       if (!opened) opened = openAt(x); else if (st.s) follow(x, was);
       setMark(nowOf(x)?.mine ? '● あなたの番' : '');
     },
+    onLive: (x) => { syncTable(x); paintLive(); },
   });
   st.table = t;
   stop = watchPage(t);
@@ -355,6 +356,8 @@ async function enterTable(sid) {
 }
 
 const seen = (e) => !renderEntry(e).hidden;
+/** 解決の途中の行動が、もう画面に出ているか（待っている人には、サイコロが済むと出る）。 */
+const toldLive = () => !!$('#log .entry.live .you');
 /** 記録の1件の、いま画面にある要素。前の場所の分として畳まれていれば、その畳んだ札。 */
 const placeOf = (e) => {
   const el = $(`#log [data-i="${st.log.indexOf(e)}"]`) ?? renderEntry(e);
@@ -389,7 +392,7 @@ function follow(t, was) {
   }
   if (fresh.length) {
     st.sentAt = 0;
-    if (here && (was.end || mine)) readFrom(fresh[0], !!was.live);
+    if (here && (was.end || mine)) readFrom(fresh[0], !!was.live || was.told);
     else {
       const { news } = uiOf(t);
       const list = [...(news?.list ?? []), ...fresh];
@@ -399,8 +402,8 @@ function follow(t, was) {
     return;
   }
   if (!here) return;
-  // この端末で解決が始まった
-  if (t.live && !was.live && (mine || was.end)) { readFrom(null); return; }
+  // この端末で解決が始まったか、ほかの人の行動とサイコロが届いた
+  if (t.live ? !was.live && (mine || was.end) : was.end && !was.told && toldLive()) { readFrom(null); return; }
   // 対決で裁定の返事を求められたら、その欄が見えるところまで送る。「解決しています」が消えてからでないと、行き過ぎる
   const stage = t.raw.clash ? `${t.raw.clash.no}:${t.raw.clash.phase}` : null;
   if (stage === st.stage || $('#log .entry.live')) return;
@@ -450,15 +453,26 @@ async function submitToTable() {
   const input = $('#act');
   const text = input?.value.trim();
   if (!text) { needAction(); return; }
+  const { table } = st;
+  if (!(await mayMove(table, tableCtx(), text)) || st.table !== table) return;
   st.follow = true;
   st.sentAt = Date.now();
-  input.value = '';
+  const a = $('#act'); // 確かめている間に、描き直されていることがある
+  if (a) a.value = '';
   letGo();
-  uiOf(st.table).open = false;
-  st.table.here.tell('open');
-  duelHinted(st.table);
-  await st.table.submit(text);
-  if (st.table?.error) { const a = $('#act'); if (a && !a.value) a.value = text; }
+  uiOf(table).open = false;
+  table.here.tell('open');
+  duelHinted(table);
+  await table.submit(text);
+  if (table.error) giveBack(table.sid, text);
+}
+
+/** 対決を始める。欄に書いた文は、そのまま伏せて書く欄へ移る。text は、GMに差し戻された行動から始めるときの文。始められなければ、書いた文は残し、理由を欄に出す。 */
+async function startDuel(text = '') {
+  const { table } = st;
+  if (table.busy) { notify('いまの処理が終わってから、もう一度押してください。'); return; }
+  if (await table.declare() && text) giveBack(table.sid, text);
+  ensureSeen($('.act-box .status.error'), true);
 }
 
 /** 卓の部品に渡す、画面側の値と操作。 */
@@ -475,9 +489,37 @@ const tableCtx = () => ({
   pass: (id) => { st.sentAt = Date.now(); st.table.pass(id); },
   readNews: () => { const { news } = uiOf(st.table); uiOf(st.table).news = null; st.follow = true; render(); news?.show(); },
   render,
-  seal: (x) => { st.follow = true; st.sentAt = Date.now(); st.table.here.tell('open'); duelHinted(st.table); st.table.seal(x); },
-  declare: () => { const a = $('#act'); const text = a?.value.trim() ?? ''; if (a) a.value = ''; st.table.declare(text); },
-  rewrite: async (text) => { await st.table.withdraw(); const a = $('#act'); if (a) { a.value = text; a.focus(); } },
+  openSelf: () => showSelf(true),
+  seal: async (x) => {
+    const { table } = st;
+    st.follow = true;
+    st.sentAt = Date.now();
+    letGo();
+    table.here.tell('open');
+    duelHinted(table);
+    await table.seal(x);
+    if (!x.hold && !table.error) keepDraft(table.sid, { text: '' }); // 締め切られて出せなかった文と、「身を守るだけ」で使わなかった文は、次の欄に残す
+  },
+  declare: () => startDuel(),
+  /** 出した行動・伏せて出した行動を取り下げて、欄に戻す。 */
+  rewrite: async (text, takeBack = () => st.table.withdraw()) => {
+    const { table } = st;
+    uiOf(table).open = true;
+    await takeBack();
+    if (table.error) return;
+    giveBack(table.sid, text);
+    $('#act')?.focus();
+  },
+  /** 一行から抜ける。抜けたら、持ち物の行き先と、このあとできることの欄を見せる。 */
+  leave: async () => {
+    const { table } = st;
+    await table.leave(table.mySeat);
+    if (st.table !== table || !table.leftPid) return;
+    Object.assign(st, { self: false, follow: false });
+    uiOf(table).news = null;
+    render();
+    bringTo($('.play-main > .act-box.end'));
+  },
   back: () => openLobby(),
   removeTable: async () => { const { sid } = st.table; await st.table.close(); st.table = null; await st.store.tables.remove(sid).catch((e) => { st.lobbyMsg = writeError(e); }); openLobby(st.lobbyMsg || '卓を片づけました。'); },
 });
@@ -594,7 +636,7 @@ function paint(el) {
   const loc = currentLocation(st.s);
   const art = (st.s.status === 'down' && PAGE_ART.down) || (st.s.status === 'ended' && endingArt(st.s.world)) || loc.background || PAGE_ART.road;
   setHero('play', { art, title: loc.name, lead: [st.s.scenario.title, [st.s.day > 1 ? `${st.s.day}日目の` : '', st.s.time].join('')].filter(Boolean).join('　'), scene: true });
-  useView({ s: st.s, log: st.log, rules: st.rules, me: st.table?.myPid ?? null, onReveal: (i) => st.table?.reveal(i), onDuel: (text) => st.table?.declare(text), onAudit: (e) => st.table.audit(e),
+  useView({ s: st.s, log: st.log, rules: st.rules, me: st.table?.myPid ?? null, onReveal: (i) => st.table?.reveal(i), onDuel: startDuel, onAudit: (e) => st.table.audit(e),
     onTell: st.busy ? null : st.table ? () => st.table.tell() : tellMore, firstRoll: st.log.find((e) => e.rolls?.length)?.i });
   el.replaceChildren(h('div', { class: 'play' }, renderMain(), renderSide()));
 }
@@ -621,8 +663,8 @@ function renderLive() {
     L.choice ? h('div', { class: 'fate-choice' },
       h('p', {}, '判定に失敗した。運命を変えるか？'),
       h('div', { class: 'row-actions' },
-        L.choice.options.map((o, i) => h('button', { type: 'button', class: `btn${i ? '' : ' primary'}`, onclick: () => L.choice.done(o) }, `${o.name}で${o.force ? '成功に変える' : '振り直す'}（残り${o.left}回）`)),
-        h('button', { type: 'button', class: 'btn', onclick: () => L.choice.done(null) }, 'このまま受け入れる'))) : null,
+        L.choice.options.map((o, i) => h('button', { type: 'button', class: `btn${i ? '' : ' primary'}`, onclick: (ev) => L.choice.pick(o, ev) }, `${o.name}で${o.force ? '成功に変える' : '振り直す'}（残り${o.left}回）`)),
+        h('button', { type: 'button', class: 'btn', onclick: (ev) => L.choice.pick(null, ev) }, 'このまま受け入れる'))) : null,
     L.phase ? h('div', { class: 'phase' }, L.choice || !st.liveSince ? h('p', {}, L.phase) : waitLine(st.liveSince, L.phase)) : null);
 }
 
@@ -641,11 +683,13 @@ function askReroll(options, rolls, signal, limitMs = 0) {
   return new Promise((resolve) => {
     const done = (o) => { clearTimeout(timer); if (st.live) st.live.choice = null; signal.removeEventListener('abort', quit); resolve(o); };
     const quit = () => done(null);
+    const from = Date.now();
+    const pick = (o, ev) => { if (ev.detail || Date.now() - from > 500) done(o); }; // 出た直後のキーは、次の文を打っていた続きかもしれないので受け取らない
     const timer = limitMs ? setTimeout(quit, limitMs) : null;
     signal.addEventListener('abort', quit);
-    Object.assign(st.live, { rolls, phase: limitMs ? `ほかの参加者が待っています。${limitMs / 1000}秒たつと、そのまま受け入れます。` : '', choice: { options, done } });
+    Object.assign(st.live, { rolls, phase: limitMs ? `ほかの参加者が待っています。${limitMs / 1000}秒たつと、そのまま受け入れます。` : '', choice: { options, pick } });
     render();
-    $('.fate-choice .btn')?.focus({ preventScroll: true });
+    if (!['act', 'say'].includes(document.activeElement?.id)) $('.fate-choice .btn')?.focus({ preventScroll: true }); // 次の文を書いている人の手は止めない
     $('.fate-choice')?.scrollIntoView({ block: 'center' }); // 選ばないと先へ進まないので、必ず見える位置に出す
   });
 }
@@ -796,19 +840,32 @@ function homeFor(key, seat) {
 
 // ---------- 進行 ----------
 
-/** 保存する。待っている間に一覧へ戻られても別の冒険に書かないように、始めたときの冒険を控えておく。 */
-async function persist(fromIndex) {
-  const { sid, s, log } = st;
+const soFars = new Map(); // 裏でまとめたあらすじ { 冒険のid: { summary, summaryUpTo } }。待つ間に進んだ分の保存で消えないように、保存のたびに重ねる
+
+/** 1人用の冒険を保存する。fromIndex は、書き足した記録の始まり。 */
+async function persist(fromIndex, { sid, s, log } = st) {
   s.logCount = log.length;
   s.lastLine = lastLine(log);
+  if (soFars.get(sid)?.summaryUpTo > (s.summaryUpTo ?? 0)) Object.assign(s, soFars.get(sid));
   try {
     await st.store.sessions.save(sid, s);
     await st.store.sessions.saveLog(sid, log, fromIndex);
-    st.unsaved = false;
+    if (st.sid === sid) st.unsaved = false;
   } catch (e) {
-    st.unsaved = true;
-    st.error = `記録を保存できませんでした：${e.message ?? e.code ?? e}`;
+    if (st.sid === sid) Object.assign(st, { unsaved: true, error: `記録を保存できませんでした：${e.message ?? e.code ?? e}` });
   }
+}
+
+/** 裏で、あらすじをまとめる。待つ間に次の行動へ進んだり、一覧やほかの卓へ移ったりしても、頼んだときの冒険に入れる。 */
+async function sumUp({ sid, s, log }) {
+  if (!(await summarize(st.gm, s, log))) return;
+  soFars.set(sid, { summary: s.summary, summaryUpTo: s.summaryUpTo });
+  if (st.sid === sid) {
+    if (!st.busy) { await persist(st.log.length); render(); } // 解決の途中なら、その結果と一緒に保存する
+    return;
+  }
+  const now = await st.store.sessions.load(sid).catch(() => null); // 移ったあとで消されていれば、何もしない
+  if (now) await persist(now.log.length, { sid, s: now.state, log: now.log });
 }
 
 function pushLog(entry) {
@@ -865,7 +922,7 @@ async function submit() {
   // 続けて書けるように、欄へ戻す。指で触る画面では、文字盤が出て読めなくなるので戻さない
   const next = $('#act');
   if (typing && next && [document.body, null].includes(document.activeElement) && matchMedia('(hover: hover) and (pointer: fine)').matches) refocus(next);
-  if (await summarize(st.gm, st.s, st.log)) { await persist(st.log.length); render(); }
+  sumUp({ sid, s: st.s, log: st.log });
 }
 
 /** 届かなかった描写だけを、もう一度頼む。裁定と結果は変えない。 */

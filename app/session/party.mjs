@@ -1,8 +1,9 @@
 // 複数人の卓の、進行中の画面：一行の欄、いまの状況の1行、相談、行動の欄。始まる前は room.mjs、進行そのものは table.mjs が持つ。
-import { h, twoStepButton, notify, inView } from '../dom.mjs';
+import { h, twoStepButton, notify, inView, askChoice } from '../dom.mjs';
 import { derivedValues } from '../../engine/points.mjs';
-import { partyOf, pvpHere } from '../../engine/resolve.mjs';
-import { bubble } from './view.mjs';
+import { partyOf, exitsOf } from '../../engine/resolve.mjs';
+import { bubble, actBody, clashBody } from './view.mjs';
+import { draftOf, selfChip } from './actbox.mjs';
 import { joinPanel } from './room.mjs';
 import { awayText } from './here.mjs';
 import { duelButton, duelHint, offerBox, clashPanel, clashNow, votersIn, waitText } from './clash-view.mjs';
@@ -16,7 +17,7 @@ const list = (names) => names.join('と');
 const SEEN = 'isekai-trpg.talk-seen'; // 相談をどこまで読んだか { 卓: { 席: 最後に読んだ発言の時刻 } }
 const readSeen = () => { try { return JSON.parse(localStorage.getItem(SEEN)) ?? {}; } catch { return {}; } };
 
-/** tab＝行動と相談のどちらを書くか　open＝番でないときに行動の欄を開いているか　sealing＝欄を開いた対決の回　news＝まだ見せていない出来事 { list: 記録の列, text: 知らせの文, el(): 最初の1件の要素 } */
+/** tab＝行動と相談のどちらを書くか　open＝番でないときに行動の欄を開いているか　news＝まだ見せていない出来事 { list: 記録の列, text: 知らせの文, el(): 最初の1件の要素 } */
 export const uiOf = (t) => (t.ui ??= { tab: 'act', open: false, news: null, seen: readSeen()[t.sid] ?? {} });
 
 const unread = (t) => (t.mySeat ? t.talkList().filter((m) => m.seat !== t.mySeat && m.at > (uiOf(t).seen[m.seat] ?? '')) : []);
@@ -58,8 +59,8 @@ export function nowOf(t) {
   if (t.busy) return { text: t.busy.waiting ? 'ほかの端末の処理が終わるのを待っています…' : `${t.busy.label}…` };
   const work = t.othersWork();
   if (work) {
-    const whose = !work.pid || work.by === nameBy(work.pid) ? '' : work.pid === id ? '、あなたの行動を' : `、${nameBy(work.pid)}の行動を`;
-    return { text: `${work.by}の端末が${whose}解決しています`, more: own && work.pid !== id ? 'あなたの行動は出してあります。' : mine && !own ? 'そのあいだに、あなたの行動も書けます。' : '', mine: mine && !own };
+    const text = work.pid ? `GMが、${work.pid === id ? 'あなた' : nameBy(work.pid)}の行動${work.shown ? 'の結果を書いて' : 'を裁いて'}います…` : `${work.label}…`;
+    return { text, more: own && work.pid !== id ? 'あなたの行動は出してあります。' : mine && !own ? 'そのあいだに、あなたの行動も書けます。' : '', mine: mine && !own };
   }
   if (own && t.failed.has(own.id)) return { text: 'あなたの行動を解決できませんでした。', mine: true };
   if (own && mine) return { text: 'あなたの行動は出しました。' };
@@ -78,15 +79,14 @@ export function nowOf(t) {
   return { text: `${own ? 'あなたの行動は出しました。' : ''}${text}`, more: '' };
 }
 
-/** ほかの端末が解決しているときの表示。 */
+/** ほかの端末が解決しているときの表示。サイコロまで済むと、描写より先に、行動の文と結果が届く（shown）。書いた行動は、仲間に隠したいことや仲間への攻撃かもしれないので、それまでは見せない。 */
 export function othersLive(t) {
   const L = t.live ? null : t.othersWork();
   if (!L) return null;
-  // 争ってよい場所では、書いた行動が仲間への攻撃かもしれない。解決するまで見せない
-  const move = L.pid && !pvpHere(t.raw) ? t.pending(L.pid) : null;
-  return h('article', { class: 'entry live', 'aria-live': 'polite' },
-    move && L.pid ? bubble({ action: move.text, pid: L.pid, who: nameOf(t.s.pcs[L.pid]) }) : null,
-    h('p', { class: 'phase' }, L.label.startsWith(`${L.by}の`) ? `${L.label}…` : `${L.label}…（${L.by}の端末）`));
+  const x = L.shown;
+  return h('article', { class: `entry live${x?.clash ? ' clash' : ''}`, 'aria-live': 'polite' },
+    x ? (x.clash ? clashBody(x) : [bubble({ ...x, pid: L.pid, who: nameOf(t.s.pcs[L.pid]) }), actBody(x)]) : null,
+    h('p', { class: 'phase' }, x ? 'GMが結果を描写しています…' : L.label.startsWith(`${L.by}の`) ? `${L.label}…` : `${L.label}…（${L.by}の端末）`));
 }
 
 // ---------- 行動の欄 ----------
@@ -108,30 +108,32 @@ export function tableInput(t, ctx, actForm) {
       h('div', { class: 'row-actions' }, btn('全員がHP1で目を覚ます', () => t.wake(id), 'btn primary', !!t.busy)));
   }
   const now = nowOf(t);
-  if (t.raw.clash) return withTalk(t, ctx, clashPanel(t, { ...ctx, sealing: ui.sealing, openSeal: (no) => { ui.sealing = no; ctx.render(); } }, boxHead(t, ctx, now)));
+  if (t.raw.clash) return withTalk(t, ctx, clashPanel(t, { ...ctx, chip: chipOf(t, ctx) }, boxHead(t, ctx, now)));
   if (!t.standing(id)) {
     const dead = s.pcs[id].state.conditions.includes('dead');
     return box('down', now,
       h('p', {}, dead ? 'あなたは命を落とした。' : 'あなたは気を失っている。仲間が癒やすか、戦いが終わって巡が変わると目を覚ます。'),
-      dead && t.inFight() ? h('p', { class: 'hint' }, '敵がいなくなれば、運命をやり直せます。') : null, error, mateOps(t, ctx),
+      dead && t.inFight() ? h('p', { class: 'hint' }, '敵がいなくなれば、運命をやり直せます。') : null, error,
       dead && !t.inFight() ? h('div', { class: 'row-actions' }, btn('運命をやり直す（HP1で蘇る）', () => t.wake(id), 'btn primary', !!t.busy)) : null);
   }
   const own = t.pending(id);
   if (own && !t.busy?.live) return [offerBox(t), withTalk(t, ctx, waitingBox(t, ctx, own, now))];
   const mine = t.canAct(id);
   const form = actForm({
-    send: ctx.submit, label: mine ? '行動する' : '行動を書いておく', note: [boxHead(t, ctx, now), offerBox(t), duelHint(t), mateOps(t, ctx)],
+    send: ctx.submit, label: mine ? '行動する' : '行動を書いておく', note: [boxHead(t, ctx, now), offerBox(t), duelHint(t)],
     extra: mine ? [btn('様子を見る', () => ctx.pass(id), 'btn', !!t.busy), duelButton(t, ctx.declare)] : null,
   });
   // 番でない間は1行だけにして、話を読む場所を広く取る。書きかけがあれば閉じない
-  if (!mine && !t.busy && !t.error && !ui.open && !document.querySelector('#act')?.value.trim()) {
+  if (!mine && !t.busy && !t.error && !ui.open && !draftOf(t.sid).text.trim()) {
     form.classList.add('shut');
     form.append(btn('次の行動を先に書いておく', () => { ui.open = true; ctx.render(); document.querySelector('#act')?.focus(); }, 'btn small act-open'));
   }
   return withTalk(t, ctx, form);
 }
 
-/** 欄の頭：いまの状況の1行と、行動・相談の切り替え。 */
+const chipOf = (t, ctx) => selfChip(t.rules, t.s.pc, ctx.openSelf);
+
+/** 欄の頭：いまの状況の1行、行動・相談の切り替え、止まっている人の番を進めるボタン。 */
 function boxHead(t, ctx, now) {
   const ui = uiOf(t);
   const fresh = unread(t);
@@ -147,27 +149,60 @@ function boxHead(t, ctx, now) {
     h('p', { class: `turn-line${now?.mine ? ' mine' : ''}` }, now?.text),
     now?.more ? h('p', { class: 'turn-more' }, now.more) : null,
     t.mySeat ? h('div', { class: 'box-tabs', role: 'group', 'aria-label': '書く欄の切り替え' }, tab('act', '行動'), tab('talk', '相談', fresh.length && ui.tab !== 'talk' ? h('span', { class: 'unread num', 'aria-label': `未読${fresh.length}件` }, fresh.length) : null)) : null,
-    last ? h('button', { type: 'button', class: 'talk-new', onclick: turn('talk') }, h('b', {}, `${last.who}：`), last.text) : null);
+    last ? h('button', { type: 'button', class: 'talk-new', onclick: turn('talk') }, h('b', {}, `${last.who}：`), last.text) : null,
+    mateOps(t, ctx));
 }
 
-/** 行動の欄に、相談の欄を重ねる。どちらに切り替えても、もう一方の書きかけは残る。 */
+/** 行動の欄に、相談の欄を重ねる。どちらに切り替えても、もう一方の書きかけは残る。HPの札は、どの場面でも欄の上の方に置く。 */
 function withTalk(t, ctx, box) {
   if (!t.mySeat) return box;
-  if (uiOf(t).tab === 'talk') { markSeen(t); box.classList.add('talking'); }
+  const talking = uiOf(t).tab === 'talk';
+  if (talking) { markSeen(t); box.classList.add('talking'); }
+  const chip = box.querySelector('#btn-self');
+  if (t.myPid && (talking || !chip)) box.querySelector('.box-tabs').before(chip ?? chipOf(t, ctx));
   box.append(h('div', { class: 'talk-box' }, talkList(t), sayRow(t)));
   box.addEventListener('input', (ev) => { if (ev.target.id === 'act') t.here.tell(ev.target.value.trim() ? 'typing' : 'open'); });
   return box;
 }
 
 /** ほかの人の番を先へ進めるボタン。離れている人の番を飛ばす、書いてある行動を代わりに解決する。 */
-const opsOf = (t, ctx, id, name = '') => [
-  t.mayTake(id) ? btn(`${name}解決を進める`, () => ctx.resolve(id)) : null,
-  t.maySkip(id) ? twoStepButton(`${name}手番を飛ばす`, '本当に飛ばす', () => ctx.pass(id)) : null].filter(Boolean);
-/** 狭い画面で、一行の欄まで送らなくても押せるように、行動の欄にも置く。 */
+const opsOf = (t, ctx, id) => [
+  t.mayTake(id) ? btn('解決を進める', () => ctx.resolve(id)) : null,
+  t.maySkip(id) ? twoStepButton('手番を飛ばす', '本当に飛ばす', () => ctx.pass(id)) : null].filter(Boolean);
+/** 狭い画面で、一行の欄まで送らなくても押せるように、行動の欄の頭にも1行で置く。 */
 function mateOps(t, ctx) {
   if (!t.myPid || t.busy || t.othersWork()) return null;
-  const ops = partyOf(t.s).filter(({ id }) => id !== t.myPid).flatMap(({ id, pc }) => opsOf(t, ctx, id, `${nameOf(pc)}の`));
-  return ops.length ? h('div', { class: 'row-actions mate-ops' }, ops) : null;
+  return partyOf(t.s).filter(({ id }) => id !== t.myPid).map(({ id, pc }) => {
+    const ops = opsOf(t, ctx, id);
+    return ops.length ? h('div', { class: 'mate-ops' }, h('span', {}, `${nameOf(pc)}の${t.mayTake(id) ? '行動' : '番'}が止まっています`), ops) : null;
+  });
+}
+
+// ---------- 一行の全員が移る行動 ----------
+
+const GOING = '(?:行|向か|入|戻|引き返|進|移|帰|出|上が|上る|登|下り|降り|渡|急|歩|走)(?!.{0,2}(?:ず|ない|なく))';
+const plainWord = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** 書いた行動が、ここから出る移動なら、その行き先の文。送る前に分かるのは、候補の文と「森へ行く」のような言い方だけ。 */
+export function exitIn(s, text) {
+  return exitsOf(s).filter((x) => x.open).find(({ label }) => {
+    const word = /([^のをてにへ、（）]+)(?:へ|に|まで|を)[^のをてにへ、（）]*(?:（[^）]*）)?$/.exec(label)?.[1]; // 「道標を辿って遺跡へ」なら「遺跡」
+    return text.includes(label) || (word && !/(?:^|[ぁ-ん])(?:ほう|方|中|外|先|奥)$/.test(word) && new RegExp(`${plainWord(word)}(?:へ|に|まで|を)(?:$|[。！!]|[^。、]{0,4}${GOING})`).test(text));
+  })?.label ?? null;
+}
+/** 移動は、1人が決めても一行の全員が移る。2人以上なら、送る前に1度確かめる。送ってよければ true。 */
+export async function mayMove(t, ctx, text) {
+  const mates = partyOf(t.s).filter((x) => x.id !== t.myPid);
+  const to = mates.length ? exitIn(t.s, text) : null;
+  if (!to) return true;
+  const names = (xs) => list(xs.map((x) => nameOf(x.pc)));
+  const idle = mates.filter((x) => t.canAct(x.id) && !t.pending(x.id));
+  const pick = await askChoice({
+    title: 'みんなで移ります。よいですか',
+    body: [`「${to}」と、${names(mates)}も一緒に移ります。`, idle.length ? `${names(idle)}は、ここでまだ行動していません。` : null].filter(Boolean),
+    options: [{ id: 'go', label: 'みんなで行く', primary: true }, { id: 'talk', label: '先に相談する' }],
+  });
+  if (pick === 'talk') { uiOf(t).tab = 'talk'; ctx.render(); document.querySelector('#say')?.focus({ preventScroll: true }); }
+  return pick === 'go';
 }
 
 /** 自分の行動は書いてあり、まだ解決していない。 */
@@ -179,10 +214,9 @@ function waitingBox(t, ctx, move, now) {
     : !ctx.gm?.available ? 'この端末ではGMのAIを使えません。ほかの参加者が「解決を進める」を押すと進みます。'
       : failed ? 'もう一度試すか、ほかの参加者に進めてもらってください。' : '解決を始めます…';
   return h('div', { class: 'act-box sent-box' }, boxHead(t, ctx, now),
-    h('div', { class: 'sent' }, h('span', { class: 'act-label' }, '出した行動'), h('p', { class: 'you' }, move.text)),
+    h('div', { class: 'sent' }, h('div', { class: 'act-top' }, h('span', { class: 'act-label' }, '出した行動'), chipOf(t, ctx)), h('p', { class: 'you' }, move.text)),
     text ? h('p', { class: 'hint' }, text) : null,
     failed || t.error ? h('p', { class: 'status error' }, failed || t.error) : null,
-    mateOps(t, ctx),
     h('div', { class: 'row-actions' },
       failed && mine && ctx.gm?.available ? btn('もう一度試す', () => t.retry(), 'btn primary') : null,
       work?.pid === t.myPid ? null : btn('書き直す', () => ctx.rewrite(move.text), 'btn')));
@@ -285,9 +319,10 @@ export function partyPanel(t, ctx) {
     t.mySeat || host ? h('details', { class: 'record', 'data-key': 'table-ops' }, h('summary', {}, 'この卓の操作'),
       h('div', { class: 'row-actions' },
         skips.map(({ id, pc }) => twoStepButton(`${nameOf(pc)}の番を飛ばす`, `${nameOf(pc)}を待たずに、本当に飛ばす`, () => ctx.pass(id))),
-        t.mySeat && s.status !== 'ended' ? twoStepButton('一行から抜ける', '本当に抜ける', () => t.leave(t.mySeat)) : null,
-        host && s.status !== 'ended' ? seats.filter(([id]) => id !== t.mySeat).map(([id, x]) => twoStepButton(`${nameOf(x.pc)}を外す`, '本当に外す', () => t.leave(id))) : null,
-        host ? twoStepButton('卓を片づける', '本当に片づける（記録も消えます）', ctx.removeTable) : null),
+        t.mySeat && s.status !== 'ended' ? twoStepButton('一行から抜ける', '本当に抜ける', ctx.leave, 'btn small', !!t.busy) : null,
+        host && s.status !== 'ended' ? seats.filter(([id]) => id !== t.mySeat).map(([id, x]) => twoStepButton(`${nameOf(x.pc)}を外す`, '本当に外す', () => t.leave(id), 'btn small', !!t.busy)) : null,
+        host ? twoStepButton('卓を片づける', '本当に片づける（記録も消えます）', ctx.removeTable, 'btn small', !!t.busy) : null),
+      t.busy ? h('p', { class: 'hint' }, `いまの${t.busy.live ? '行動' : '処理'}が終わると押せます。`) : null,
       host && t.notHome().length ? h('p', { class: 'hint', id: 'not-home' }, `${t.notHome().join('・')}は、この冒険の持ち物・お金・記録をまだ登録票に戻していません。${s.status === 'ended' ? '本人がこの卓を開くと戻ります。それまでは、片づけないでください。' : '終わる前に片づけると、戻らなくなります。'}`) : null,
       s.status !== 'ended' ? h('p', { class: 'hint' }, '途中で抜けても、そこまでの持ち物・お金・記録は登録票に戻ります。同じキャラクターで、また加われます。') : null) : null),
   sideTalk(t, ctx)];

@@ -4,6 +4,8 @@ import { ownedEffect, usesLeft } from '../../engine/powers.mjs';
 import { pvpHere, clashIn } from '../../engine/resolve.mjs';
 import { sealersOf, votersOf, forecast } from '../../engine/pvp.mjs';
 import { adjLine, bubble, rollChips } from './view.mjs';
+import { writeArea, moreButton, writeIn, draftOf, keepDraft, giveBack } from './actbox.mjs';
+import { pvpLabel, wasLabel, modeName } from './clash.mjs';
 import { awayText } from './here.mjs';
 
 const btn = (label, onclick, cls = 'btn small', disabled = false) => h('button', { type: 'button', class: cls, onclick, disabled }, label);
@@ -12,16 +14,20 @@ const names = (t, ids) => ids.map((id) => nameOf(t, id)).join('と');
 
 // ---------- 卓の設定 ----------
 
-const MODE = { off: 'なし', zones: 'シナリオが決めた場所でだけ', always: 'どこでも' };
-const pvpLabel = (p) => `${MODE[p.mode]}${p.mode === 'off' ? '' : p.nonLethal ? '（倒されても気絶で止まる）' : '（倒されると死ぬこともある）'}`;
+/** いまの決めごとの1行。もう加わっている人がいる間に変わっていれば、何から変わったかを色を付けて残す。seat は、見ている人の席。 */
+export function pvpLine(t, seat) {
+  const was = t.pvpWas(seat);
+  return h('p', { class: `rule-line${was ? ' changed' : ''}` }, '参加者どうしの争い：', h('b', {}, pvpLabel(t.pvp())),
+    was ? h('span', {}, `${seat ? `${was.by}が、あなたが加わったあとに` : '仲間が加わったあとに、'}「${wasLabel(was, t.pvp())}」から変えました。`) : null);
+}
 
 /** 控室の「決めごと」：参加者どうしで争えるかを、卓を立てた人が決める。ほかの人には、決まった内容だけを見せる。 */
 export function pvpPanel(t) {
   const p = t.pvp();
   const own = t.raw.scenario.pvp ?? {};
-  if (!t.isHost()) return [h('p', {}, '参加者どうしの争い：', h('b', {}, pvpLabel(p))), p.mode === 'off' ? null : h('p', { class: 'hint' }, HOW)];
+  if (!t.isHost()) return [pvpLine(t, t.mySeat), p.mode === 'off' ? null : h('p', { class: 'hint' }, HOW)];
   const modes = ['off', ...(own.zones?.length ? ['zones'] : []), 'always'];
-  const sel = h('select', { id: 'pvp-mode', disabled: !!t.busy }, modes.map((m) => h('option', { value: m, selected: p.mode === m }, `${MODE[m]}${m === (own.mode ?? 'off') ? '（シナリオの指定）' : ''}`)));
+  const sel = h('select', { id: 'pvp-mode', disabled: !!t.busy }, modes.map((m) => h('option', { value: m, selected: p.mode === m }, `${modeName(m)}${m === (own.mode ?? 'off') ? '（シナリオの指定）' : ''}`)));
   const soft = h('input', { type: 'checkbox', id: 'pvp-soft', checked: p.nonLethal, disabled: !!t.busy });
   const save = () => t.setPvp({ mode: sel.value, zones: own.zones ?? [], nonLethal: soft.checked });
   sel.addEventListener('change', save);
@@ -39,7 +45,7 @@ const HOW = '争うときは「対決」になります。全員が行動を伏�
 
 /** 争ってよい場所で、自分の番のときに出すボタン。 */
 export function duelButton(t, declare) {
-  return t.whyNoClash() ? null : twoStepButton('対決を始める', '本当に始める（全員が行動を伏せて書きます）', declare, 'btn');
+  return t.whyNoClash() ? null : twoStepButton('対決を始める', '本当に始める（全員が行動を伏せて書きます）', declare, 'btn', !!t.busy);
 }
 /** 争える場所に初めて来たときの案内。1度行動したら、もう出さない。 */
 const HINTED = 'isekai-trpg.duel-hint';
@@ -82,7 +88,7 @@ export function clashNow(t) {
   if (t.voting) return { text: 'GMが、もう一度裁定しています…' };
   if (t.busy) return { text: t.busy.waiting ? 'ほかの端末の処理が終わるのを待っています…' : `${t.busy.label}…` };
   const work = t.othersWork();
-  if (work) return { text: `${work.by}の端末が解決しています` };
+  if (work) return { text: `${work.label}…` };
   if (mine) {
     if (c.phase === 'seal') return { text: 'あなたの番です。', more: '行動を書いて、伏せて出してください。', mine };
     if (c.phase === 'judge') return { text: 'あなたの番です。', more: '裁定を確かめてください。サイコロは、まだ振っていません。', mine };
@@ -110,14 +116,14 @@ export function clashPanel(t, ctx, head) {
   const idle = !need.waiting.length && !t.busy && !work;
   const others = need.waiting.filter((x) => x !== id);
   const mayskip = others.length && !t.busy && !work && t.canSkip() && !need.waiting.includes(id) && (!need.ai || ctx.gm?.available);
-  // 前の巡の結果を読んでいる間は、狭い画面では欄を閉じておく（table.css）。書きかけがあれば閉じない
-  const fold = c.phase === 'seal' && c.turn > 1 && need.waiting.includes(id) && ctx.sealing !== c.no && !document.querySelector('#act')?.value.trim();
-  return h('div', { class: `act-box clash ${c.phase}${fold ? ' fold' : ''}` },
+  // 書く番なら、前の巡の結果を読み終えるまでは、ふだんの行動の欄と同じように1行に畳む（actbox.mjs）
+  const writing = !busy && c.phase === 'seal' && need.waiting.includes(id);
+  return h('div', { class: `act-box clash ${c.phase}${writing ? ' writing' : ''}`, 'data-error': t.error ? '' : null },
+    writing ? moreButton() : null,
     head,
-    h('div', { class: 'clash-head' }, h('b', {}, `対決　第${c.turn}巡`),
+    h('div', { class: 'clash-head' }, h('b', {}, `対決　第${c.turn}巡`), ctx.chip,
       h('ol', { class: 'steps-line' }, STEPS.map(([k, label]) => h('li', { class: k === step ? 'now' : '', 'aria-current': k === step ? 'step' : null }, label)))),
     h('p', { class: 'hint clash-rule' }, END),
-    fold ? btn('行動を書く', () => { ctx.openSeal(c.no); document.querySelector('#act')?.focus(); }, 'btn small primary fold-open') : null,
     body,
     idle && need.ai && !ctx.gm?.available ? h('p', { class: 'hint' }, 'GMのAIを使える人の端末が、続きを進めます。') : null,
     t.error ? h('p', { class: 'status error' }, t.error) : null,
@@ -142,12 +148,14 @@ function sealBody(t, ctx, need, c) {
     return [
       h('div', { class: 'sent' }, h('span', { class: 'act-label' }, '伏せて出した行動'),
         h('p', { class: 'you' }, open ? (open.hold ? '何もせず、身を守る' : open.text) : 'この端末には、出した行動の控えがありません。書いた端末で開くか、書き直して出し直してください。')),
-      h('div', { class: 'row-actions' }, btn('書き直す', () => t.unseal(), 'btn small', !!t.busy), status)];
+      h('div', { class: 'row-actions' }, btn('書き直す', () => ctx.rewrite(open?.text ?? '', () => t.unseal()), 'btn small', !!t.busy), status)];
   }
   const pc = t.raw.pcs[id];
   const foes = clashIn(t.raw).filter((x) => x.id !== id);
-  const ta = h('textarea', { id: 'act', rows: 3, maxlength: 600, placeholder: `例：${nameOf(t, foes[0]?.id)}の手首を狙って、武器を払う` });
-  if (t.prefilled !== c.no) { t.prefilled = c.no; t.rerolls = new Set(); ta.value = t.clashDraft(); }
+  if (t.rerollsFor !== c.no) Object.assign(t, { rerollsFor: c.no, rerolls: new Set() });
+  const aside = t.setAside();
+  if (aside && draftOf(t.sid).aside !== aside.id) { giveBack(t.sid, aside.text); keepDraft(t.sid, { aside: aside.id }); }
+  const ta = writeArea(t.sid, `例：${nameOf(t, foes[0]?.id)}の手首を狙って、武器を払う`, () => send(false), 3);
   const send = (hold) => {
     const text = hold ? '' : ta.value.trim();
     if (!hold && !text) { ta.focus(); notify('行動が空です。書いてから出すか、「身を守るだけ」を選んでください。', true); return; }
@@ -158,20 +166,19 @@ function sealBody(t, ctx, need, c) {
     const text = ta.value.trim().replace(/[。\s]+$/, '').slice(0, 570);
     ctx.seal({ text: `${text ? `${text}。そのすきに、` : ''}この争いから身を引く`, hold: false, reroll: [...t.rerolls] });
   };
-  ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); send(false); } });
   const luck = ownedEffect(t.rules, pc, 'reroll').map(({ def, eff }) => ({ def, left: usesLeft(pc, def.id, eff) })).filter((x) => x.left > 0);
   const hints = [...foes.slice(0, 2).map((x) => [`${nameOf(t, x.id)}に斬りかかる`]), ...(foes[0] ? [[`${nameOf(t, foes[0].id)}を止める`, `${nameOf(t, foes[0].id)}のしようとしていることを止める`]] : [])];
   return [
     h('div', { class: 'act-top' }, h('label', { for: 'act', class: 'act-label' }, `${nameOf(t, id)}の行動（まだ誰にも見えません）`)),
     ta,
-    h('div', { class: 'filters quick' }, hints.map(([label, text = label]) => h('button', { type: 'button', class: 'filter', onclick: () => { const was = ta.value.trimEnd(); ta.value = was ? `${was}\n${text}` : text; ta.focus(); } }, label))),
+    h('div', { class: 'filters quick' }, hints.map(([label, text = label]) => h('button', { type: 'button', class: 'filter', onclick: () => writeIn(t.sid, text) }, label))),
     luck.length ? h('div', { class: 'reroll-picks' }, luck.map(({ def, left }) => {
       const cb = h('input', { type: 'checkbox', id: `rr-${def.id}`, checked: t.rerolls.has(def.id) });
       cb.addEventListener('change', () => { if (cb.checked) t.rerolls.add(def.id); else t.rerolls.delete(def.id); });
       return h('label', { class: 'check', for: `rr-${def.id}` }, cb, `失敗したら「${def.name}」を使う（残り${left}回）`);
     })) : null,
-    h('div', { class: 'row-actions' }, btn('伏せて出す', () => send(false), 'btn primary', !!t.busy),
-      twoStepButton('身を引く', '本当に身を引く（判定があります）', quit, 'btn'),
+    h('div', { class: 'row-actions send' }, btn('伏せて出す', () => send(false), 'btn primary', !!t.busy),
+      twoStepButton('身を引く', '本当に身を引く（判定があります）', quit, 'btn', !!t.busy),
       btn('身を守るだけ', () => send(true), 'btn', !!t.busy)),
     status];
 }

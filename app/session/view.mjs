@@ -5,7 +5,7 @@
 import { h } from '../dom.mjs';
 import { wide, focus, faceImg, endingArt } from '../art.mjs';
 import { coins } from '../../engine/gear.mjs';
-import { wornText } from '../../engine/resolve.mjs';
+import { wornText, partyOf } from '../../engine/resolve.mjs';
 import { stepsOf } from '../../engine/steps.mjs';
 import { nameNow } from '../../engine/chronicle.mjs';
 import { rollList } from './rolls.mjs';
@@ -95,11 +95,15 @@ const entryCache = new WeakMap();
 /** 記録の1件。同じ記録なら同じ要素を使い回す（開いた「判定の記録」が、描き直しで閉じないように）。 */
 export function renderEntry(e) {
   const hit = entryCache.get(e);
-  if (hit && hit.me === view.me && !e.untold) return hit.el; // 頼み直せるかは変わるので、描写の届いていないものは作り直す
+  const key = `${view.me}:${secretFrom(e)}`;
+  if (hit && hit.key === key && !e.untold) return hit.el; // 頼み直せるかは変わるので、描写の届いていないものは作り直す
   const el = buildEntry(e);
-  entryCache.set(e, { me: view.me, el });
+  entryCache.set(e, { key, el });
   return el;
 }
+
+/** 自分のひそかな行動を知らせていない、一行のほかの人の名前。 */
+const secretFrom = (e) => (e.visibility === 'actor' && e.who && e.pid === view.me ? partyOf(view.s).filter((x) => x.id !== view.me).map((x) => x.pc.name || '名前なし').join('と') : '');
 
 /** 行動文の吹き出し。複数人の卓では名前を付け、ほかの人の行動は色を変える。 */
 export const bubble = (e) => h('p', { class: `you${e.who && e.pid !== view.me ? ' other' : ''}` },
@@ -139,7 +143,7 @@ function buildEntry(e) {
   if (e.type === 'refuse') return h('article', { class: 'entry' }, you, h('p', { class: 'gm-ask' }, h('span', { class: 'who-tag' }, 'GM'), e.reason || 'それはできません。'));
   return h('article', { class: 'entry' },
     you,
-    secret ? h('p', { class: 'secret-note' }, h('span', { class: 'pill warn' }, 'あなただけに見えています'),
+    secret ? h('p', { class: 'secret-note' }, h('span', {}, `中身は、あなただけに見えています。${secretFrom(e) ? `${secretFrom(e)}には「${e.who}は、ひそかに何かをした」とだけ出ます。` : ''}`),
       h('button', { type: 'button', class: 'btn small', onclick: () => view.onReveal?.(e.i) }, 'みんなに明かす')) : null,
     actBody(e),
     records(e) ? h('details', { class: 'record' }, h('summary', {}, '判定の記録'),

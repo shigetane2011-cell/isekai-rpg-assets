@@ -60,12 +60,12 @@ export async function auditClash(sid, e) {
 
 /** いま対決を始められない理由。始められるなら null。 */
 export function whyNoClash(rules, s, id) {
-  if (s.status !== 'active' || !standing(s.pcs[id])) return '今は始められない';
-  if (s.clash) return 'もう対決の最中';
-  if (!pvpHere(s)) return 'ここではPC同士で争えない';
-  if (partyOf(s).filter((x) => standing(x.pc)).length < 2) return '相手がいない';
-  if (s.fled?.[id] === s.location) return 'この場面では、もう相手に手を出せない（逃げ足の代償）';
-  if (!canAct(rules, s, id)) return '自分の番になったら始められる';
+  if (s.status !== 'active' || !standing(s.pcs[id])) return 'いまは始められません。';
+  if (s.clash) return 'もう対決の最中です。';
+  if (!pvpHere(s)) return 'ここでは、参加者どうしで争えません。';
+  if (partyOf(s).filter((x) => standing(x.pc)).length < 2) return '相手がいません。';
+  if (s.fled?.[id] === s.location) return 'この場面では、もう相手に手を出せません（逃げ足の代償）。';
+  if (!canAct(rules, s, id)) return '自分の番になったら始められます。';
   return null;
 }
 
