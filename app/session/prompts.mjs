@@ -803,7 +803,7 @@ function endFacts(s, log) {
   const folk = s.scenario.npcs.map((def) => ({ def, rt: s.npcs[def.id], said: told(seen, def), secret: !told(seen, def) && told(all, def) })).filter((x) => !x.secret);
   const near = ({ def, rt, said }) => rt?.location === s.location && (s.met ? s.met.includes(def.id) : said);
   const mood = (rt) => ATTITUDE_NAME[rt.attitude] ?? rt.attitude;
-  const here = folk.filter((x) => x.rt?.status === 'active' && (near(x) || mine(x.def, x.rt)));
+  const here = folk.filter((x) => x.rt?.status === 'active' && (near(x) || (x.rt.location === s.location && mine(x.def, x.rt)))); // 同行の条件がそろっていても、よその場所に置いてきた人は入れない
   const down = folk.filter((x) => x.rt?.status === 'defeated' && near(x));
   const rest = folk.filter((x) => x.said && !here.includes(x) && !down.includes(x));
   const apart = s.met ? rest.filter((x) => x.rt && s.met.includes(x.def.id)) : [];
