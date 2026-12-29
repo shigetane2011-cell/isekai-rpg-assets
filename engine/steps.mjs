@@ -2,12 +2,12 @@
 // GMは続きの段を then に並べて返す。ここでは、行き先までの道をつなぎ、形とルールを確かめ、選び直しになる所で止める。
 // サイコロ・危険・敵の手番は、段ごとに resolve.mjs がふだんどおり扱う。画面にも保存先にも触れない。
 import {
-  sanitizeAdjudication, resolveAction, runEvents, blankResult, exitsOf, presentNpcs, cluesHere, follows, isParty, hasHostile, standing, moveTo,
+  sanitizeAdjudication, resolveAction, runEvents, blankResult, exitsOf, presentNpcs, cluesHere, follows, isParty, hasHostile, standing, moveTo, partyOf, release,
 } from './resolve.mjs';
 import { evalCond } from './cond.mjs';
 import { derivedValues } from './points.mjs';
 import { gain } from './gear.mjs';
-import { install, placeTo, tidyMove, ROLLED } from './improv.mjs';
+import { install, placeTo, tidyMove, lastPlace, ROLLED } from './improv.mjs';
 
 /** 1回の手番で進める段の数（通り抜けるだけの場所は数えない）。複数人の卓では、ほかの人の出番を飛ばさないように短くする。 */
 const MOST = { solo: 5, party: 2 };
@@ -62,6 +62,7 @@ function supposing(rules, s, adj) {
   if (adj.made) install(v, adj.made);
   if (adj.kind === 'move') { moveTo(v, adj.move.to, adj.move.with, adj.move.without); res.moved = adj.move.to; }
   for (const f of adj.sets ?? []) v.flags[f] = true;
+  if (adj.frees) release(v, adj.frees);
   for (const x of adj.trade?.buy ?? []) gain(rules, v.pc, x.id, x.qty, false);
   const foe = adj.attack?.target ?? (adj.spell?.form === 'attack' ? adj.spell.target : null);
   if (v.npcs[foe]) v.npcs[foe].status = 'defeated'; // 倒せなければ、そこで止まる（whyStop）
@@ -94,6 +95,10 @@ export function sanitizeSteps(rules, s, raw, { lenient = false } = {}) {
   let rolled = ROLLED.includes(first.adj.kind); // ここまでに、判定に成功していることが前提になっているか
   let tried = !!first.adj.urges?.length; // 欠点の衝動を試すのは、1回の行動で1つ
   const add = (r) => {
+    if (r.kind === 'move' && v.pc.state.held && ![first.adj, ...steps].some((x) => x.frees)) { // 抜け出す判定のつもりで、印（frees）を書き忘れたもの
+      const last = [first.adj, ...steps].at(-1);
+      if (ROLLED.includes(last.kind)) { last.frees = partyOf(v).filter((x) => x.pc === v.pc).map((x) => x.id); release(v, last.frees); }
+    }
     const { adj, problems } = inspect(v, tried ? { ...r, urges: [] } : r, rolled);
     if (problems.length || !adj) {
       later.push(...problems);
@@ -134,6 +139,16 @@ const wary = (s) => presentNpcs(s).some(({ def, rt }) => rt.attitude === 'unfrie
 /** 敵が、手を出してこなかった・出せないか。卓では敵は巡の最後に動くので、動きを封じられているかどうかで見る。 */
 const idle = (s, res) => (isParty(s) ? presentNpcs(s).filter(({ rt }) => rt.attitude === 'hostile' && !rt.tamed).every(({ rt }) => rt.stunned > 0) : !res.npcActions.length);
 
+/** 判定には失敗したが、決めてあったものを失って、先へ進めるか。致命的失敗では、そこで止まる。 */
+export const paidFor = (adj, res) => !!adj.anyway && res.outcome === 'failure' && res.mainRoll?.critical !== 'failure';
+
+/** 失うものと引きかえに進むとき。うまくいけば開くはずだった道は開いていないので、次の移動に、よけて通る道を足す（着くと冒険が終わる場所を除く）。 */
+export function squeeze(s, next) {
+  const to = next.kind === 'move' && !next.made?.place && !next.made?.link ? s.scenario.locations.find((l) => l.id === next.move.to) : null;
+  if (!to || exitsOf(s).find((x) => x.to === to.id)?.open || lastPlace(s, to.id)) return next;
+  return { ...next, made: { at: to.id, ...next.made, link: { to: to.id, label: `${to.name}へ` } } };
+}
+
 /**
  * 段が1つ終わったところで、続きの段 next へ進めない訳。進めるなら null。
  * was と s はこの段の前と後の状態、told はこの段で起きた出来事の文の数、seen はこれまでに行ったことのある場所のid、secret は卓で仲間に隠れてしている行動か、rolled はここまでに判定に成功しているか。
@@ -141,7 +156,7 @@ const idle = (s, res) => (isParty(s) ? presentNpcs(s).filter(({ rt }) => rt.atti
 export function whyStop(rules, was, s, adj, res, next, { told = 0, seen = new Set(), secret = false, rolled = false } = {}) {
   if (s.ending || s.status !== 'active' || res.rewound || !standing(s.pc)) return 'over';
   if (res.urgeFailed) return 'urge';
-  if (!['success', 'hit'].includes(res.outcome) && !(adj.anyway && res.outcome === 'failure')) return 'failed'; // 失うものを決めてある段なら、失敗しても先へ進む
+  if (!['success', 'hit'].includes(res.outcome) && !paidFor(adj, res)) return 'failed';
   // 敵がいれば1つずつ。ただし、動きを封じるなどして手を出されなかったのなら、その隙に離れるところまでは続けられる
   if (hasHostile(s) && !(next.kind === 'move' && adj.kind !== 'move' && idle(s, res))) return 'danger';
   if (s.location !== (adj.kind === 'move' ? adj.move.to : was.location)) return 'swept';

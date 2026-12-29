@@ -244,7 +244,7 @@ function effectText(e) {
   if (e.memento) return `${e.takeItem}を手放した`;
   if ('takeItem' in e) return `${view.rules.equipment.get(e.takeItem)?.name ?? e.takeItem}${e.used ? 'がなくなった' : 'を失った'}`;
   const npc = (id) => view.s.scenario.npcs.find((n) => n.id === id);
-  if ('npcAttitude' in e) return `${npcName(e.npcAttitude)}の態度：${attitudeName(npc(e.npcAttitude), e.value)}`;
+  if ('npcAttitude' in e) return e.afar ? '' : `${npcName(e.npcAttitude)}の態度：${attitudeName(npc(e.npcAttitude), e.value)}`;
   if ('npcLeaves' in e) return e.afar ? '' : `${npcName(e.npcLeaves)}が${e.dead ? '死んだ' : e.to ? 'この場を離れた' : '去った'}`;
   if ('held' in e) return e.held ? `${to}${e.held}` : `${to}自由に動けるようになった`;
   if ('time' in e) return `${e.time}になった`;

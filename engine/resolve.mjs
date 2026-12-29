@@ -459,8 +459,9 @@ function inspect(rules, s, raw, rolled) {
     const cost = typeof raw.anyway === 'string' ? raw.anyway.replace(/【GMのみ】/g, '').trim().slice(0, 60) : ''; // 失敗しても先へは進み、代わりにこれを失う
     if (cost && ['check', 'contest'].includes(kind)) adj.anyway = cost;
     // 捕まっている人が抜け出す・仲間を助け出す判定
-    const who = raw.frees && partyOf(s).find((x) => x.pc.state.held && (raw.frees === true ? x.pc === pc : [x.id, x.pc.name].includes(raw.frees)));
-    if (who) adj.frees = who.id;
+    const want = [raw.frees ?? []].flat();
+    const who = partyOf(s).filter((x) => x.pc.state.held && want.some((q) => (q === true ? x.pc === pc : [x.id, x.pc.name].includes(q)))).map((x) => x.id);
+    if (who.length) adj.frees = who;
   }
   const spent = pick(new Map(gmUses(rules, pc).filter((x) => x.left > 0).map((x) => [x.id, x])), raw.used);
   if (spent.length) adj.used = spent;
@@ -575,7 +576,7 @@ function inspect(rules, s, raw, rolled) {
     if (!ex) problems.push(`出口 "${raw.move?.to}" はここにない（to には「1回の移動で行ける所」のidを書く。道のつながっていない所なら、判定のある段のあとに via を添える。用意のない所なら "new" と place）`);
     else if (!ex.open) problems.push(`出口「${ex.label}」はまだ通れない`);
     const bound = partyOf(s).find((x) => x.pc.state.held);
-    if (bound && !rolled) problems.push(`${bound.pc === pc ? '' : `${bound.pc.name || '名前なし'}が、`}${bound.pc.state.held}ので、動けない。先に、${bound.pc === pc ? '抜け出す' : '助け出す'}判定のある段を置く`);
+    if (bound) problems.push(`${bound.pc === pc ? '' : `${bound.pc.name || '名前なし'}が、`}${bound.pc.state.held}ので、動けない。先に、${bound.pc === pc ? '抜け出す' : '助け出す'}判定のある段を置き、その段に "frees":${bound.pc === pc ? 'true' : `"${bound.id}"`} を付ける`);
     const folk = (list) => [...new Set([list ?? []].flat().map((q) => personOf(s, q)?.id))].filter((id) => present.has(id) && present.get(id).rt.attitude !== 'hostile').slice(0, 6);
     const [along, behind] = [folk(raw.move?.with), folk(raw.move?.without)];
     adj.move = { to: String(raw.move?.to), ...(along.length ? { with: along } : {}), ...(behind.length ? { without: behind } : {}) };
@@ -1271,7 +1272,7 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null, si
     }
     resolveKind(rules, s, adj, ctx);
     if (adj.lift) tryLift(rules, s, adj.lift, res);
-    if (adj.frees && ['success', 'hit'].includes(res.outcome)) delete partyOf(s).find((x) => x.id === adj.frees)?.pc.state.held;
+    if (adj.frees && ['success', 'hit'].includes(res.outcome)) release(s, adj.frees);
     if (adj.sets && ['success', 'hit'].includes(res.outcome)) { // うまくいけば成り立つ、と裁定で決めてあったこと
       res.sets = adj.sets;
       if (adj.ways) res.ways = Object.keys(adj.ways);
@@ -1800,6 +1801,11 @@ function restPc(rules, s, pc, night, res, rng) {
   if (mpGain) res.mpChanges.push({ ...hpOf(s, pc), delta: mpGain });
 }
 
+/** 捕まっていた人を自由にする。 */
+export function release(s, ids) {
+  for (const x of partyOf(s)) if (ids.includes(x.id)) delete x.pc.state.held;
+}
+
 /** 場所を移る。配下にした魔物、ついて歩いている人、今回だけ一緒に行く人（along）も移る。behind は、ここに置いていく人。つながれていたのも、これで終わり。 */
 export function moveTo(s, id, along = [], behind = []) {
   for (const { id: who, def, rt } of presentNpcs(s)) {
@@ -1985,7 +1991,7 @@ function applyScenarioEffects(rules, s, effects, res, rng, kinds = []) {
       const at = e.at ?? s.location;
       if (old?.dead) (res.lost ??= []).push(def.name);
       else if (old?.status === 'active' && (old.tamed || follows(s, def))) { // PCが連れにした人は、連れのまま動かす
-        if (old.location !== at && old.location === s.location) (res.parted ??= []).push(def.name);
+        if (old.location !== at && old.location === s.location) { (res.parted ??= []).push(def.name); delete old.follows; } // 離ればなれになった。また一緒に行くには、会いなおす
         old.location = at;
       } else s.npcs[e.spawnNpc] = { hp: npcMaxHp(rules, def), attitude: def.attitude ?? 'neutral', location: at, status: 'active' };
     }
@@ -2060,13 +2066,14 @@ export function runEvents(rules, s, res, rng = defaultRng) {
         const foe = t.type === 'npcDefeated' ? s.npcs[t.npc] : null;
         if (foe?.status === 'active' && !foe.tamed && !foe.follows) foe.status = 'gone'; // 倒さずに済ませた相手も、もう道をふさいではいない
       }
-      const beside = t.with ? s.npcs[t.with] : null; // その人のそばで起きる場面
-      const away = hit && !way && ((t.at && s.location !== t.at) || (beside && !(beside.status === 'active' && beside.location === s.location))); // その場にいなければ、離れた所で起きたことになる
+      const beside = t.with ? s.npcs[t.with] ?? {} : null; // その人のそばで起きる場面
+      const missing = hit && !way && !!beside && beside.status !== 'active'; // その人が、もういない
+      const away = hit && !way && ((t.at && s.location !== t.at) || (beside && !missing && beside.location !== s.location)); // その場にいなければ、離れた所で起きたことになる
       if (!hit) continue;
       s.firedEvents.push(ev.id);
       for (const k of ['already', 'kept', 'lost', 'parted']) delete res[k];
-      applyScenarioEffects(rules, s, (ev.effects ?? []).filter((e) => !away || !['giveItem', 'takeItem', 'damage', 'money', 'moveParty'].some((k) => k in e)), res, rng);
-      if (ev.gmText) texts.push(`${ev.gmText}${res.already ? `（「${res.already.join('」「')}」は、もう受け取っている。渡す場面はくり返さない）` : ''}${res.kept ? `（${res.kept.join('と')}は、もうPCについて来ているので、去らない）` : ''}${res.lost ? `（${res.lost.join('と')}は、もう死んでいる。この場面には出てこない）` : ''}${res.parted ? `（${res.parted.join('と')}は、さっきまでPCと一緒にいた。離ればなれになる所を書く）` : ''}${way ? '（PCが別のやり方で成り立たせた。場面の中身は、PCのしたことに合わせて変える）' : ''}${away ? `（${s.scenario.locations.find((l) => l.id === (t.at ?? beside.location))?.name ?? '離れた所'}で起きた。PCはその場にいないので、音・電話・人の知らせなど、いまいる所に届く形で伝える。PCに渡すはずの物は、渡っていない）` : ''}`);
+      applyScenarioEffects(rules, s, (ev.effects ?? []).filter((e) => !(away || missing) || !['giveItem', 'takeItem', 'damage', 'money', 'moveParty'].some((k) => k in e)), res, rng);
+      if (ev.gmText) texts.push(`${ev.gmText}${res.already ? `（「${res.already.join('」「')}」は、もう受け取っている。渡す場面はくり返さない）` : ''}${res.kept ? `（${res.kept.join('と')}は、もうPCについて来ているので、去らない）` : ''}${res.lost ? `（${res.lost.join('と')}は、もう死んでいる。この場面には出てこない）` : ''}${res.parted ? `（${res.parted.join('と')}は、さっきまでPCと一緒にいた。離ればなれになる所を書く）` : ''}${way ? '（PCが別のやり方で成り立たせた。場面の中身は、PCのしたことに合わせて変える）' : ''}${missing ? `（${npcDef(s, t.with)?.name}は、${beside.dead ? 'もう死んでいる' : beside.status === 'defeated' ? '倒れている' : 'もういない'}。その人の出てくるところは除き、残りだけを、いまの状態に合わせて書く。渡すはずの物は、渡っていない）` : ''}${away ? `（${s.scenario.locations.find((l) => l.id === (t.at ?? beside.location))?.name ?? '離れた所'}で起きた。PCはその場にいないので、音・電話・人の知らせなど、いまいる所に届く形で伝える。PCに渡すはずの物は、渡っていない）` : ''}`);
       for (const k of ['already', 'kept', 'lost', 'parted']) delete res[k];
       res.events.push(ev.id);
       fired = true;
@@ -2086,6 +2093,13 @@ export function runEvents(rules, s, res, rng = defaultRng) {
 }
 
 // ---------- AIの描写が提案する効果 ----------
+
+/** システムがもう動かした、売り買いや賭けのお金のことか。names は、この行動で動いた品の名前。礼金や入場料のような別のお金なら false。 */
+function settledFor(why, names) {
+  if (/礼|手間|見物|届け|入場|場所代/.test(why)) return false;
+  const goods = names.map((n) => n.replace(/[（(].*$/, '').trim()).some((n) => n && why.includes(n));
+  return goods || /^(お?代金?|買い物.*|購入.*|支払い?|売り?上げ?.*|売却.*|値段)$|(品|商品|品物|買った物)の?代金?|賭け|掛け金|元手|勝ち分|負け分|もうけ|儲け|仕入れ(?!先)/.test(why);
+}
 
 /** 「2日目の朝」のような、いまの時刻。 */
 export const clockOf = (s) => `${(s.day ?? 1) > 1 ? `${s.day}日目の` : ''}${s.time || '不明'}`;
@@ -2213,10 +2227,10 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
       applied.push({ takeItem: id, ...(used ? { used } : {}) });
     } else if ('npcAttitude' in e) {
       const id = present.has(e.npcAttitude) ? e.npcAttitude : personOf(s, e.npcAttitude)?.id;
-      if (!present.has(id)) { drop('この場にいないNPC'); continue; }
+      if (!present.has(id) && s.npcs[id]?.status !== 'active') { drop('この場にいないNPC'); continue; } // うわさが届いて、離れた所の人の態度が変わることもある
       if (!ATTITUDES.includes(e.value)) { drop('態度の値が不正'); continue; }
       s.npcs[id].attitude = e.value;
-      applied.push({ ...e, npcAttitude: id });
+      applied.push({ ...e, npcAttitude: id, ...(present.has(id) ? {} : { afar: true }) });
     } else if ('npcLeaves' in e) {
       const id = present.has(e.npcLeaves) ? e.npcLeaves : personOf(s, e.npcLeaves)?.id;
       const rt = s.npcs[id];
@@ -2232,9 +2246,8 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
       const v = Math.max(-Math.min(moneyLeft.out, taker(e).money ?? 0), Math.min(moneyLeft.in, Math.round(Number(e.money) || 0)));
       if (!v) { drop('金額が0か範囲外'); continue; }
       const why = typeof e.for === 'string' ? e.for.replace(/\s+/g, ' ').trim().slice(0, 20) : '';
-      // 売り買いや賭けのお金はもう動いているので、受け取りは二重に数えない。支払いは、買った品とは別の代金だけ
-      const paid = moved(taker(e)).items.map((id) => rules.equipment.get(id)?.name).some((n) => n && why.includes(n));
-      if (moved(taker(e)).money && (v > 0 || !why || paid || /賭|元手|仕入/.test(why))) { drop('お金の動きは、この行動の結果に、もう入っている'); continue; }
+      // 売り買いや賭けのお金はもう動いているので、その分は二重に数えない。何の代金か書いてある、別のお金だけを受け付ける
+      if (moved(taker(e)).money && (!why || settledFor(why, moved(taker(e)).items.map((id) => rules.equipment.get(id)?.name ?? '')))) { drop('お金の動きは、この行動の結果に、もう入っている'); continue; }
       moneyLeft[v < 0 ? 'out' : 'in'] -= Math.abs(v);
       taker(e).money = (taker(e).money ?? 0) + v;
       applied.push({ money: v, ...(why ? { for: why } : {}), ...to(e) });

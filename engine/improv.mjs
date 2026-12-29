@@ -41,20 +41,34 @@ const nearest = (s, list, at = [s.location]) => list.find((n) => s.npcs[n.id]?.s
 const called = (s, w) => s.scenario.npcs.filter((n) => same(n.name, w) || (n.stranger && same(n.stranger, w)));
 /** idか名前（名乗る前の呼び名も）から、用意のある人や魔物を見つける。 */
 export const personOf = (s, q) => { const w = text(q, 60); return w ? s.scenario.npcs.find((n) => n.id === w) ?? nearest(s, called(s, w)) : null; };
+/** 役目や見た目で呼んでいるだけの名前（村人、警備員、隣の男）。よそにも、同じ呼び名の別人がいる。 */
+const ROLE = new RegExp(`(?:${[
+  '[員客兵番官隊者師達衆]', 'たち|ども|連中|仲間|一味|一団|群れ|野次馬|群衆|人々', '[村町隊団店局部課係船会社番班校署所組頭族酋駅市学院園館室艦機]長|番頭|女将|主人|店主|亭主|家主|地主|坊主',
+  '[村町商旅老詩役職狩番住隣軍浪病囚芸武巨]人|(?:管理|案内|見物|使用|仲介|通行|世話|料理|怪我|けが|付き添い|雇い|目撃|密売|代理|支配|保証)人',
+  '(?:^|[のいたなるん大])[男女娘子母父兄弟姉妹婆爺]|[母父]親|息子|子ども|子供|赤ん坊|少年|少女|青年|若者|老婆|老爺', '屋さん|(?:^|[おのなたい])(?:婆|爺|ばあ|じい|ば|じ|姉|兄|母|父|奥)(?:さん|ちゃん|さま|様)|おっちゃん',
+  '(?:兵|騎|戦|剣|弁護|消防|修道|魔導|魔術|力|棋|運転|税理)士|博士|(?:盗|山|海|馬)賊|野盗|僧侶|神父|司祭|司教|巫女|(?:^|[のな国女魔大帝])王|王子|王女|(?:^|[のな])姫|貴族|領主|記者|先生|学生|生徒|巡査|刑事|警察',
+  '[ァ-ヶーぁ-ん]屋|(?:酒|花|肉|魚|八百|宿|薬|本|米|服|靴|床|鍛冶|道具|武器|防具|情報|飯|茶|質|両替|材木)屋',
+  'ガードマン|スタッフ|マスター|オーナー|ボス|リーダー|ドライバー|ウェイター|ウェイトレス|バーテンダー|メイド|コック|シェフ|[レリ]ポーター|アナウンサー|キャスター|カメラマン|ディレクター|プロデューサー|マネージャー|サラリーマン|ホームレス|シスター|ハンター|ヤンキー|チンピラ|ヤクザ|パイロット|ナース|ドクター|コーチ|ファン|アイドル|カップル|グループ|ママ|パパ|メンバー|バイト',
+].join('|')})$`);
+/** 名前で見分けられる人か。用意のある人、名乗る前の呼び名がある人、人の名前が付いている人。作り足した「ゴブリン」や「警備員」は、同じ呼び名の別の者がいてよい。 */
+export function isNamed(n) {
+  if (!n.made || n.stranger) return true;
+  const plain = n.name.replace(/[\sA-Za-zＡ-Ｚ0-9０-９①-⑳甲乙丙]+$/, '') || n.name;
+  return n.kind !== 'monster' && ![plain, plain.replace(/(さん|さま|様|くん|君|ちゃん)$/, '')].some((x) => ROLE.test(x));
+}
 /** 出口を1つ通るだけで行き来できる場所か。 */
 const beside = (s, a, b) => a === b || !!placeOf(s, a)?.exits?.some((x) => x.to === b);
 /**
  * GMが「この人を出す」と書いた相手が、もういる人なら、その人。at は現れる場所。
- * 店主や衛兵のように、よそにも同じ呼び名の人がいる。見た目まで書いて新しく作ろうとしているなら、離れた所にいる同じ呼び名の人とは別人とみなす。
+ * 見た目まで書いて新しく作ろうとしているなら、同じ名前でも、同じ場所にいる者か、名前で見分けられる人のときだけ本人とみなす。
+ * 名前で見分けられる人が死んでいれば、それも本人とみなして、出てこられないと断る（同じ名前の別人として、生き返らせない）。
  */
 function castOf(s, x, at) {
   if (typeof x === 'string' || x?.npc || x?.id) return personOf(s, x?.npc ?? x?.id ?? x);
   const list = called(s, text(x?.name, 60));
   if (!text(x?.public, 200)) return nearest(s, list, [at, s.location]);
-  const near = list.filter((n) => { const rt = s.npcs[n.id]; return rt?.status === 'active' && [at, s.location].some((id) => beside(s, id, rt.location)); });
-  // 離れた所にいても本人とみなすのは、用意のある人・名前のある人・立ち去った人。死んだ人も本人とみなし、出てこられないと断る（同じ名前の別人として、生き返らせない）
-  const own = (n) => !n.made || n.stranger || /^[ァ-ヶー・＝=]+$/.test(n.name) || s.npcs[n.id]?.status === 'gone';
-  return nearest(s, near.length ? near : list.filter(own), [at, s.location]);
+  const here = list.filter((n) => s.npcs[n.id]?.status === 'active' && [at, s.location].includes(s.npcs[n.id].location));
+  return nearest(s, here.length ? here : list.filter(isNamed), [at, s.location]);
 }
 
 /** その場所の絵に使えるid（この世界の場面と、このシナリオに出てくる場面）。 */
@@ -252,11 +266,12 @@ const over = (turn, kind) => { turn[kind] = (turn[kind] ?? 0) + 1; return turn[k
 export const IMPROV_KEYS = ['learn', 'outdated', 'newNpc', 'npcComes', 'npcFollows', 'npcNow', 'placeNow', 'newItem', 'held', 'time', 'plan', 'offerEnding'];
 /** 1日の時刻。描写で進められるのは、その日のうちだけ（翌朝になるのは、休んだとき）。 */
 export const TIMES = ['朝', '昼', '夕方', '夜', '夜更け'];
-const hourOf = (t) => (/夜明け|未明|明け方/.test(t ?? '') ? -1 : TIMES.findLastIndex((x) => String(t ?? '').includes(x) || (x === '夕方' && /夕/.test(t ?? ''))));
-/** 時刻を進めた書き方。「四月なかばの月曜日」のような日付は残す。 */
+const HOURS = [/朝|午前/, /昼|正午|午後/, /夕|日没|日暮れ/, /夜/, /夜更け|深夜|真夜中/]; // シナリオの始まりの時刻は、いろいろな書き方がある
+const hourOf = (t) => (/夜明け|未明|明け方/.test(t ?? '') ? -1 : HOURS.findLastIndex((x) => x.test(t ?? '')));
+/** 時刻を進めた書き方。「四月なかばの月曜日の朝」のような日付は残す。日付だけなら、そのあとに足す。 */
 function laterThan(old, now) {
-  const day = String(old ?? '').replace(/の?(夜明け前?|未明|明け方|早朝|朝|昼過ぎ|昼|夕方|夕暮れ|夕|夜更け|夜)$/, '');
-  return day && day !== '不明' && (day !== old || (hourOf(old) < 0 && !/夜明け|未明|明け方/.test(old))) ? `${day}の${now}` : now;
+  const [, day] = /^(.+)の(?:夜明け前?|未明|明け方|早朝|朝|昼過ぎ|昼|夕方|夕暮れ|夕|日没|夜更け|深夜|真夜中|夜|正午|(?:午前|午後)?(?:[0-9０-９一二三四五六七八九十]+時(?:半|ごろ|過ぎ|前)?)?)$/.exec(old ?? '') ?? /^(.*(?:日|曜|なかば|半ば|初め|はじめ|末|ごろ))$/.exec(old ?? '') ?? [];
+  return day && hourOf(day) < 0 ? `${day}の${now}` : now;
 }
 /** 「2日目の夜」のような、いまの時刻。 */
 const clockText = (s) => `${(s.day ?? 1) > 1 ? `${s.day}日目の` : ''}${s.time || ''}`;

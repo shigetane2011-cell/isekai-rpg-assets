@@ -79,7 +79,7 @@ const SAY = {
   forensics: ['残った跡から読みとれた', '残った跡からは何も読みとれなかった'],
   negotiation: ['話がまとまった', '話はまとまらなかった'], persuasion: ['言葉が届いた', '言葉は届かなかった'], intimidation: ['脅しが効いた', '脅しは効かなかった'], etiquette: ['礼を失わずにすんだ', '礼を欠いてしまった'],
   deception: ['信じさせた', '信じてもらえなかった'], acting: ['演じきった', '芝居は通じなかった'], leadership: ['皆をまとめた', '皆をまとめられなかった'], streetwise: ['話を聞き出した', '役に立つ話は聞けなかった'],
-  performance: ['場を沸かせた', '場は沸かなかった'], animal_handling: ['動物をなだめた', '動物は言うことを聞かなかった'], interrogation: ['口を割らせた', '相手は口を割らなかった'], insight: ['相手の本心が見えた', '相手の本心は読めなかった'],
+  performance: ['場を沸かせた', '場は沸かなかった'], animal_handling: ['動物が言うことを聞いた', '動物は言うことを聞かなかった'], interrogation: ['口を割らせた', '相手は口を割らなかった'], insight: ['相手の本心が見えた', '相手の本心は読めなかった'],
   gambling: ['賭けに勝った', '賭けに負けた'], taunt: ['挑発に乗せた', '挑発には乗ってこなかった'],
   survival: ['野外の知恵が役に立った', '野外の知恵が足りなかった'], tracking: ['跡をたどれた', '跡を見失った'], observation: ['気づいたことがあった', '何も気づけなかった'], navigation: ['道を見定めた', '道を見失った'], hunting: ['獲物をとった', '獲物はとれなかった'],
   boating: ['うまく舵を取った', '舵を取りきれなかった'], teamster: ['うまく御した', '言うことを聞かせられなかった'], meditation: ['心を静めた', '心が静まらなかった'], flight: ['うまく飛べた', 'うまく飛べなかった'],
@@ -293,8 +293,13 @@ export function outcomeOf(rules, was, s, adj, res, here = was) {
   }
   const marked = partyOf(s).flatMap(({ id, pc }) => fresh(isParty(s) ? was.pcs[id] ?? pc : was.pc, pc).map((m) => m.name));
   // ひと続きの行動は、段ごとに書いて並べる
-  const each = (res.steps ?? [{ adj, res }]).map((x) => ({ notes: sortNotes(x.adj, x.res, marked), own: verdict(rules, s, x.adj, x.res), rest: around(s, x.adj, x.res), paid: x.res.paid }));
-  const lines = [...each.flatMap(({ own, notes, rest, paid }) => [own, paid ? { t: `それでも先へ進んだ。その代わり：${paid}`, tone: '' } : null, ...notes.lines, ...rest]), res.stopped ? unfinished(res.stopped) : null].filter((x, i, all) => x && all.findIndex((y) => y?.t === x.t) === i); // 同じ技能を続けて使うと、同じ文になる
+  const many = (res.steps ?? []).filter((x) => !x.adj.hop).length > 1; // 段がいくつもあれば、どの段の結論かが分かるように、していたことを添える
+  const each = (res.steps ?? [{ adj, res }]).map((x) => {
+    const own = verdict(rules, s, x.adj, x.res);
+    const head = many && x.adj.summary && ['check', 'contest', 'spell', 'power'].includes(x.adj.kind) ? `${x.adj.summary}：` : '';
+    return { notes: sortNotes(x.adj, x.res, marked), rest: around(s, x.adj, x.res), own: x.res.paid ? { t: `${head}すんなりとはいかなかったが、先へは進めた。その代わり、${x.res.paid}`, tone: 'bad' } : own && head ? { ...own, t: `${head}${own.t}` } : own };
+  });
+  const lines = [...each.flatMap(({ own, notes, rest }) => [own, ...notes.lines, ...rest]), res.stopped ? unfinished(res.stopped) : null].filter((x, i, all) => x && all.findIndex((y) => y?.t === x.t) === i); // 同じ技能を続けて使うと、同じ文になる
   const said = lines.map((x) => x.t).join('\n');
   const chips = [...changes(rules, was, s, null, res.notes.join('\n'), here), ...each.flatMap((x) => x.notes.chips)].filter((x) => !said.includes(x.t));
   const loc = currentLocation(s);
@@ -305,7 +310,10 @@ export function outcomeOf(rules, was, s, adj, res, here = was) {
 const unfinished = ({ why, left }) => ({ t: left.length > 1 ? `「${left.at(-1)}」までは、まだできていない（${WHY_STOP[why]}）` : `「${left[0]}」は、まだしていない（${WHY_STOP[why]}）`, tone: '' });
 
 /** 描写の効果で変わった分。本文のあとに出す。was は効果を適用する前の状態。 */
-export const changesAfter = (rules, was, s, eff) => changes(rules, was, s, eff, '');
+export const changesAfter = (rules, was, s, eff) => [
+  ...(was.location !== s.location ? [{ t: `「${currentLocation(s).name}」へ移った`, tone: '' }] : []), // 描写で起きた出来事が、一行を動かした
+  ...changes(rules, was, s, eff, ''),
+];
 
 // ---------- 気を失ったあと ----------
 

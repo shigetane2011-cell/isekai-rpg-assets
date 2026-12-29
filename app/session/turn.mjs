@@ -1,17 +1,19 @@
 // 1回の行動の流れ：①裁定（AI）→ 検証 → ②解決（engine/resolve.mjs）→ ③描写（AI）→ 効果の検証と適用。
 // 1人用と複数人の卓が同じものを使う。画面にも保存先にも触れないので、将来サーバーへ移すときもそのまま使える。
-import { sanitizeAdjudication, resolveAction, runEvents, endTurn, applyNarrationEffects, rerollFrom, isParty, hasHostile, setActor } from '../../engine/resolve.mjs';
-import { sanitizeSteps, whyStop, resolveNext, joinResults, addResult, stepsOf, stepName } from '../../engine/steps.mjs';
+import { sanitizeAdjudication, resolveAction, runEvents, endTurn, applyNarrationEffects, rerollFrom, isParty, hasHostile, setActor, release } from '../../engine/resolve.mjs';
+import { sanitizeSteps, whyStop, paidFor, squeeze, resolveNext, joinResults, addResult, stepsOf, stepName } from '../../engine/steps.mjs';
 import { rerollChoices } from '../../engine/powers.mjs';
 import { passOffer, ROLLED } from '../../engine/improv.mjs';
 import { buildAdjudicationPrompt, buildNarrationPrompt, splitNarration, parseEffects, resultLines, buildSummaryPrompt, OUTCOME } from './prompts.mjs';
 import { outcomeOf, changesAfter, firstMet, veil } from './outcome.mjs';
 
 export const SUMMARY_EVERY = 12;
+/** 判定のある段で、うまくいったか。 */
+const won = (x) => ROLLED.includes(x.adj.kind) && ['success', 'hit'].includes(x.res.outcome);
 
 /** 場所を作り足すときの断りは、GMに向けた書き方なので、遊ぶ人に向けて言い直す（まだ知らない場所の名前は出さない）。 */
 const PLAIN = [
-  [/ので、動けない。先に/, (p) => `${p.split('ので、動けない')[0]}ので、動けない。まず、そこから抜け出す行動を書いてほしい`],
+  [/ので、動けない。先に/, (p) => `${p.split('ので、動けない')[0]}ので、動けない。まず、${p.includes('助け出す') ? '助け出す' : 'そこから抜け出す'}行動を書いてほしい`],
   [/話の終わりの場所で|へは、まだ通れない/, () => 'そこへは、まだ行けない'],
   [/^いまいる場所が/, () => 'もう、その場所にいる'],
   [/作り足せる場所は、もういっぱい/, () => 'いまは、新しい場所へは足をのばせない。行ったことのある所か、話に出てきた所で続けてほしい'],
@@ -85,6 +87,11 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   let here = was; // いまの場所に着いたときの状態。そこにいる人や道の変化を調べるのに使う
   let stopped = null;
   for (let step = first; step; step = more.shift()) {
+    const tried = done.findLast((x) => ROLLED.includes(x.adj.kind));
+    if (step.ways && !ROLLED.includes(step.kind) && tried && !won(tried)) { // 別のやり方で節目を成り立たせるのは、その手前の判定がうまくいったときだけ
+      step.sets = step.sets.filter((id) => !(id in step.ways));
+      delete step.ways;
+    }
     const from = s;
     const run = (on, re) => (done.length ? resolveNext(rules, on, step, undefined, re, done[0].res.before) : resolveAction(rules, on, step, undefined, re, null, hold));
     // 失敗を変えられる力が残っていれば選んでもらうため、写しの上で解決し、決まってから採用する
@@ -108,11 +115,13 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     done.push({ adj: step, res });
     if (res.moved) here = structuredClone(s);
     if (more.length) {
-      const why = signal?.aborted ? 'over' : whyStop(rules, from, s, step, res, more[0], { told: texts.length, seen, secret, rolled: done.some((x) => ROLLED.includes(x.adj.kind) && ['success', 'hit'].includes(x.res.outcome)) });
-      if (!why && res.outcome === 'failure') { // 失うものと引きかえに、先へ進んだ。別のやり方で節目を成り立たせるのは、うまくいったときだけ
-        res.paid = step.anyway;
-        for (const x of more) if (x.ways && !ROLLED.includes(x.kind)) { x.sets = x.sets.filter((id) => !(id in x.ways)); delete x.ways; }
-      }
+      const paid = paidFor(step, res); // 失うものと引きかえに、先へ進む
+      const bound = paid && step.frees ? structuredClone(s) : null;
+      if (paid) more[0] = squeeze(s, more[0]);
+      if (bound) release(s, step.frees);
+      const why = signal?.aborted ? 'over' : whyStop(rules, from, s, step, res, more[0], { told: texts.length, seen, secret, rolled: paid || done.some(won) });
+      if (why && bound) s = bound; // 進めないなら、捕まったまま
+      if (!why && paid) res.paid = step.anyway;
       if (why) { stopped = { why, left: more.filter((x) => !x.hop).map((x) => stepName(s, x)).filter(Boolean) }; break; }
     }
     seen.add(s.location);
@@ -199,7 +208,7 @@ async function tell({ rules, data, gm, s, log, text, adj, res, gmTexts, old = 0,
 
 /** 描写の効果を検証して適用し、それで起きた出来事を次の描写へ回す。 */
 function settle(rules, s, res, effects, adj) {
-  const earned = (res.steps ?? [{ adj, res }]).some((x) => ROLLED.includes(x.adj.kind) && ['success', 'hit'].includes(x.res.outcome));
+  const earned = (res.steps ?? [{ adj, res }]).some(won);
   const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects, res.moved ? [res.from, ...(res.steps ?? []).map((x) => x.res.moved)] : [], { secret: isParty(s) && adj.visibility === 'actor', earned })
     : { applied: [], dropped: effects.map((x) => ({ effect: x, why: res.rewound ? '時が巻き戻った' : 'PCが倒れている' })) };
   const last = res.steps?.at(-1).res ?? res; // 結論と判定の記録は、段ごとの結果から作る
