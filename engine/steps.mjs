@@ -2,7 +2,7 @@
 // GMは続きの段を then に並べて返す。ここでは、行き先までの道をつなぎ、形とルールを確かめ、選び直しになる所で止める。
 // サイコロ・危険・敵の手番は、段ごとに resolve.mjs がふだんどおり扱う。画面にも保存先にも触れない。
 import {
-  sanitizeAdjudication, resolveAction, runEvents, blankResult, exitsOf, presentNpcs, cluesHere, cluesToldOf, follows, isParty, hasHostile, standing, moveTo, partyOf, release,
+  sanitizeAdjudication, resolveAction, runEvents, blankResult, exitsOf, presentNpcs, cluesHere, cluesToldOf, follows, isParty, hasHostile, standing, arrive, partyOf, release,
 } from './resolve.mjs';
 import { evalCond } from './cond.mjs';
 import { derivedValues } from './points.mjs';
@@ -60,7 +60,7 @@ function supposing(rules, s, adj) {
   const v = structuredClone(s);
   const res = blankResult(adj.kind);
   if (adj.made) install(v, adj.made);
-  if (adj.kind === 'move') { moveTo(v, adj.move.to, adj.move.with, adj.move.without); res.moved = adj.move.to; }
+  if (adj.kind === 'move') { arrive(v, adj.move); res.moved = adj.move.to; }
   for (const f of adj.sets ?? []) v.flags[f] = true;
   if (adj.frees) { release(v, adj.frees); v.loosed = adj.frees; }
   for (const x of adj.trade?.buy ?? []) gain(rules, v.pc, x.id, x.qty, false);

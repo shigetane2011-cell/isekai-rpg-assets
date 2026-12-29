@@ -1,6 +1,6 @@
 // 1回の行動の流れ：①裁定（AI）→ 検証 → ②解決（engine/resolve.mjs）→ ③描写（AI）→ 効果の検証と適用。
 // 1人用と複数人の卓が同じものを使う。画面にも保存先にも触れないので、将来サーバーへ移すときもそのまま使える。
-import { sanitizeAdjudication, resolveAction, runEvents, endTurn, applyNarrationEffects, rerollFrom, isParty, hasHostile, setActor, release } from '../../engine/resolve.mjs';
+import { sanitizeAdjudication, resolveAction, runEvents, endTurn, applyNarrationEffects, rerollFrom, isParty, hasHostile, setActor, release, meet } from '../../engine/resolve.mjs';
 import { sanitizeSteps, whyStop, paidFor, squeeze, resolveNext, joinResults, addResult, stepsOf, stepName } from '../../engine/steps.mjs';
 import { rerollChoices } from '../../engine/powers.mjs';
 import { passOffer, ROLLED } from '../../engine/improv.mjs';
@@ -153,6 +153,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   onProgress({ phase: 'GMが結果を描写しています…', adj, ...spoken()({ rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res, here) }), narration: '', state: s });
 
   // ③ 描写
+  const shown = new Set((s.offstage ?? []).filter((x) => x.at === s.location)); // この場所で、PCのいない間に起きていたこと。今回の描写に渡す
   const told = await tell({ rules, data, gm, s, log, text, adj, res, gmTexts, old, signal, onProgress });
   const before = structuredClone(s); // 描写の前。描写で変わった分は、本文を読んだあとに出すので、分けて調べる
   let eff = { applied: [], dropped: [] };
@@ -162,7 +163,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     s.untold = { i: log.length, text, adj, gmTexts, ...(old ? { old } : {}), res: brief(res), ...who };
   } else eff = settle(rules, s, res, told.effects, adj);
 
-  if (!told.error && s.offstage) s.offstage = s.offstage.filter((x) => x.at !== s.location); // その場所の描写に出したので、もう控えておかなくてよい
+  if (!told.error && s.offstage) s.offstage = s.offstage.filter((x) => !shown.has(x)); // 描写に出したので、もう控えておかなくてよい
 
   const after = changesAfter(rules, before, s, eff);
   const { rolls, outcome, resultText } = spoken(told.narration)({ rolls: res.rolls, outcome: { ...outcomeOf(rules, was, before, adj, res, here), ...(after.length ? { after } : {}) }, resultText: resultLines(rules, s, adj, res).join(' ／ ') });
@@ -216,6 +217,7 @@ function settle(rules, s, res, effects, adj) {
   const later = runEvents(rules, s, after);
   if (after.rewound && !res.rewound) later.push(`PCは倒れたが「${after.rewound}」が起き、この行動の前まで時が巻き戻った。覚えているのはPCだけ`);
   if (later.length) s.pendingGmTexts = [...s.pendingGmTexts, ...later];
+  meet(s); // 描写で初めて出てきた人にも、もう会っている（この番で冒険が終わっても、最後の場面と記録に入るように）
   return eff;
 }
 

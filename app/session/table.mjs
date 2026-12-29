@@ -263,7 +263,7 @@ export function openTable({ store, data, gm, sid, onChange, onLive, onClose = ()
     ctl = new AbortController();
     const { signal } = ctl;
     t.busy = { label, waiting: false };
-    t.error = '';
+    Object.assign(t, { error: '', sceneError: '' });
     changed();
     let timer = null;
     let lost = false;
@@ -312,6 +312,8 @@ export function openTable({ store, data, gm, sid, onChange, onLive, onClose = ()
       }
     } catch (e) {
       const mine = lost ? { code: 'lost', message: 'ほかの参加者が引き継いだため、この端末での処理を止めました。' } : e;
+      // 終わった冒険では、行動の欄がもうないので、「冒険のあと」の欄に出す（t.error は、持ち物を戻したときに消える）
+      if (t.raw?.status === 'ended' && !['cancelled', 'lost'].includes(mine.code)) t.sceneError = `最後の場面を保存できませんでした。もう一度書いてもらってください。（${writeError(mine)}）`;
       if (!ok) {
         t.error = mine.code === 'cancelled' ? mine.message ?? '' : writeError(mine);
         paused = !['busy', 'lost', 'cancelled'].includes(mine.code);

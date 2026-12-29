@@ -53,11 +53,11 @@ export function createHome(env) {
       const again = back && had;
       if (!had || (again && had.auto)) ch = keepRecord(ch, { ...draft(at, ch), gains: [...(had?.gains ?? []), ...(back?.changes ?? [])] });
       else if (again) { // 抜けたときにまとめてもらってある。続きの分は、もう一度まとめてもらうまで more を付けておく
-        const { ending, place, route } = draft(at, ch);
-        ch = keepRecord(ch, { ...had, ending, place, route, more: true, gains: [...(had.gains ?? []), ...back.changes] });
+        const { ending, place, route, scene } = draft(at, ch);
+        ch = keepRecord(ch, { ...had, ending, place, route, ...(scene ? { scene } : {}), more: true, gains: [...(had.gains ?? []), ...back.changes] });
       } else if (late(s, had)) { // 終わり方だけが、あとから決まった
         const { ending, ...rest } = draft(at, ch);
-        ch = keepRecord(ch, had.auto ? { ...rest, ending, gains: had.gains ?? [] } : { ...had, ending, scene: true, more: 'ending' });
+        ch = keepRecord(ch, had.auto ? { ...rest, ending, gains: had.gains ?? [] } : { ...had, ending, scene: true, more: had.more ?? 'ending' });
       }
       if (back || late(s, had) || (!had && !ch.forgotten?.includes(env.sid))) await env.store.characters.save(ch);
       H.ch = ch;
@@ -145,6 +145,30 @@ export function createHome(env) {
     if (env.here()) show('#growth-done');
   }
 
+  /** まとめたものを入れずに、いまの記録を残す。まとめ直しの勧め（more）も、もう出さない。 */
+  async function keepMine() {
+    const w = H.wrap;
+    if (w.saving) return;
+    if (record()?.more) {
+      Object.assign(w, { saving: true, error: '' });
+      env.render();
+      try {
+        const ch = await findCh(H.ch.id);
+        const { more: _m, ...had } = ch?.chronicle?.find((x) => x.sid === env.sid) ?? {};
+        if (!had.sid) throw new Error('登録票に、この冒険の記録が見つかりません。');
+        H.ch = keepRecord(ch, { ...had, ...(env.s().ending?.told ? { scene: true } : {}) });
+        await env.store.characters.save(H.ch);
+      } catch (e) {
+        Object.assign(w, { saving: false, error: `登録票に残せませんでした。もう一度押してください。（${e.message ?? e.code}）` });
+        env.render();
+        return;
+      }
+    }
+    Object.assign(w, { saving: false, ask: false });
+    env.render();
+    show('#growth-done');
+  }
+
   /** 手直しした記録を登録票に入れる。できなければ false。 */
   async function saveEdit() {
     try {
@@ -221,7 +245,7 @@ export function createHome(env) {
       h('p', {}, gone() ? 'この冒険の記録は、登録票から消してあります。まとめた記録を入れ直しますか。' : 'この冒険の記録は、手直ししてあります。まとめた記録に置き換えますか。置き換えると、手直しした文は消えます。'),
       h('h3', {}, 'まとめた記録'), recordView(w.record),
       row(btn(gone() ? '記録を入れ直す' : 'この記録に置き換える', () => keep(env.s(), true), { id: 'btn-swap', disabled: !!w.saving }),
-        btn(gone() ? '消したままにする' : 'いまの記録を残す', () => { w.ask = false; env.render(); show('#growth-done'); }, { id: 'btn-keep-mine', disabled: !!w.saving })));
+        btn(gone() ? '消したままにする' : 'いまの記録を残す', keepMine, { id: 'btn-keep-mine', disabled: !!w.saving })));
   }
 
   function afterHome() {
@@ -235,7 +259,7 @@ export function createHome(env) {
     }
     const error = w?.error ? h('p', { class: `status${w.stopped ? '' : ' error'}` }, w.error) : null;
     if (w?.record && !w.kept) return [luggage(), error, row(btn('まとめを登録票に入れる', () => keep(), { class: 'btn primary', id: 'btn-keep' }), back())]; // まとめは返ったが、保存できなかった
-    if (points !== undefined && !r?.auto && !r?.more) {
+    if (points !== undefined && (w?.ask || (!r?.auto && !r?.more))) {
       return [growthLine(points, w), error, w?.ask ? askSwap(w) : null, H.edit ? null : nextSteps(points, w, !w?.ask), w?.ask ? null : keptRecord(), r ? null : luggage()]; // 記録があれば、持ち帰った物はそこに出ている
     }
     const write = env.s().ending?.pending ? env.writeEnding?.() : null;
@@ -246,7 +270,7 @@ export function createHome(env) {
           : r?.more === 'ending' ? 'いまの記録は、最後の場面ができる前にまとめたものです。もう一度まとめてもらうと、書かれた結末に合わせて直ります。'
           : r?.more ? 'いまの記録は、途中で別れたときのものです。もう一度まとめてもらうと、戻ってからの出来事と結末も入ります。'
           : `GMに冒険をまとめてもらうと、${points === undefined ? '成長ポイントがもらえ、' : ''}出来事・人との関係・残った約束が次の冒険へ引き継がれます。`),
-        error, row(write ? btn('最後の場面を書いてもらう', write, { class: 'btn primary', id: 'btn-write-ending' }) : null, btn('この冒険をまとめてもらう', wrapUp, { class: `btn${write ? '' : ' primary'}`, id: 'btn-wrap' }), back())]
+        error, row(write ? btn('最後の場面を書いてもらう', () => write(), { class: 'btn primary', id: 'btn-write-ending' }) : null, btn('この冒険をまとめてもらう', wrapUp, { class: `btn${write ? '' : ' primary'}`, id: 'btn-wrap' }), back())]
         : [h('p', { class: 'hint' }, `いまはGMのAIを使えないので、まとめてもらえません。${env.gm()?.reason ?? ''}あとでこの冒険を開き直しても、まとめてもらえます。`), row(btn('登録票を開く', () => env.toSheet(H.ch.id, 'records'), { id: 'btn-to-sheet' }), back())]];
   }
 

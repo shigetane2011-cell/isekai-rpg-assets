@@ -325,7 +325,7 @@ export const changesAfter = (rules, was, s, eff) => [
 export function firstMet(log, text, states, pid = null) {
   const met = new Set(log.filter((e) => e.visibility !== 'actor' || (pid && e.pid === pid)).flatMap((e) => e.meets ?? []));
   const here = new Map(states.flatMap(presentNpcs).map((n) => [n.id, n.def]));
-  return [...here].filter(([id, def]) => def.face && !met.has(id) && callings(def.name).some((x) => text.includes(x))).map(([id]) => id);
+  return [...here].filter(([id, def]) => def.face && !met.has(id) && callings(def.name, true).some((x) => text.includes(x))).map(([id]) => id);
 }
 
 /** 倒れている間に去る敵と、話に要るので残る敵の呼び名 { gone, stay }。いなければ空。 */

@@ -111,7 +111,7 @@ export async function showPlay() {
     if (st.s || st.table) { st.keepAct = act; const a = $('#act'); if (a && act) a.value = act; return; }
   }
   // 登録票へ持ち帰るところまで済んだ冒険は、ほかの画面から戻ってきたら、一覧から始める
-  const finished = !st.table && st.s?.status === 'ended' && st.home?.home.done;
+  const finished = !st.table && !st.busy && st.s?.status === 'ended' && st.home?.home.done; // 最後の場面を書いてもらっている間は、そのまま待つ
   if ((!st.s && !st.table) || finished) { await openLobby(); if (finished) window.scrollTo({ top: 0, behavior: 'instant' }); return; }
   st.self = false;
   render();
@@ -378,7 +378,8 @@ const seen = (e) => !renderEntry(e).hidden;
 const toldLive = () => !!$('#log .entry.live .you');
 /** 記録の1件の、いま画面にある要素。前の場所の分として畳まれていれば、その畳んだ札。 */
 const placeOf = (e) => {
-  const el = $(`#log [data-i="${st.log.indexOf(e)}"]`) ?? renderEntry(e);
+  const at = st.log.indexOf(e); // 結末のように、あとから書き直されて別のものに入れ替わった記録は、番号で探す
+  const el = $(`#log [data-i="${at < 0 ? e.i : at}"]`) ?? renderEntry(e);
   return el.closest('details.past:not([open])') ?? el;
 };
 /** その記録の頭を、画面の上に寄せる。畳まれていれば開く。 */
@@ -598,6 +599,11 @@ async function openSession(id) {
       // ワールドの層を入れる前に始めたセッション：シナリオの舞台のワールドを写す
       const { source: _s, updatedAt: _u, ...w } = (await getWorld(state.scenario.worldId ?? DEFAULT_WORLD)) ?? {};
       state.world = w.id ? withIncidents(w, incidentIdsOf(w, state.scenario)) : null;
+    }
+    // 終わったときに状態だけが保存され、結末の記録が抜けたままのもの。足しておかないと、最後の場面を頼めない
+    if (state.status === 'ended' && state.ending && !log.some((e) => e.type === 'ending')) {
+      const { waiting, ...entry } = endEntry(state);
+      log.push({ i: log.length, at: state.updatedAt ?? new Date().toISOString(), ...entry, ...(state.ending.pending ? { waiting } : { narration: state.ending.text ?? '' }) });
     }
     Object.assign(st, { sid: id, s: state, rules: rulesFor(st.data, state.world, state.scenario), log, error: '', home: null, unsaved: false, follow: false });
     if (recover(id, log)) st.error = 'この行動は、GMが答える前に途切れました。もう一度送ってください。';
@@ -832,13 +838,14 @@ function partedBox() {
 }
 
 function renderEnd() {
+  const wrong = st.table?.sceneError;
   if (st.unsaved && !st.table) {
     return h('div', { class: 'act-box end' }, h('p', { class: 'end-title' }, '冒険のあと'),
       h('p', { class: 'status error' }, st.error || '最後の結果を保存できていません。'),
       h('p', { class: 'hint' }, '保存できると、持ち物や記録が登録票に戻ります。'),
       h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn primary', onclick: async () => { st.error = ''; await persist(0); render(); } }, 'もう一度保存する')));
   }
-  return h('div', { class: 'act-box end' }, h('p', { class: 'end-title' }, '冒険のあと'), homeNow().view());
+  return h('div', { class: 'act-box end' }, h('p', { class: 'end-title' }, '冒険のあと'), wrong ? h('p', { class: 'status error' }, wrong) : null, homeNow().view());
 }
 
 /** 終わった冒険の後始末（homecoming.mjs）。開いている冒険ごとに1つ作り、最初に見せるときに登録票へ戻す。 */
@@ -1024,22 +1031,28 @@ async function finish(end) {
 async function lastScene(from = null) {
   const at = st.log.findLastIndex((e) => e.type === 'ending');
   const { waiting: _w, untold: _u, narration: _n, ...entry } = st.log[at];
-  const { rules, sid } = st;
+  const { rules, sid, s, log } = st;
   const ctl = begin({ ...entry, ending: true, retell: at, title: sceneOf(st.s) === 'fixed' ? '' : entry.title, narration: '', phase: 'GMが最後の場面を書いています…' });
   bringTo($('#log .entry.live'));
   if (from !== null) await persist(from);
   let back = at;
   try {
-    const out = await tellEnding({ rules, data: st.data, gm: st.gm, s: st.s, log: st.log, signal: ctl.signal, onProgress: progress });
+    const out = await tellEnding({ rules, data: st.data, gm: st.gm, s, log, signal: ctl.signal, onProgress: (x) => { if (st.sid === sid) progress(x); } });
+    if (st.sid !== sid) { // 待つ間に、この冒険を離れた。書かれた文は、元の冒険にだけ入れる（消されていれば、何もしない）
+      if (await st.store.sessions.load(sid).catch(() => null)) await persist(out.from, { sid, s: out.s, log: [...out.log, ...out.entries] });
+      return;
+    }
     st.s = out.s;
     st.log = out.log;
     back = out.from;
     for (const e of out.entries) pushLog(e);
   } catch (e) {
+    if (st.sid !== sid) return;
     st.log[at] = { ...st.log[at], untold: `まだ届いていません。${e.message}` };
   }
   Object.assign(st, { ctl: null, live: null });
-  if (st.sid === sid) await persist(back);
+  await persist(back);
+  if (st.sid !== sid) return;
   st.busy = false;
   render();
   if (st.log[at]?.untold) bringTo($('#log .entry.ending'));

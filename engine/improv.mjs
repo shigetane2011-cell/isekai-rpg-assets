@@ -119,13 +119,13 @@ function leads(s, a, b) {
   return seen.has(b);
 }
 
-/** 新しい場所。いまの場所（from）と行き来できる。隣り合う場所（near）が書いてあれば、いま行ける所にかぎって、そことも行き来できる。{ place, label } か { why }。 */
+/** 新しい場所。いまの場所（from）と行き来できる。隣り合う場所（near）が書いてあれば、いま出口1つで行ける所と、前に作り足した所にかぎって、そことも行き来できる（用意の難所をよけて通る道には、ならないように）。{ place, label } か { why }。 */
 function draftPlace(s, raw, from, canGo) {
   const name = text(raw?.name, 30);
   if (!name) return { why: '作り足す場所に、名前（place の name）がない' };
   if (!text(raw.public, 300)) return { why: `「${name}」に、着いたときに見えるもの（place の public）がない` };
   const id = nextId('place', s.scenario.locations);
-  const near = [...new Set([raw.near ?? []].flat().map((q) => placeTo(s, { to: typeof q === 'string' ? q : '' })))].filter((to) => to && to !== from && canGo(to) && leads(s, to, from)).slice(0, 2);
+  const near = [...new Set([raw.near ?? []].flat().map((q) => placeTo(s, { to: typeof q === 'string' ? q : '' })))].filter((to) => to && to !== from && (canGo(to) || (placeOf(s, to).made && leads(s, from, to))) && leads(s, to, from)).slice(0, 2);
   const scene = scenesOf(s).includes(raw.background) ? raw.background : placeOf(s, from)?.background;
   return {
     place: {
@@ -140,6 +140,7 @@ function draftPlace(s, raw, from, canGo) {
 /**
  * GMが書いた行き先（move）が、もうある場所なら、そのid。名前で書かれていても、新しい場所として書かれていても受ける。なければ null。
  * 酒場や宿屋のように、よその町にも同じ名前の場所がある。新しく作ろうとしている（place がある）なら、隣にある所と、用意のある所だけを同じ場所とみなす。
+ * 前の形のシナリオには、着くと冒険が終わるはずだった、出口のない場所（自宅など）がある。隣でなければ同じ場所とはみなさず、新しく作らせる（途中で家に帰っても、続けて遊べるように）。
  */
 export function placeTo(s, move) {
   if (placeOf(s, move?.to)) return move.to;
@@ -148,7 +149,7 @@ export function placeTo(s, move) {
   if (!move?.place) { const all = move?.to ? list(move.to) : []; return (near(all) ?? all[0])?.id ?? null; }
   const all = list(move.place.name ?? move.place);
   const open = all.find((l) => (placeOf(s, s.location)?.exits ?? []).some((x) => x.to === l.id && evalCond(x.condition, s.flags)));
-  return (all.find((l) => l.id === s.location) ?? open ?? near(all) ?? all.find((l) => !l.made))?.id ?? null;
+  return (all.find((l) => l.id === s.location) ?? open ?? near(all) ?? all.find((l) => !l.made && l.exits?.length))?.id ?? null;
 }
 
 /** GMが書いた移動の指定（move）の形をそろえる。文字だけのもの、列になったものも受ける。 */
@@ -191,7 +192,7 @@ export function improvise(s, raw, { rolled = false, canGo = () => false, tally =
     if (known && known.id !== s.location) {
       to = known.id;
       if (!canGo(to) && (raw.move.via || raw.move.place)) {
-        if (rolled) made.link = { to, label: text(raw.move.via, 30) || `${known.name}へ` };
+        if (rolled || !placeOf(s, s.location)?.exits?.length) made.link = { to, label: text(raw.move.via, 30) || `${known.name}へ` };
         else problems.push(`「${known.name}」へは、まだ通れない。別のやり方で行くなら、先に判定のある段（check など）を置き、その続きの move に via を書く`);
       } else if (rolled && raw.move.avoid && text(raw.move.via, 30) && !(placeOf(s, s.location)?.exits ?? []).some((x) => x.to === to && evalCond(x.condition, s.flags))) made.link = { to, label: text(raw.move.via, 30) }; // 途中の場所を、わざとよけて行く
     } else if (known) problems.push(`いまいる場所が「${known.name}」である`);
@@ -273,13 +274,15 @@ function stay(s, id) {
 /** 1回の描写の中で、種類ごとに数えて上限を見る。 */
 const over = (turn, kind) => { turn[kind] = (turn[kind] ?? 0) + 1; return turn[kind] > (LIMIT[kind].once ?? Infinity); };
 export const IMPROV_KEYS = ['learn', 'outdated', 'newNpc', 'npcComes', 'npcFollows', 'npcNow', 'placeNow', 'newItem', 'held', 'time', 'plan', 'offerEnding'];
-/** 1日の時刻。描写で進められるのは、その日のうちだけ（翌朝になるのは、休んだとき）。 */
+/** 1日の時刻。描写で進められるのは、その日のうちと、夜通し何かをして迎えた翌朝だけ（ふだん翌朝になるのは、休んだとき）。 */
 export const TIMES = ['朝', '昼', '夕方', '夜', '夜更け'];
 const HOURS = [/朝|午前/, /昼|正午|午後/, /夕|日没|日暮れ/, /夜/, /夜更け|深夜|真夜中/]; // シナリオの始まりの時刻は、いろいろな書き方がある
 const hourOf = (t) => (/夜明け|未明|明け方/.test(t ?? '') ? -1 : HOURS.findLastIndex((x) => x.test(t ?? '')));
 /** 時刻を進めた書き方。「四月なかばの月曜日の朝」のような日付は残す。日付だけなら、そのあとに足す。 */
 function laterThan(old, now) {
   const [, day] = /^(.+)の(?:夜明け前?|未明|明け方|早朝|朝|昼過ぎ|昼|夕方|夕暮れ|夕|日没|夜更け|深夜|真夜中|夜|正午|(?:午前|午後)?(?:[0-9０-９一二三四五六七八九十]+時(?:半|ごろ|過ぎ|前)?)?)$/.exec(old ?? '') ?? /^(.*(?:日|曜|なかば|半ば|初め|はじめ|末|ごろ))$/.exec(old ?? '') ?? [];
+  const [head, ...rest] = (old ?? '').split('、'); // 「月曜日の朝、七時半すぎ」
+  if (!day && rest.length) return laterThan(head, now);
   return day && hourOf(day) < 0 ? `${day}の${now}` : now;
 }
 /** 「2日目の夜」のような、いまの時刻。 */
@@ -381,6 +384,11 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     if (to.state.held === how) return { why: 'もう、そうなっている' };
     to.state.held = how;
     return { applied: { held: how } };
+  }
+  if ('time' in e && e.time === '翌朝') {
+    if (hourOf(s.time) < TIMES.indexOf('夜')) return { why: '翌朝へ進められるのは、夜のうちだけ' };
+    Object.assign(s, { day: (s.day ?? 1) + 1, time: TIMES[0] });
+    return { applied: { time: clockText(s) } };
   }
   if ('time' in e) {
     const to = TIMES.indexOf(e.time);

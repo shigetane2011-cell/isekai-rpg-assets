@@ -73,7 +73,7 @@ export function routeOf(s, log, late = false) {
 
 const LAST = 90;
 /** 1つの段落を文に分ける。台詞（「」の中）の句点では切らない。 */
-function sentences(text) {
+export function sentences(text) {
   const out = [];
   let depth = 0;
   let cur = '';
@@ -104,12 +104,16 @@ export function lastLine(log) {
   return line.length > LAST ? `${line.slice(0, LAST - 1)}…` : line;
 }
 
-/** 文に出てきそうな、その人の呼び方（「グレタ婆さん（薬師）」なら「グレタ婆さん」「グレタ」、「荷役機ヨイチ」なら「ヨイチ」、「石塚のおばちゃん」なら「石塚」も）。 */
-export function callings(name) {
+/**
+ * 文に出てきそうな、その人の呼び方（「グレタ婆さん（薬師）」なら「グレタ婆さん」「グレタ」、「荷役機ヨイチ」なら「ヨイチ」、「石塚のおばちゃん」なら「石塚」も）。
+ * sure は、その人の名前だと言い切れるものだけ（「拓真のおばあちゃん」の「拓真」は、別の人の名前なので外す）。名前がもう知られているかを見るときに使う。
+ */
+export function callings(name, sure = false) {
   const full = name.replace(/[（(].*$/, '').trim();
   const bare = full.replace(/(さん|様|殿|ちゃん|くん|君|婆さん|爺さん|婆|爺|老人|先生|隊長|村長|親方|船長|神父|司祭|神官|巡査|博士|夫人|姫)$/, '');
-  const core = /[^ァ-ヴー・\s]([ァ-ヴー]{2,})$/.exec(bare) ?? /^(.{2,})の(?:お|小)?(?:ば|じ|母|父|兄|姉)/.exec(full);
-  return [...new Set([full, bare, core?.[1], ...full.split(/[・\s]/)])].filter((x) => x?.length > 1);
+  const core = /[^ァ-ヴー・\s]([ァ-ヴー]{2,})$/.exec(bare) ?? (sure ? null : /^(.{2,})のお?(?:ば|じ).?(?:さん|ちゃん)$/.exec(full));
+  const left = /(の|[一-龠]い?[いなたる])$/.test(bare) ? null : bare; // 「隣村の司祭」の「隣村の」、「若い神父」の「若い」は、名前ではない
+  return [...new Set([full, left, core?.[1], ...full.split(/[・\s]/)])].filter((x) => x?.length > 1);
 }
 
 /**
@@ -117,7 +121,12 @@ export function callings(name) {
  * log はその人が読める記録。stranger が書かれていない人は、はじめから名前で呼ぶ。
  */
 export const nameNow = (def, log, me = null) => (!def?.stranger || nameKnown(def, log, me) ? def?.name ?? '' : def.stranger);
-const nameKnown = (def, log, me) => { const text = knownTo(log, me).map((e) => [e.action, e.resultText, e.narration].filter(Boolean).join(' ')).join('\n'); return callings(def.name).some((x) => text.includes(x)); };
+const nameKnown = (def, log, me) => { const text = knownTo(log, me).map((e) => [e.action, e.resultText, e.narration].filter(Boolean).join(' ')).join('\n'); return callings(def.name, true).some((x) => heard(text, x)); };
+/** その名前が、人の名前として文に出ているか（「カツラ・ミオギ」の「カツラ」が、「カツラ家」としか出ていないときは数えない）。 */
+function heard(text, x) {
+  for (let i = text.indexOf(x); i >= 0; i = text.indexOf(x, i + 1)) if (!/^(家|領|村|町|国|一族|商会|屋敷)/.test(text.slice(i + x.length, i + x.length + 2))) return true;
+  return false;
+}
 
 /** 冒険で会った人・魔物と、初めと終わりの関係。同じ場所に居合わせて、記録にも名前が出てきた者だけを数える。me が途中で別れた人なら、別れたときの様子で書く。 */
 export function metPeople(s, log, me = null) {
@@ -312,7 +321,7 @@ export function worldNews(characters, line, exceptIds = []) {
 // ---------- 登録票への取り込み ----------
 
 const FROM_PLAY = ['equipment', 'money', 'purse', 'carried', 'returned', 'keepsakes', 'pointsDebt', 'pointsTotal', 'history', 'before', 'freed'];
-const newer = (a, b) => String(a.edited ?? a.at ?? '') > String(b.edited ?? b.at ?? '') || (!a.auto && b.auto);
+const newer = (a, b) => String(a.edited ?? a.at ?? '') > String(b.edited ?? b.at ?? '') || (!a.auto && b.auto) || (!!a.scene && !b.scene); // scene は、最後の場面があとから書かれた印
 const hasSid = (list, sid) => !!list?.some((x) => x.sid === sid);
 /** 手元で消した記録か。消したあとで、まとめ直して登録票に残したもの（そのとき成長ポイントも入る）は、消した扱いにしない。 */
 const dropped = (ch, saved, sid) => !!ch.forgotten?.includes(sid) && !(hasSid(saved.history, sid) && !hasSid(ch.history, sid));
