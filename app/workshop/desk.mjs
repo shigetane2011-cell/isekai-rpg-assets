@@ -244,6 +244,7 @@ export function makeDesk(cfg) {
     const r = d.item?.ahead.length ? null : d.item?.past.at(-1);
     if (!r) return [];
     const now = (at) => {
+      if (!at) return null; // はじめから、行き先の欄がない変更
       const [key, i, ...more] = at.split('/');
       const [a, b] = [r.after[key], d.item.data[key]];
       if (!/^\d+$/.test(i ?? '') || !Array.isArray(a) || !Array.isArray(b)) return at;

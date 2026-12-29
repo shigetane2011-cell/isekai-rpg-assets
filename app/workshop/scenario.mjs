@@ -191,14 +191,17 @@ const prompt = (ask, incidents, draft = null) => {
 function adopt({ sequel: _s, ...raw } = {}, worldId) {
   if (!Array.isArray(raw.locations)) throw new Error('AIの返答をシナリオとして読めませんでした。もう一度試してください。');
   const rows = (v) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === 'object');
+  // 文の欄に、数や一覧が入っていることがある。文に直せないものは、欄ごと落とす
+  const words = (o, keys) => keys.filter((k) => o[k] !== undefined).forEach((k) => { const v = [o[k]].flat().filter((x) => ['string', 'number'].includes(typeof x)).join('\n'); if (v) o[k] = v; else delete o[k]; });
+  words(raw, ['title', 'summary', 'background', 'gmGuide']);
+  for (const l of rows(raw.locations)) words(l, ['name', 'public', 'secret']);
   for (const n of rows(raw.npcs)) {
+    words(n, ['name', 'public', 'secret', 'ties', 'motivation']);
     if (n.face !== undefined && (n.kind === 'monster' || !(st.bgs.faces ?? []).some((f) => f.id === n.face))) delete n.face; // 手持ちにない顔は、使えないので落とす
     const called = typeof n.stranger === 'string' ? n.stranger.trim().slice(0, 30) : '';
     if (called) n.stranger = called; else delete n.stranger;
     if (n.knows !== undefined) n.knows = [n.knows].flat().filter((x) => typeof x === 'string' && x.trim());
   }
-  if (Array.isArray(raw.background)) raw.background = raw.background.filter((x) => typeof x === 'string').join('\n');
-  else if (raw.background !== undefined && typeof raw.background !== 'string') delete raw.background;
   return {
     formatVersion: 1, version: '0.1.0', rulesVersion: st.data.core.rulesVersion, ...raw, worldId,
     ...Object.fromEntries(['locations', 'npcs', 'flags', 'events', 'endings'].map((k) => [k, rows(raw[k])])),
