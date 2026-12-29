@@ -9,9 +9,17 @@ import { outcomeOf, changesAfter, firstMet, veil } from './outcome.mjs';
 
 export const SUMMARY_EVERY = 12;
 
+/** 場所を作り足すときの断りは、GMに向けた書き方なので、遊ぶ人に向けて言い直す（まだ知らない場所の名前は出さない）。 */
+const PLAIN = [
+  [/ので、動けない。先に/, (p) => `${p.split('ので、動けない')[0]}ので、動けない。まず、そこから抜け出す行動を書いてほしい`],
+  [/話の終わりの場所で|へは、まだ通れない/, () => 'そこへは、まだ行けない'],
+  [/^いまいる場所が/, () => 'もう、その場所にいる'],
+  [/作り足せる場所は、もういっぱい/, () => 'いまは、新しい場所へは足をのばせない。行ったことのある所か、話に出てきた所で続けてほしい'],
+];
+
 /** とれない行動の訳。内部のidや、まだ見つけていない道の名前が入ったものは、参加者には見せない。 */
 export function refusal(problems) {
-  const open = problems.filter((p) => !/"|[a-z_]{4,}/.test(p) && !p.startsWith('出口'));
+  const open = problems.map((p) => PLAIN.find(([re]) => re.test(p))?.[1](p) ?? p).filter((p) => !/"|[a-z_]{4,}/.test(p) && !p.startsWith('出口'));
   return open.length ? `今はその行動はとれない。${open.join('。')}。` : '今はその行動はとれない。相手や行き先、やり方を変えて試してほしい。';
 }
 
