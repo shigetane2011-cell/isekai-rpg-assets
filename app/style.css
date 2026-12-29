@@ -254,7 +254,6 @@ table.bd tr.total td { border-bottom: 0; font-weight: 700; }
 .incident-body h4 { margin: 0; font-size: 14px; color: var(--muted); }
 .incident-body .read-list > div { background: var(--sheet); }
 .incident-body > .btn { justify-self: start; }
-.incident-gm { background: var(--gold-soft); border-radius: 10px; padding: 14px 16px; display: grid; gap: 14px; }
 .incident-pick { border: 0; padding: 0; margin: 0; min-width: 0; }
 .incident-pick legend { font-weight: 700; font-size: 15px; padding: 0; margin-bottom: 8px; }
 .incident-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }

@@ -296,7 +296,7 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
     const def = rules.traits.get(e.id);
     checkEntry(e, def, '特徴');
     if ((ch.gaveUp ?? []).includes(e.id)) errors.push(`${def?.name ?? e.id}は、失くしてあきらめた品なので、もう一度取ることはできません`);
-    if (def?.grantedBy) errors.push(`${def.name}は転生の型によって自動で付く特徴なので、取得できません`);
+    if (def?.grantedBy) errors.push(`${def.name}は転生のしかたによって自動で付く特徴なので、取得できません`);
   }
   for (const e of ch.reincarnation ?? []) checkEntry(e, rules.reincarnation.get(e.id), '転生技能');
   for (const id of owned) {
@@ -314,9 +314,9 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
 
   const originType = ch.origin?.type;
   const originDef = originType ? rules.origins?.get(originType) : null;
-  if (originType && rules.origins?.size && !originDef) errors.push(`転生の型 "${originType}" は定義されていません`);
+  if (originType && rules.origins?.size && !originDef) errors.push(`転生のしかた "${originType}" は定義されていません`);
   if (originType && rules.allowedOrigins && !rules.allowedOrigins.includes(originType)) {
-    errors.push(`この世界では、転生の型「${originDef?.name ?? originType}」は選べません`);
+    errors.push(`この世界では、転生のしかた「${originDef?.name ?? originType}」は選べません`);
   }
   if (originDef && !canTakeSpecial(originDef) && (ch.reincarnation ?? []).length) {
     errors.push(`${originDef.name}は転生技能を取れません（転生していないため）`);

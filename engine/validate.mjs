@@ -1,4 +1,4 @@
-// ルールデータ・ワールド・シナリオの整合性の点検。ブラウザ（ワールド工房・シナリオ工房）と Node（tools/validate.mjs）の両方で使う。
+// ルールデータ・ワールド・シナリオの整合性の点検。ブラウザ（世界とシナリオを作る画面）と Node（tools/validate.mjs）の両方で使う。
 import { MAX_INCIDENTS, incidentsOf, checkIncidents } from './incident.mjs';
 import { parseDice } from './dice.mjs';
 import { looksModern } from './fate.mjs';
@@ -23,6 +23,17 @@ const ATTITUDES = ['hostile', 'unfriendly', 'neutral', 'favorable', 'friendly'];
 const EXT_KINDS = ['skills', 'traits', 'reincarnation', 'equipment'];
 export const MIN_SKILLS = 50;
 export const MIN_TRAITS = 50;
+
+/**
+ * ワールドとシナリオの点検の結果をためる入れ物。1つの問題を、2通りの文で残す。
+ *   errors: 仕組みの言葉で書いた詳しい文（道具と、直してもらうAIに渡す）
+ *   problems: [{ at, text, raw, blank }]  画面に出す分。at は直す場所（'factions/2/name' のように、欄の名前と何番目か）、text は遊ぶ人の言葉、blank はまだ書いていないだけの欄
+ */
+function newReport() {
+  const errors = [];
+  const problems = [];
+  return { errors, problems, bad: (at, text, raw, blank = false) => { errors.push(raw); problems.push({ at, text, raw, blank }); } };
+}
 
 function diceOk(expr, where, errors) {
   try { parseDice(expr); } catch { errors.push(`${where}: ダイス式 "${expr}" が不正`); }
@@ -306,6 +317,17 @@ function checkExtensions(base, ext, label, errors) {
 
 const listOf = (v) => (Array.isArray(v) ? v : []);
 
+/** 追加した技能や品物の点検の文を、遊ぶ人の言葉にする。 */
+const EXT_REASON = [
+  [/ダイス式/, 'ダメージや回復量の書き方が読めません'], [/技能 "/, '使う技能が見つかりません'], [/price/, '値段が正しくありません'], [/dr が必要/, '防護点がありません'], [/bonus/, '判定への効き目の書き方が読めません'],
+  [/name がない/, '名前がありません'], [/id 重複|衝突|x_ で始める/, 'ほかの技能や品物と、内部の番号がぶつかっています'],
+];
+function badExtension(raw, ext, where, bad) {
+  const id = /x_[a-z0-9_]+/.exec(raw)?.[0];
+  const item = EXT_KINDS.flatMap((k) => listOf(ext?.[k])).find((x) => x.id === id);
+  bad('rules', `${where}だけの${item?.name ? `「${item.name}」` : '技能や品物'}：${EXT_REASON.find(([re]) => re.test(raw))?.[1] ?? '設定の書き方が読めません'}`, raw);
+}
+
 /** ワールドの拡張・制限をルール索引用の形にする。 */
 export function worldExtension(world) {
   if (!world) return null;
@@ -317,38 +339,44 @@ export function worldExtension(world) {
   };
 }
 
-/** ワールドを点検する。 */
+/** 長い文は、頭だけを見出しに使う。 */
+const short = (t, n = 18) => { const x = String(t ?? '').trim(); return x.length > n ? `${x.slice(0, n)}…` : x; };
+const WORLD_NEED = { title: ['basic/title', '世界の名前がまだです'], summary: ['basic/summary', '紹介がまだです'], genre: ['basic/genre', 'ジャンルがまだです'] };
+
+/** ワールドを点検する。結果は { errors, problems, ctx, notes }（errors と problems は newReport）。 */
 export function checkWorld(ctx, world) {
-  const errors = [];
+  const { errors, problems, bad } = newReport();
   const w = world ?? {};
-  for (const k of ['formatVersion', 'id', 'version', 'title', 'summary', 'genre', 'reincarnation']) if (w[k] === undefined || w[k] === '') errors.push(`必須項目 ${k} がない`);
-  if (!/^[a-z][a-z0-9_]*$/.test(w.id ?? '')) errors.push(`id "${w.id}" は英小文字・数字・_ のみ`);
+  for (const k of ['formatVersion', 'id', 'version', 'title', 'summary', 'genre', 'reincarnation']) if (w[k] === undefined || w[k] === '') bad(...(WORLD_NEED[k] ?? ['basic', '世界の土台の設定が欠けています']), `必須項目 ${k} がない`, k in WORLD_NEED);
+  if (!/^[a-z][a-z0-9_]*$/.test(w.id ?? '')) bad('basic', '世界の内部の番号が正しくありません', `id "${w.id}" は英小文字・数字・_ のみ`);
   const re = w.reincarnation ?? {};
-  if (typeof re.arrivals !== 'boolean') errors.push('reincarnation.arrivals（転生者が来るか）は true/false');
+  if (typeof re.arrivals !== 'boolean') bad('origins', '別の世界から人が来るかどうかが決まっていません', 'reincarnation.arrivals（転生者が来るか）は true/false');
   const allowed = listOf(re.allowedOrigins);
-  if (!allowed.length) errors.push('reincarnation.allowedOrigins（選べる転生の型）が空');
-  for (const o of allowed) if (!ctx.originIds.has(o)) errors.push(`選べる転生の型 "${o}" は定義されていない`);
-  if (re.arrivals === false && allowed.some((o) => ctx.arrivalIds.has(o))) errors.push('転生者が来ない世界では、選べる型は現地人（native）と覚醒者（awakened）だけにする');
+  if (!allowed.length) bad('origins', '選べる転生のしかたが、1つも選ばれていません', 'reincarnation.allowedOrigins（選べる転生の型）が空');
+  for (const o of allowed) if (!ctx.originIds.has(o)) bad('origins', '選べる転生のしかたに、知らないものが混じっています', `選べる転生の型 "${o}" は定義されていない`);
+  if (re.arrivals === false && allowed.some((o) => ctx.arrivalIds.has(o))) bad('origins', '別の世界から人が来ない世界では、選べるのは現地人と覚醒者だけです', '転生者が来ない世界では、選べる型は現地人（native）と覚醒者（awakened）だけにする');
   for (const [key, label] of [['regions', '地域'], ['factions', '勢力'], ['peoples', '種族・民']]) {
     const ids = new Set();
-    for (const x of listOf(w[key])) {
-      if (!x.name) errors.push(`${label}: name がない`);
-      if (x.id) { if (ids.has(x.id)) errors.push(`${label} ${x.id}: id 重複`); ids.add(x.id); }
-    }
+    listOf(w[key]).forEach((x, i) => {
+      if (!x.name) bad(`${key}/${i}/name`, `${label}の${i + 1}番目に、名前がありません`, `${label}: name がない`);
+      if (x.id) { if (ids.has(x.id)) bad(`${key}/${i}`, `${label}「${x.name ?? ''}」の内部の番号が、ほかの${label}とぶつかっています`, `${label} ${x.id}: id 重複`); ids.add(x.id); }
+    });
   }
-  for (const g of listOf(w.glossary)) if (!g.term || !g.meaning) errors.push('用語集: term / meaning がない');
-  for (const b of listOf(w.backgrounds)) if (!ctx.bgIds.has(b)) errors.push(`背景 "${b}" が data/backgrounds.json にない`);
-  if (w.startingPoints !== undefined && !(Number.isInteger(w.startingPoints) && w.startingPoints >= 50 && w.startingPoints <= 500)) errors.push('startingPoints は50〜500の整数');
-  errors.push(...checkIncidents(ctx, w, allowed));
-  const wctx = checkExtensions(ctx, w.ruleExtensions, 'ワールド', errors);
+  listOf(w.glossary).forEach((g, i) => { if (!g.term || !g.meaning) bad(`glossary/${i}/${g.term ? 'meaning' : 'term'}`, g.term ? `用語「${g.term}」の意味がまだです` : `用語集の${i + 1}番目に、用語がありません`, '用語集: term / meaning がない'); });
+  for (const b of listOf(w.backgrounds)) if (!ctx.bgIds.has(b)) bad('art', '場面の絵に、使えない絵が混じっています', `背景 "${b}" が data/backgrounds.json にない`);
+  if (w.startingPoints !== undefined && !(Number.isInteger(w.startingPoints) && w.startingPoints >= 50 && w.startingPoints <= 500)) bad('basic', 'キャラクターの初めのポイントが、50〜500の外にあります', 'startingPoints は50〜500の整数');
+  checkIncidents(ctx, w, allowed, bad);
+  const extErrors = [];
+  const wctx = checkExtensions(ctx, w.ruleExtensions, 'ワールド', extErrors);
+  for (const e of extErrors) badExtension(e, w.ruleExtensions, 'この世界', bad);
   const rr = w.ruleRestrictions ?? {};
   for (const kind of EXT_KINDS) {
     for (const id of listOf(rr[kind])) {
       const known = kind === 'skills' ? wctx.skillIds : kind === 'equipment' ? wctx.equipIds : wctx.traitIds;
-      if (!known.has(id)) errors.push(`使えなくする${kind} "${id}" は定義されていない`);
+      if (!known.has(id)) bad('rules', '「この世界では使えない」とした中に、もともとない技能や品物が混じっています', `使えなくする${kind} "${id}" は定義されていない`);
     }
   }
-  return { errors, ctx: wctx, notes: [`${w.genre ?? ''} ／ 地域 ${listOf(w.regions).length}・勢力 ${listOf(w.factions).length}・種族 ${listOf(w.peoples).length}・用語 ${listOf(w.glossary).length}${incidentsOf(w).length ? `・異変 ${incidentsOf(w).length}` : ''} ／ 転生の型 ${allowed.length}種${re.arrivals === false ? '（転生者なし）' : ''}`] };
+  return { errors, problems, ctx: wctx, notes: [`${w.genre ?? ''} ／ 地域 ${listOf(w.regions).length}・勢力 ${listOf(w.factions).length}・種族 ${listOf(w.peoples).length}・用語 ${listOf(w.glossary).length}${incidentsOf(w).length ? `・異変 ${incidentsOf(w).length}` : ''} ／ 転生の型 ${allowed.length}種${re.arrivals === false ? '（転生者なし）' : ''}`] };
 }
 
 function condFlags(c, out = []) {
@@ -359,23 +387,25 @@ function condFlags(c, out = []) {
   return out;
 }
 
+const SCENARIO_NEED = { title: ['basic/title', '題名がまだです'], players: ['basic', '遊べる人数が決まっていません'], start: ['basic', '始まりの場面がありません'], locations: ['locations', '場所が1つもありません'] };
+
 /**
- * シナリオを点検する。world はシナリオの舞台のワールド（その拡張ルールも参照できる）。
+ * シナリオを点検する。world はシナリオの舞台のワールド（その拡張ルールも参照できる）。結果は { errors, problems, notes }（errors と problems は newReport）。
  */
 export function checkScenario(ctx, scenario, world) {
-  const errors = [];
+  const { errors, problems, bad } = newReport();
   const sc = scenario ?? {};
   const need = ['formatVersion', 'id', 'version', 'title', 'worldId', 'rulesVersion', 'players', 'pvp', 'start', 'locations'];
-  for (const k of need) if (sc[k] === undefined) errors.push(`必須項目 ${k} がない`);
-  if (!/^[a-z][a-z0-9_]*$/.test(sc.id ?? '')) errors.push(`id "${sc.id}" は英小文字・数字・_ のみ`);
-  if (!ctx.data.core.pvp.modes.includes(sc.pvp?.mode)) errors.push(`pvp.mode "${sc.pvp?.mode}" が不正`);
-  if (!world) errors.push(`舞台のワールド "${sc.worldId}" が見つからない`);
-  else if (world.id !== sc.worldId) errors.push(`worldId "${sc.worldId}" と渡されたワールド "${world.id}" が違う`);
+  for (const k of need) if (sc[k] === undefined) bad(...(SCENARIO_NEED[k] ?? ['basic', 'シナリオの土台の設定が欠けています']), `必須項目 ${k} がない`);
+  if (!/^[a-z][a-z0-9_]*$/.test(sc.id ?? '')) bad('basic', 'シナリオの内部の番号が正しくありません', `id "${sc.id}" は英小文字・数字・_ のみ`);
+  if (!ctx.data.core.pvp.modes.includes(sc.pvp?.mode)) bad('basic/mode', 'ほかの参加者と戦えるかどうかが決まっていません', `pvp.mode "${sc.pvp?.mode}" が不正`);
+  if (!world) bad('basic', '舞台の世界が見つかりません', `舞台のワールド "${sc.worldId}" が見つからない`);
+  else if (world.id !== sc.worldId) bad('basic', '舞台の世界が、いま選んでいる世界と違います', `worldId "${sc.worldId}" と渡されたワールド "${world.id}" が違う`);
 
-  if (sc.incidents !== undefined && !Array.isArray(sc.incidents)) errors.push('incidents（起きている異変）は配列');
+  if (sc.incidents !== undefined && !Array.isArray(sc.incidents)) bad('basic', '起きている異変の書き方が読めません', 'incidents（起きている異変）は配列');
   const picked = listOf(sc.incidents);
-  if (picked.length > MAX_INCIDENTS) errors.push(`起きている異変は${MAX_INCIDENTS}つまで`);
-  if (world) for (const id of picked) if (!incidentsOf(world).some((x) => x.id === id)) errors.push(`起きている異変 "${id}" が、舞台のワールドにない`);
+  if (picked.length > MAX_INCIDENTS) bad('basic', `起きている異変は${MAX_INCIDENTS}つまでです`, `起きている異変は${MAX_INCIDENTS}つまで`);
+  if (world) for (const id of picked) if (!incidentsOf(world).some((x) => x.id === id)) bad('basic', '起きている異変に、この世界にないものが混じっています', `起きている異変 "${id}" が、舞台のワールドにない`);
 
   let base = ctx;
   if (world) {
@@ -383,87 +413,99 @@ export function checkScenario(ctx, scenario, world) {
     base = checkExtensions(ctx, world.ruleExtensions, 'ワールド', we);
   }
   const ext = sc.ruleExtensions ?? {};
-  const extCtx = checkExtensions(base, ext, 'シナリオ', errors);
+  const extErrors = [];
+  const extCtx = checkExtensions(base, ext, 'シナリオ', extErrors);
+  for (const e of extErrors) badExtension(e, ext, 'このシナリオ', bad);
   const itemIds = new Set([...extCtx.equipIds, ...listOf(sc.items).map((i) => i.id)]);
 
   const flagIds = new Set(listOf(sc.flags).map((f) => f.id));
   const locIds = new Set();
-  for (const l of listOf(sc.locations)) { if (locIds.has(l.id)) errors.push(`場所 ${l.id}: id 重複`); locIds.add(l.id); }
+  listOf(sc.locations).forEach((l, i) => { if (locIds.has(l.id)) bad(`locations/${i}`, `場所「${l.name ?? ''}」の内部の番号が、ほかの場所とぶつかっています`, `場所 ${l.id}: id 重複`); locIds.add(l.id); });
   const npcIds = new Set();
-  for (const n of listOf(sc.npcs)) { if (npcIds.has(n.id)) errors.push(`NPC ${n.id}: id 重複`); npcIds.add(n.id); }
+  listOf(sc.npcs).forEach((n, i) => { if (npcIds.has(n.id)) bad(`npcs/${i}`, `人物「${n.name ?? ''}」の内部の番号が、ほかの人物とぶつかっています`, `NPC ${n.id}: id 重複`); npcIds.add(n.id); });
 
-  const checkCond = (c, w) => { for (const f of condFlags(c)) if (!flagIds.has(f)) errors.push(`${w}: 未定義のフラグ "${f}"`); };
-  const checkEffects = (effs, w) => {
+  // at は直す場所、who は画面での呼び名、w は仕組みの言葉での呼び名
+  const checkCond = (c, at, who, w) => { for (const f of condFlags(c)) if (!flagIds.has(f)) bad(at, `${who}の条件に、このシナリオにない「物語の節目」が使われています`, `${w}: 未定義のフラグ "${f}"`); };
+  const checkEffects = (effs, at, who, w) => {
     for (const e of listOf(effs)) {
-      if ('setFlag' in e && !flagIds.has(e.setFlag)) errors.push(`${w}: 未定義のフラグ "${e.setFlag}"`);
-      if ('moveParty' in e && !locIds.has(e.moveParty)) errors.push(`${w}: 未定義の場所 "${e.moveParty}"`);
-      if ('giveItem' in e && !itemIds.has(e.giveItem)) errors.push(`${w}: 未定義のアイテム "${e.giveItem}"`);
-      if ('spawnNpc' in e && !npcIds.has(e.spawnNpc)) errors.push(`${w}: 未定義のNPC "${e.spawnNpc}"`);
-      if ('npcAttitude' in e && !npcIds.has(e.npcAttitude)) errors.push(`${w}: 未定義のNPC "${e.npcAttitude}"`);
-      if ('npcLeaves' in e && !npcIds.has(e.npcLeaves)) errors.push(`${w}: 未定義のNPC "${e.npcLeaves}"`);
-      if ('npcAttitude' in e && !ATTITUDES.includes(e.value)) errors.push(`${w}: 態度 "${e.value}" が不正`);
-      if ('damage' in e) diceOk(e.damage, w, errors);
+      if ('setFlag' in e && !flagIds.has(e.setFlag)) bad(at, `${who}で起きることに、このシナリオにない「物語の節目」が使われています`, `${w}: 未定義のフラグ "${e.setFlag}"`);
+      if ('moveParty' in e && !locIds.has(e.moveParty)) bad(at, `${who}で移る先の場所がありません`, `${w}: 未定義の場所 "${e.moveParty}"`);
+      if ('giveItem' in e && !itemIds.has(e.giveItem)) bad(at, `${who}で渡す品物がありません`, `${w}: 未定義のアイテム "${e.giveItem}"`);
+      for (const k of ['spawnNpc', 'npcAttitude', 'npcLeaves']) if (k in e && !npcIds.has(e[k])) bad(at, `${who}に出てくる人物が、このシナリオにいません`, `${w}: 未定義のNPC "${e[k]}"`);
+      if ('npcAttitude' in e && !ATTITUDES.includes(e.value)) bad(at, `${who}で変わる態度の書き方が読めません`, `${w}: 態度 "${e.value}" が不正`);
+      if ('damage' in e) { const de = []; diceOk(e.damage, w, de); for (const x of de) bad(at, `${who}で受けるダメージの書き方が読めません`, x); }
     }
   };
-  const checkSkillRef = (s, w) => { if (s && !extCtx.skillIds.has(s) && !ATTRS.includes(s)) errors.push(`${w}: 技能 "${s}" が未定義`); };
+  const checkSkillRef = (s, at, who, w) => { if (s && !extCtx.skillIds.has(s) && !ATTRS.includes(s)) bad(at, `${who}で使う技能が、この世界にありません`, `${w}: 技能 "${s}" が未定義`); };
 
-  if (!locIds.has(sc.start?.locationId)) errors.push(`start.locationId "${sc.start?.locationId}" が未定義`);
-  for (const l of listOf(sc.locations)) {
+  if (!locIds.has(sc.start?.locationId)) bad('basic', '始まりの場所が、このシナリオにありません', `start.locationId "${sc.start?.locationId}" が未定義`);
+  listOf(sc.locations).forEach((l, i) => {
     const w = `場所 ${l.id}`;
-    if (!l.name || !l.public) errors.push(`${w}: name / public がない`);
-    if (l.background && !ctx.bgIds.has(l.background)) errors.push(`${w}: 背景 "${l.background}" が data/backgrounds.json にない`);
-    for (const n of listOf(l.npcs)) if (!npcIds.has(n)) errors.push(`${w}: NPC "${n}" が未定義`);
-    for (const c of listOf(l.clues)) {
-      checkSkillRef(c.discover?.skill, `${w} 手がかり ${c.id}`);
-      if (c.setsFlag && !flagIds.has(c.setsFlag)) errors.push(`${w} 手がかり ${c.id}: 未定義のフラグ "${c.setsFlag}"`);
-    }
-    for (const hz of listOf(l.hazards)) {
-      for (const k of listOf(hz.kinds)) if (!PERILS.includes(k)) errors.push(`${w} 危険 ${hz.id}: kinds "${k}" が不正（${PERILS.join(' / ')}）`);
-      checkSkillRef(hz.check?.skill, `${w} 危険 ${hz.id}`); checkEffects(hz.onFail, `${w} 危険 ${hz.id}`);
-    }
+    const at = `locations/${i}`;
+    const who = `場所「${l.name || `${i + 1}番目`}」`;
+    if (!l.name || !l.public) bad(`${at}/${l.name ? 'public' : 'name'}`, `${who}に、${l.name ? '見た目の説明' : '名前'}がありません`, `${w}: name / public がない`);
+    if (l.background && !ctx.bgIds.has(l.background)) bad(`${at}/background`, `${who}の絵が見つかりません`, `${w}: 背景 "${l.background}" が data/backgrounds.json にない`);
+    for (const n of listOf(l.npcs)) if (!npcIds.has(n)) bad(at, `${who}にいるはずの人物が、このシナリオにいません`, `${w}: NPC "${n}" が未定義`);
+    listOf(l.clues).forEach((c, k) => {
+      const clue = `${who}の手がかり「${short(c.text)}」`;
+      checkSkillRef(c.discover?.skill, `${at}/clues/${k}/skill`, clue, `${w} 手がかり ${c.id}`);
+      if (c.setsFlag && !flagIds.has(c.setsFlag)) bad(at, `${clue}に、このシナリオにない「物語の節目」が使われています`, `${w} 手がかり ${c.id}: 未定義のフラグ "${c.setsFlag}"`);
+    });
+    listOf(l.hazards).forEach((hz, k) => {
+      const danger = `${who}の危険「${short(hz.text)}」`;
+      for (const x of listOf(hz.kinds)) if (!PERILS.includes(x)) bad(at, `${danger}の種類が読めません`, `${w} 危険 ${hz.id}: kinds "${x}" が不正（${PERILS.join(' / ')}）`);
+      checkSkillRef(hz.check?.skill, `${at}/hazards/${k}/skill`, danger, `${w} 危険 ${hz.id}`);
+      checkEffects(hz.onFail, at, danger, `${w} 危険 ${hz.id}`);
+    });
     for (const x of listOf(l.exits)) {
-      if (!locIds.has(x.to)) errors.push(`${w}: 出口の行き先 "${x.to}" が未定義`);
-      checkCond(x.condition, `${w} 出口→${x.to}`);
+      if (!locIds.has(x.to)) bad(at, `${who}の出口「${short(x.label)}」の行き先がありません`, `${w}: 出口の行き先 "${x.to}" が未定義`);
+      checkCond(x.condition, at, `${who}の出口「${short(x.label)}」`, `${w} 出口→${x.to}`);
     }
-  }
+  });
   const rules = buildRules(ctx.data, worldExtension(world), ext);
-  for (const n of listOf(sc.npcs)) {
+  listOf(sc.npcs).forEach((n, i) => {
     const w = `NPC ${n.id}`;
-    if (!['npc', 'monster'].includes(n.kind)) errors.push(`${w}: kind は npc / monster`);
-    for (const it of listOf(n.inventory)) if (!itemIds.has(it)) errors.push(`${w}: 所持品 "${it}" が未定義`);
-    for (const it of listOf(n.inventory)) if (ctx.items?.get(it)?.signature) errors.push(`${w}: 所持品 "${it}" は特徴で持つ品なので、NPCには持たせられない`);
-    if (n.attitude && !ATTITUDES.includes(n.attitude)) errors.push(`${w}: 態度 "${n.attitude}" が不正`);
-    if (n.follow && !condFlags(n.follow).length) errors.push(`${w}: follow（一行について歩く条件）にフラグがない`);
-    checkCond(n.follow, w);
+    const at = `npcs/${i}`;
+    const who = `人物「${n.name || `${i + 1}番目`}」`;
+    if (!['npc', 'monster'].includes(n.kind)) bad(`${at}/kind`, `${who}が、人か魔物か決まっていません`, `${w}: kind は npc / monster`);
+    for (const it of listOf(n.inventory)) if (!itemIds.has(it)) bad(at, `${who}の持ち物に、この世界にない品が混じっています`, `${w}: 所持品 "${it}" が未定義`);
+    for (const it of listOf(n.inventory)) if (ctx.items?.get(it)?.signature) bad(at, `${who}の「${ctx.items.get(it).name}」は特徴で持つ品なので、ほかの人には持たせられません`, `${w}: 所持品 "${it}" は特徴で持つ品なので、NPCには持たせられない`);
+    if (n.attitude && !ATTITUDES.includes(n.attitude)) bad(`${at}/attitude`, `${who}の、はじめの態度の書き方が読めません`, `${w}: 態度 "${n.attitude}" が不正`);
+    if (n.follow && !condFlags(n.follow).length) bad(at, `${who}が一行について歩く条件が書かれていません`, `${w}: follow（一行について歩く条件）にフラグがない`);
+    checkCond(n.follow, at, `${who}が一行について歩くとき`, w);
     if (n.statblock) {
       const sb = n.statblock;
-      for (const k of ['hp', 'dodge', 'will', 'per']) if (!Number.isInteger(sb[k])) errors.push(`${w}: statblock.${k} が必要`);
+      for (const k of ['hp', 'dodge', 'will', 'per']) if (!Number.isInteger(sb[k])) bad(at, `${who}の強さの数字が足りません`, `${w}: statblock.${k} が必要`);
       for (const a of listOf(sb.attacks)) {
-        diceOk(a.damage, `${w} 攻撃 ${a.name}`, errors);
-        if (!Number.isInteger(a.skill)) errors.push(`${w} 攻撃 ${a.name}: skill（命中の技能値）は整数`);
-        for (const b of listOf(a.reach)) if (!ctx.bandIds.has(b)) errors.push(`${w}: 距離帯 "${b}" が未定義`);
+        const de = [];
+        diceOk(a.damage, `${w} 攻撃 ${a.name}`, de);
+        if (!Number.isInteger(a.skill)) de.push(`${w} 攻撃 ${a.name}: skill（命中の技能値）は整数`);
+        for (const b of listOf(a.reach)) if (!ctx.bandIds.has(b)) de.push(`${w}: 距離帯 "${b}" が未定義`);
+        for (const x of de) bad(at, `${who}の攻撃「${short(a.name)}」の数字が読めません`, x);
       }
-      for (const s of Object.keys(sb.skills ?? {})) checkSkillRef(s, w);
+      for (const s of Object.keys(sb.skills ?? {})) checkSkillRef(s, at, who, w);
     } else if (n.sheet) {
       const r = validateCharacter(rules, n.sheet, { phase: 'play' });
-      for (const e of r.errors) errors.push(`${w}: ${e}`);
+      for (const e of r.errors) bad(at, `${who}の能力の組み立てに誤りがあります（${e}）`, `${w}: ${e}`);
     }
-  }
-  for (const ev of listOf(sc.events)) {
+  });
+  listOf(sc.events).forEach((ev, i) => {
     const w = `出来事 ${ev.id}`;
+    const at = `events/${i}`;
+    const who = `出来事「${short(ev.gmText) || `${i + 1}番目`}」`;
     const t = ev.trigger ?? {};
-    if (t.type === 'enterLocation' && !locIds.has(t.location)) errors.push(`${w}: 場所 "${t.location}" が未定義`);
-    else if (t.type === 'npcDefeated' && !npcIds.has(t.npc)) errors.push(`${w}: NPC "${t.npc}" が未定義`);
-    else if (t.type === 'flag') checkCond(t.condition, w);
-    else if (!['enterLocation', 'npcDefeated', 'flag', 'time', 'round'].includes(t.type)) errors.push(`${w}: trigger.type "${t.type}" が不正`);
-    checkEffects(ev.effects, w);
-  }
-  if (!listOf(sc.endings).length) errors.push('結末（endings）が1つもない');
-  for (const en of listOf(sc.endings)) checkCond(en.condition, `結末 ${en.id}`);
-  if (sc.pvp?.nonLethal !== undefined && typeof sc.pvp.nonLethal !== 'boolean') errors.push('pvp.nonLethal は true / false');
+    if (t.type === 'enterLocation' && !locIds.has(t.location)) bad(at, `${who}の起きる場所がありません`, `${w}: 場所 "${t.location}" が未定義`);
+    else if (t.type === 'npcDefeated' && !npcIds.has(t.npc)) bad(at, `${who}のきっかけになる人物がいません`, `${w}: NPC "${t.npc}" が未定義`);
+    else if (t.type === 'flag') checkCond(t.condition, at, who, w);
+    else if (!['enterLocation', 'npcDefeated', 'flag', 'time', 'round'].includes(t.type)) bad(at, `${who}がいつ起きるのか読めません`, `${w}: trigger.type "${t.type}" が不正`);
+    checkEffects(ev.effects, at, who, w);
+  });
+  if (!listOf(sc.endings).length) bad('endings', '結末が1つもありません', '結末（endings）が1つもない');
+  listOf(sc.endings).forEach((en, i) => checkCond(en.condition, `endings/${i}`, `結末「${en.title || `${i + 1}番目`}」`, `結末 ${en.id}`));
+  if (sc.pvp?.nonLethal !== undefined && typeof sc.pvp.nonLethal !== 'boolean') bad('basic', '参加者どうしの争いで、死なせるかどうかの書き方が読めません', 'pvp.nonLethal は true / false');
   if (sc.pvp?.mode === 'zones') {
-    if (!listOf(sc.pvp.zones).length) errors.push('pvp.zones: 争ってよい場所が1つもない');
-    for (const z of listOf(sc.pvp.zones)) if (!locIds.has(z)) errors.push(`pvp.zones: 場所 "${z}" が未定義`);
+    if (!listOf(sc.pvp.zones).length) bad('basic/zones', '参加者どうしが争える場所が、1つも選ばれていません', 'pvp.zones: 争ってよい場所が1つもない');
+    for (const z of listOf(sc.pvp.zones)) if (!locIds.has(z)) bad('basic/zones', '参加者どうしが争える場所に、このシナリオにない場所が混じっています', `pvp.zones: 場所 "${z}" が未定義`);
   }
-  return { errors, notes: [`場所 ${locIds.size} / NPC ${npcIds.size} / フラグ ${flagIds.size} / 出来事 ${listOf(sc.events).length} / 結末 ${listOf(sc.endings).length}`] };
+  return { errors, problems, notes: [`場所 ${locIds.size} / NPC ${npcIds.size} / フラグ ${flagIds.size} / 出来事 ${listOf(sc.events).length} / 結末 ${listOf(sc.endings).length}`] };
 }

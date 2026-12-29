@@ -1,152 +1,241 @@
-// ワールド工房・シナリオ工房で共通の部品。
+// 世界とシナリオを作る画面で共通の部品。
 import { h, twoStepButton, ensureSeen, waitLine } from '../dom.mjs';
 import { readyGm } from '../adapters/gm.mjs';
-import { thumbImg } from '../art.mjs';
+import { thumbImg, wide, focus } from '../art.mjs';
 import { MAX_INCIDENTS, incidentsOf } from '../../engine/incident.mjs';
 
-/**
- * いまの立場の帯。工房は、はじめは「参加者として」の見え方（秘密は伏せる）で開き、確かめたときだけ「制作者として」に切り替わる。
- * what は伏せているものの名前、onSwitch(maker) は切り替え。
- */
-export function roleBar(maker, what, onSwitch) {
-  return h('div', { class: `role-bar${maker ? ' maker' : ''}` },
-    h('p', {}, h('b', {}, maker ? '制作者として見ています' : '参加者として見ています'),
-      maker ? `${what}がすべて見えています。自分も参加者として遊ぶなら、読まずに戻してください。` : `${what}は伏せてあります。GMのAIには渡るので、このまま遊べます。`),
-    maker ? h('button', { type: 'button', class: 'btn small', onclick: () => onSwitch(false) }, '参加者の見え方に戻す')
-      : twoStepButton('制作者として中身を見る', '本当に見る（ネタバレします）', () => onSwitch(true), 'btn small'));
+// ---------- 描き直し ----------
+
+/** 欄の高さを、中の文がぜんぶ見える高さに合わせる。 */
+export function fit(ta) {
+  if (!ta.scrollHeight || ta.classList.contains('json-edit')) return; // 畳んであって測れないとき
+  ta.style.height = 'auto';
+  ta.style.height = `${ta.scrollHeight + 2}px`;
 }
 
-/** 読むだけのときの表示。空の欄は出さない。 */
-const readText = (label, text) => (String(text ?? '').trim() ? h('div', { class: 'read' }, h('h4', {}, label), h('p', {}, text)) : null);
-
-/** 狭い画面では一覧の下に編集欄が出るので、そこまで送る。 */
-export function toEditor(viewId) {
-  if (matchMedia('(max-width: 960px)').matches) document.querySelector(`#${viewId} .ws-editor`)?.scrollIntoView({ block: 'start' });
+/** 画面を描き直す。触っていた部品（同じid）にフォーカスと文字の位置を戻す。 */
+export function repaint(root, ...nodes) {
+  const now = document.activeElement;
+  const id = root.contains(now) ? now.id : '';
+  const caret = id && 'selectionStart' in now ? [now.selectionStart, now.selectionEnd] : null;
+  root.replaceChildren(...nodes.filter(Boolean));
+  root.querySelectorAll('textarea').forEach(fit);
+  if (!id) return;
+  const same = root.querySelector(`#${CSS.escape(id)}`);
+  same?.focus({ preventScroll: true });
+  if (same && caret?.[0] != null) try { same.setSelectionRange(...caret); } catch { /* 文字の位置を持たない欄 */ }
 }
 
-/** 1行の記入欄。obj[key] を直接書き換え、変更のたびに onChange を呼ぶ。 */
-export function textField(obj, key, label, { readonly = false, placeholder = '', max = 200, onChange, hint } = {}) {
-  if (readonly) return readText(label, obj[key]);
-  const id = `wf-${key}-${Math.random().toString(36).slice(2, 7)}`;
-  const input = h('input', { id, value: obj[key] ?? '', placeholder, maxlength: max, disabled: readonly, autocomplete: 'off' });
-  input.addEventListener('input', () => { obj[key] = input.value; onChange?.(); });
-  return h('div', { class: 'field' }, h('label', { for: id }, label), input, hint ? h('p', { class: 'hint' }, hint) : null);
+// ---------- 読む形 ----------
+
+/** 見出しつきの文。空の欄は出さない。 */
+export const readText = (label, text) => (String(text ?? '').trim() ? h('div', { class: 'read' }, h('h4', {}, label), h('p', {}, text)) : null);
+export const readPills = (label, names) => (names.length ? h('div', { class: 'read' }, h('h4', {}, label), h('div', { class: 'filters' }, names.map((n) => h('span', { class: 'pill' }, n)))) : null);
+
+/** 名前と説明の札の列。cards は [{ id, name, lines: [文か要素], changed }]。 */
+export const readCards = (cards) => h('dl', { class: 'read-list' }, cards.map((c) => h('div', { id: c.id, class: c.changed ? 'changed' : '' }, h('dt', {}, c.name || '（名前なし）'), c.lines.filter(Boolean).map((x) => h('dd', {}, x)))));
+
+/** 画面のいちばん上の表紙。絵の上に名前と印、ひとことを重ねる。 */
+export function coverHead({ art, title, tags, sub }) {
+  return h('div', { class: 'cover ws-head', style: art ? `background-image:url("${wide(art)}");background-position:${focus(art)}` : '' },
+    h('div', { class: 'cover-tags' }, tags),
+    h('h2', { tabindex: -1 }, title),
+    sub ? h('p', {}, sub) : null);
 }
 
-/** 複数行の記入欄。 */
-export function textArea(obj, key, label, { readonly = false, placeholder = '', max = 2000, rows = 3, onChange, hint } = {}) {
-  if (readonly) return readText(label, obj[key]);
-  const id = `wa-${key}-${Math.random().toString(36).slice(2, 7)}`;
-  const ta = h('textarea', { id, placeholder, maxlength: max, disabled: readonly, rows });
-  ta.value = obj[key] ?? '';
-  ta.addEventListener('input', () => { obj[key] = ta.value; onChange?.(); });
-  return h('div', { class: 'field' }, h('label', { for: id }, label), ta, hint ? h('p', { class: 'hint' }, hint) : null);
+/** 1つの項目。読む形で出し、［直す］を押したところだけ記入欄に替える。read / edit は中身を返す関数。 */
+export function block({ id, title, count, changed = false, open = false, onEdit = null, busy = false, editLabel = '直す', read, edit, tag = 'h3' }) {
+  return h('section', { class: `ws-block${open ? ' editing' : ''}`, id },
+    h('div', { class: 'block-head' },
+      h(tag, {}, title, count ? h('span', { class: 'count num' }, count) : null),
+      changed ? h('span', { class: 'pill warn' }, '変わった所') : null,
+      onEdit ? h('button', { type: 'button', class: 'btn small', id: `${id}-edit`, disabled: busy, 'aria-expanded': String(open), 'aria-label': open ? `${title}の記入欄を閉じる` : `${title}を直す`, onclick: onEdit }, open ? '閉じる' : editLabel) : null),
+    open ? edit() : read());
 }
 
-/**
- * 行を足し引きできる一覧。fields は [{ key, label, wide? }]。行の追加・削除の後は onStructure（描き直し）を呼ぶ。
- */
-export function listEditor(arr, fields, { readonly = false, addLabel = '行を足す', onChange, onStructure, makeRow = () => ({}) } = {}) {
-  if (readonly) {
-    return h('dl', { class: 'read-list' }, arr.map((row) => h('div', {}, h('dt', {}, row[fields[0].key]),
-      ...fields.slice(1).filter((f) => row[f.key]).map((f) => h('dd', {}, f.wide ? row[f.key] : [h('span', { class: 'meta' }, `${f.label}：`), row[f.key]])))));
-  }
-  const rows = arr.map((row, i) => h('div', { class: 'row-edit' },
-    ...fields.map((f) => {
-      const input = h(f.wide ? 'textarea' : 'input', { 'aria-label': f.label, placeholder: f.label, disabled: readonly, rows: f.wide ? 2 : undefined, class: f.wide ? 'wide' : '' });
-      input.value = row[f.key] ?? '';
-      input.addEventListener('input', () => { row[f.key] = input.value; onChange?.(); });
-      return input;
-    }),
-    readonly ? null : h('button', { type: 'button', class: 'btn small', 'aria-label': 'この行を消す', onclick: () => { arr.splice(i, 1); onStructure?.(); } }, '消す')));
-  return h('div', { class: 'list-edit' },
-    rows.length ? rows : h('p', { class: 'hint' }, 'まだありません。'),
-    readonly ? null : h('button', { type: 'button', class: 'btn small', onclick: () => { arr.push(makeRow()); onStructure?.(); } }, addLabel));
-}
+// ---------- 記入欄 ----------
 
-/** 点検結果の表示。 */
-export function issuesBox(result) {
-  if (!result) return null;
-  const items = result.errors.length
-    ? result.errors.map((e) => h('li', { class: 'error' }, e))
-    : [h('li', { class: 'ok' }, '形式上の問題はありません')];
-  return h('div', { class: 'issues-box' },
-    h('h3', {}, `点検（${result.errors.length ? `問題 ${result.errors.length}件` : '問題なし'}）`),
-    ...(result.notes ?? []).map((n) => h('p', { class: 'hint' }, n)),
-    h('ul', { class: 'issues' }, items));
-}
+/** 欄のid。「直す場所」（'factions/2/name' など）から作るので、点検の行や描き直しのあとに同じ欄を探せる。 */
+export const fieldId = (ns, at) => `${ns}f-${at.replaceAll('/', '-')}`;
 
-/**
- * 「AIに頼む」欄。mode は 'draft'（構想から下書き）か 'revise'（指示で手直し）。
- * run(text, signal, gm) は Promise を返す。結果の反映は呼び出し側が行う。optional なら、何も書かなくても頼める。
- * ボタンは考え中のほかは無効にしない。空欄のときやAIを使えないときは、押したらすぐ下に理由を出す。
- */
-export function aiBox(state, { title, placeholder, buttonLabel, gm, run, extra = null, hint, optional = false }) {
-  const id = `ai-${Math.random().toString(36).slice(2, 7)}`;
-  const noteId = state.noteId ??= `${id}-note`;
-  const ta = h('textarea', { id, rows: 3, maxlength: 1500, placeholder, disabled: state.busy });
-  ta.value = state.text ?? '';
-  const usual = gm && !gm.available ? gm.reason : hint;
-  const note = h('p', { id: noteId, class: `hint${state.message && state.isError ? ' status error' : ''}` }, state.message || usual);
-  ta.addEventListener('input', () => {
-    state.text = ta.value;
-    if (state.empty) { Object.assign(state, { empty: false, message: '', isError: false }); note.className = 'hint'; note.textContent = usual; }
-  });
-  const go = async () => {
-    if (state.busy) return;
-    if (!optional && !ta.value.trim()) {
-      Object.assign(state, { empty: true, message: '上の欄が空です。作りたいものや直したいところを一言書いてから、もう一度押してください。', isError: true });
-      note.className = 'hint status error';
-      note.textContent = state.message;
-      ta.focus();
-      ensureSeen(note, true);
-      return;
-    }
-    const ctl = new AbortController();
-    Object.assign(state, { busy: true, since: Date.now(), ctl, message: '', isError: false, empty: false });
-    state.rerender?.();
-    try {
-      const msg = await run(ta.value.trim(), ctl.signal, await readyGm(ctl.signal));
-      Object.assign(state, { busy: false, ctl: null, message: msg ?? '', isError: false });
-    } catch (e) {
-      const stopped = ctl.signal.aborted;
-      Object.assign(state, { busy: false, ctl: null, message: stopped ? '中止しました。' : e instanceof TypeError ? '返ってきた内容を読み取れませんでした。もう一度押してください。' : e.message ?? String(e), isError: !stopped });
-      if (state.dropped) return; // 別のものへ移って捨てられた依頼は、何も知らせない
-    }
-    state.rerender?.();
-    ensureSeen(document.getElementById(noteId), state.isError, state.message);
+/** 記入欄の部品。obj[key] を直接書き換え、変えるたびに onChange を呼ぶ。at は直す場所の頭（'basic' なら欄は 'basic/title' になる）。 */
+export function makeFields(ns, onChange) {
+  const wire = (el, obj, key, read = (x) => x.value) => { el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => { obj[key] = read(el); if (el.tagName === 'TEXTAREA') fit(el); onChange(); }); return el; };
+  const wrap = (id, label, el, hint) => h('div', { class: 'field' }, h('label', { for: id }, label), el, hint ? h('p', { class: 'hint' }, hint) : null);
+  const F = {
+    text(obj, key, label, at, { placeholder = '', max = 200, hint } = {}) {
+      const id = fieldId(ns, `${at}/${key}`);
+      return wrap(id, label, wire(h('input', { id, value: obj[key] ?? '', placeholder, maxlength: max, autocomplete: 'off' }), obj, key), hint);
+    },
+    area(obj, key, label, at, { placeholder = '', max = 2000, rows = 2, hint } = {}) {
+      const id = fieldId(ns, `${at}/${key}`);
+      const ta = h('textarea', { id, placeholder, maxlength: max, rows });
+      ta.value = obj[key] ?? '';
+      return wrap(id, label, wire(ta, obj, key), hint);
+    },
+    number(obj, key, label, at, { min, max } = {}) {
+      const id = fieldId(ns, `${at}/${key}`);
+      return wrap(id, label, wire(h('input', { id, type: 'number', inputmode: 'numeric', min, max, value: obj[key] ?? '' }), obj, key, (x) => { const n = Math.round(Number(x.value)); return Number.isFinite(n) ? Math.min(max ?? n, Math.max(min ?? n, n)) : 0; }));
+    },
+    /** options は [値, 見せる言葉] の列。 */
+    choose(obj, key, label, at, options, read = (x) => x.value) {
+      const id = fieldId(ns, `${at}/${key}`);
+      return wrap(id, label, wire(h('select', { id }, options.map(([v, text]) => h('option', { value: v, selected: v === (obj[key] ?? '') }, text))), obj, key, read));
+    },
+    /** 行を足し引きできる一覧。fields は [{ key, label, wide }]。行の数が変わったら onStructure（描き直し）を呼ぶ。 */
+    rows(arr, fields, at, { addLabel, onStructure }) {
+      const noun = addLabel.replace(/を足す$/, '');
+      return h('div', { class: 'list-edit' },
+        arr.map((row, i) => h('div', { class: 'row-edit' },
+          fields.map((f) => F[f.wide ? 'area' : 'text'](row, f.key, f.label, `${at}/${i}`)),
+          h('button', { type: 'button', class: 'btn small', 'aria-label': `${row[fields[0].key] || `${i + 1}番目`}を消す`, onclick: () => { arr.splice(i, 1); onStructure(); document.getElementById(`${fieldId(ns, at)}-add`)?.focus({ preventScroll: true }); } }, `この${noun}を消す`))),
+        h('button', { type: 'button', class: 'btn small', id: `${fieldId(ns, at)}-add`, onclick: () => { arr.push({}); onStructure(); document.getElementById(fieldId(ns, `${at}/${arr.length - 1}/${fields[0].key}`))?.focus(); } }, addLabel));
+    },
+    check(id, label, checked, onSet) {
+      const cb = h('input', { type: 'checkbox', id, checked });
+      cb.addEventListener('change', () => onSet(cb.checked));
+      return h('label', { class: 'check', for: id }, cb, label);
+    },
   };
-  return h('div', { class: 'ai-box' },
-    h('label', { for: id, class: 'act-label' }, title),
-    ta,
-    extra,
-    h('div', { class: 'row-actions' },
-      h('button', { type: 'button', class: 'btn primary', disabled: state.busy, onclick: go }, state.busy ? '考えています…' : buttonLabel),
-      state.busy ? h('button', { type: 'button', class: 'btn', onclick: () => state.ctl?.abort() }, '中止') : null),
-    state.busy ? waitLine(state.since ?? Date.now(), '考えています…1〜3分かかることがあります。') : note);
+  return F;
 }
 
 /** JSONを直接編集する欄（上級者向け）。適用で onApply(obj) を呼ぶ。 */
-export function jsonEditor(value, { label, readonly = false, onApply }) {
+export function jsonEditor(value, { label, onApply = null }) {
   const id = `js-${Math.random().toString(36).slice(2, 7)}`;
-  const ta = h('textarea', { id, rows: 14, spellcheck: false, class: 'json-edit', disabled: readonly });
+  const ta = h('textarea', { id, rows: 14, spellcheck: false, class: 'json-edit', disabled: !onApply });
   ta.value = JSON.stringify(value, null, 2);
   const msg = h('p', { class: 'hint' });
   return h('details', { class: 'json' },
     h('summary', {}, label),
     h('div', { class: 'field', style: 'margin-top:8px' }, h('label', { for: id }, 'JSON'), ta),
-    readonly ? null : h('div', { class: 'row-actions' },
+    !onApply ? null : h('div', { class: 'row-actions' },
       h('button', { type: 'button', class: 'btn small', onclick: () => {
         try { onApply(JSON.parse(ta.value)); } catch (e) { msg.textContent = e instanceof SyntaxError ? `JSONの形になっていません（${e.message}）` : `反映できませんでした：${e.message}`; msg.className = 'hint status error'; ensureSeen(msg, true); }
       } }, 'この内容を反映する')),
     msg);
 }
 
+// ---------- AIに頼む ----------
+
+/**
+ * AIに頼む仕事を1つ走らせる。state は app/workshop/desk.mjs の aiOf() が渡す覚え書き。place は押したボタンのある所（知らせと「中止」を、そのすぐ下に出す）。
+ * run(signal, gm) は { message, show } を返す。show() は結果の頭を見せる関数で、いま見せられないとき（ほかを見ているとき）は false を返す。
+ */
+export async function askAi(state, place, run) {
+  if (state.busy) return;
+  const ctl = new AbortController();
+  Object.assign(state, { busy: true, place, since: Date.now(), ctl, message: '', isError: false });
+  state.rerender();
+  let done = null;
+  try {
+    done = await run(ctl.signal, await readyGm(ctl.signal));
+    Object.assign(state, { busy: false, ctl: null, message: done.message ?? '', isError: false });
+  } catch (e) {
+    const stopped = ctl.signal.aborted;
+    Object.assign(state, { busy: false, ctl: null, message: stopped ? '中止しました。' : e instanceof TypeError ? '返ってきた内容を読み取れませんでした。もう一度押してください。' : e.message ?? String(e), isError: !stopped });
+    if (state.dropped) return; // 捨てられた下書きへの依頼は、何も知らせない
+  }
+  state.rerender();
+  if (!done?.show?.()) ensureSeen(document.getElementById(state.noteId), state.isError, state.message);
+}
+
+/** 押したボタンのすぐ下に出す1行。待っている間は秒数と「中止」、終わったら知らせ、何もなければふだんの説明。 */
+export function aiNote(state, place, usual = null) {
+  if (state.busy) return state.place !== place ? null : h('div', { class: 'ai-wait' }, waitLine(state.since, 'AIが書いています。1〜3分かかることがあります。'), h('button', { type: 'button', class: 'btn small', onclick: () => state.ctl?.abort() }, '中止'));
+  if (state.message && state.place === place) return h('p', { id: state.noteId, class: state.isError ? 'status error' : 'hint' }, state.message);
+  return usual ? h('p', { class: 'hint' }, usual) : null;
+}
+
+/**
+ * 「AIに頼む」欄。run(text, signal, gm) は askAi の run と同じものを返す。button は文字か、書いた文から決める関数。
+ * check(text) は、頼めない理由があればその文を返す。
+ * ボタンは考え中のほかは無効にしない。頼めないときは、押したらすぐ下に理由を出す。
+ */
+export function aiBox(state, { id, title, placeholder, button, gm, run, before = null, after = null, hint, check = () => '', primary = false }) {
+  const label = typeof button === 'function' ? button : () => button;
+  const ta = h('textarea', { id, rows: 2, maxlength: 1500, placeholder, disabled: state.busy });
+  ta.value = state.text ?? '';
+  const slot = h('div', { class: 'ai-note' });
+  const paint = () => slot.replaceChildren(aiNote(state, 'box', gm && !gm.available ? gm.reason : hint) ?? '');
+  const btn = h('button', { type: 'button', class: `btn${primary ? ' primary' : ''}`, id: `${id}-go`, disabled: state.busy }, state.busy && state.place === 'box' ? '書いています…' : label(ta.value.trim()));
+  ta.addEventListener('input', () => {
+    state.text = ta.value;
+    fit(ta);
+    btn.textContent = label(ta.value.trim());
+    if (state.lacking) { Object.assign(state, { lacking: false, message: '', isError: false }); paint(); }
+  });
+  btn.addEventListener('click', () => {
+    const text = ta.value.trim();
+    const why = check(text);
+    if (!why) { state.lacking = false; askAi(state, 'box', (signal, ai) => run(text, signal, ai)); return; }
+    Object.assign(state, { lacking: true, place: 'box', message: why, isError: true });
+    paint();
+    ta.focus();
+    ensureSeen(slot, true);
+  });
+  paint();
+  return h('div', { class: 'ai-box' }, before, h('label', { for: id, class: 'act-label' }, title), ta, after && h('div', { class: 'ai-more', inert: state.busy }, after), h('div', { class: 'row-actions' }, btn), slot);
+}
+
+// ---------- 見え方・知らせ ----------
+
+/**
+ * いまの立場の帯と、GMだけが知ること。はじめは参加者の見え方（秘密は伏せる）で開き、確かめたときだけ制作者の見え方に切り替わる。
+ *   id: 切り替えのボタンのid　hides: 伏せているものの説明　inside: 制作者の見え方で、帯のすぐ下に出す中身　onSwitch(maker): 切り替え
+ */
+export function roleBox({ id, maker, hides, inside, onSwitch }) {
+  const btn = maker ? h('button', { type: 'button', class: 'btn small', onclick: () => onSwitch(false) }, '参加者の見え方に戻す') : twoStepButton('制作者として中身を見る', '本当に見る（ネタバレします）', () => onSwitch(true));
+  btn.id = id;
+  return h('div', { class: `role-box${maker ? ' maker' : ''}` },
+    h('div', { class: `role-bar${maker ? ' maker' : ''}` },
+      h('p', {}, h('b', {}, maker ? '制作者として見ています' : '参加者として見ています'),
+        maker ? 'GMだけが知ることも、全部見えています。' : `${hides}は伏せてあります（GMのAIには渡ります）。「制作者として中身を見る」を押すと、ここに全部出ます。自分も参加者として遊ぶなら、見ないほうが楽しめます。`),
+      btn),
+    maker ? inside : null);
+}
+
+/** 点検の結果。items は点検の problems（同じ文は1つにまとめたもの）。onGo(at) はその欄へ移る。 */
+export function issuesBox(items, { onGo = null, hidden = false, fix = null } = {}) {
+  if (!items.length) return h('p', { class: 'hint' }, '問題は見つかりませんでした。');
+  return h('div', { class: 'issues-box' },
+    hidden ? h('p', {}, `直したほうがよい所が${items.length}件あります。どこかを書くと話の中身が分かってしまうので、伏せてあります。`)
+      : h('ul', { class: 'issue-list' }, items.map((x) => h('li', {}, onGo ? h('button', { type: 'button', class: 'issue', onclick: () => onGo(x.at) }, h('span', {}, x.text), h('span', { class: 'go' }, 'その欄へ')) : x.text))),
+    fix);
+}
+
+const KIND = { add: '増えた', edit: '変わった', cut: 'なくなった' };
+/**
+ * AIに直してもらった所の一覧。rev は { ask, fix, undone }、changes は app/workshop/changes.mjs の形。
+ * 参加者の見え方では、伏せてある所は「変わった」ことだけを書く。
+ */
+export function changesBox({ id, rev, changes, maker, onGo, onUndo, onRedo }) {
+  const shown = changes.filter((c) => maker || !c.hidden);
+  const secret = changes.length - shown.length;
+  if (rev.undone) {
+    return h('div', { class: 'changes', id }, h('div', { class: 'block-head' }, h('h3', {}, '手直しの前に戻しました'), h('button', { type: 'button', class: 'btn small', id: `${id}-redo`, onclick: onRedo }, '手直しした版に戻す')));
+  }
+  const side = (label, text) => (text ? h('div', { class: 'side' }, h('b', {}, label), h('p', {}, text)) : null);
+  return h('div', { class: 'changes', id },
+    h('div', { class: 'block-head' },
+      h('h3', {}, rev.fix ? '点検で見つかった所を直してもらいました' : '手直しができました'),
+      h('button', { type: 'button', class: 'btn small', id: `${id}-undo`, onclick: onUndo }, '元に戻す')),
+    rev.ask ? h('p', { class: 'asked' }, `頼んだこと：${rev.ask}`) : null,
+    h('ul', { class: 'change-list' }, shown.map((c) => h('li', {}, h('details', { open: shown.length <= 3 },
+      h('summary', {}, h('span', { class: 'pill warn' }, KIND[c.kind]), c.label),
+      h('div', { class: 'sides' }, c.before === c.after ? h('p', { class: 'hint' }, '条件や数字など、文には出ない部分が変わりました。') : [side('前', c.before), side('いま', c.after)]),
+      c.kind === 'cut' ? null : h('button', { type: 'button', class: 'btn small', onclick: () => onGo(c.at) }, 'その場所へ'))))),
+    secret ? h('p', { class: 'hint' }, `${shown.length ? 'ほかに、' : ''}伏せてある所も${secret}か所変わりました。`) : null);
+}
+
+/** 画面の下に貼り付けておく、次にすることの帯。text は1行の知らせ、note は aiNote、buttons はボタンの列。 */
+export const nextBar = (id, { text, error = false, note = null, buttons }) => h('div', { class: 'next-bar', id },
+  text ? h('p', { class: error ? 'bad' : '', role: 'status' }, text) : null, note, h('div', { class: 'row-actions' }, buttons));
+
 /** シナリオで起きている異変を、世界の一覧から1つか2つ選ぶ欄。異変のない世界では出さない。 */
-export function incidentPicker(world, ids, { readonly = false, onChange } = {}) {
+export function incidentPicker(world, ids, { onChange }) {
   const list = incidentsOf(world);
   if (!list.length) return null;
-  if (readonly) return h('div', { class: 'read' }, h('h4', {}, '起きている異変'), h('div', { class: 'filters' }, list.filter((x) => ids.includes(x.id)).map((x) => h('span', { class: 'pill' }, x.name))));
   const full = ids.length >= MAX_INCIDENTS;
   return h('fieldset', { class: 'incident-pick' },
     h('legend', {}, `起きている異変（1つか${MAX_INCIDENTS}つ）`),
@@ -160,5 +249,5 @@ export function incidentPicker(world, ids, { readonly = false, onChange } = {}) 
     })));
 }
 
-/** 自作か組み込みかの印。 */
-export const sourceTag = (src) => h('span', { class: `pill ${src === 'mine' ? 'good' : ''}` }, src === 'mine' ? '自作' : '組み込み');
+/** 自作か公式かの印。 */
+export const sourceTag = (src) => h('span', { class: `pill ${src === 'builtin' ? '' : 'good'}` }, src === 'builtin' ? '公式' : '自作');

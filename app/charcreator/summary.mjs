@@ -16,7 +16,7 @@ export function evaluate() {
   const r = validateCharacter(rules, ch, checkAs(ch));
   const word = specialWord();
   const issues = [
-    ...r.errors.map((text) => ({ level: 'error', text: text.replaceAll('転生の型', '転生のしかた').replace(/^転生技能の/, `${word}の`), go: placeOf(text) })),
+    ...r.errors.map((text) => ({ level: 'error', text: text.replace(/^転生技能の/, `${word}の`), go: placeOf(text) })),
     ...(ch.money < 0 ? [{ level: 'error', text: `持ち物の代金が、所持金より${coins(state.world, -ch.money)}多くなっています`, go: { tab: 'gear' } }] : []),
   ];
   const warn = (text, go = null) => issues.push({ level: 'warn', text, go });
@@ -47,7 +47,7 @@ function placeOf(text) {
   if (/^ポイントが .* 足りません/.test(text)) return { tab: 'skills', ownedOnly: true, skillTag: 'all', skillQuery: '' };
   if (text.startsWith('欠点の合計')) return { tab: 'traits', traitKind: 'disadvantage', traitGroup: 'all', traitQuery: '' };
   if (text.startsWith('転生技能の合計')) return { tab: 'reinc', reincGroup: 'all', reincQuery: '' };
-  if (text.includes('転生の型') && !text.includes('自動で付く')) return { tab: 'origin' };
+  if (text.includes('転生のしかた') && !text.includes('自動で付く')) return { tab: 'origin' };
   // 「〜には「魔法適性」が必要です」は、足りない特徴のほうへ
   const need = /には「(.+?)」が必要です/.exec(text)?.[1];
   const needed = need && [...rules.traits.values()].find((d) => d.name === need);

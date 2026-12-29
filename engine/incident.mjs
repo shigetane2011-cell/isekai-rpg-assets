@@ -63,22 +63,25 @@ export function openWorld(world) {
   return open;
 }
 
-/** 異変の一覧の点検。ctx は checkRuleData の文脈、allowed は世界で選べる転生の型。 */
-export function checkIncidents(ctx, world, allowed) {
+/** 異変の一覧の点検。ctx は checkRuleData の文脈、allowed は世界で選べる転生の型。report(at, 遊ぶ人の言葉, 詳しい文) を渡すと、直す場所と一緒に知らせる。 */
+export function checkIncidents(ctx, world, allowed, report = null) {
   const errors = [];
-  if (world.incidents !== undefined && !Array.isArray(world.incidents)) return ['incidents（異変）は配列'];
+  const bad = (at, text, raw) => { errors.push(raw); report?.(at, text, raw); };
+  if (world.incidents !== undefined && !Array.isArray(world.incidents)) { bad('incidents', '異変の書き方が読めません', 'incidents（異変）は配列'); return errors; }
   const ids = new Set();
-  for (const x of incidentsOf(world)) {
+  incidentsOf(world).forEach((x, i) => {
     const w = `異変 ${x.name || x.id || '（名前なし）'}`;
-    if (!/^[a-z][a-z0-9_]*$/.test(x.id ?? '')) errors.push(`${w}: id "${x.id}" は英小文字・数字・_ のみ`);
-    if (ids.has(x.id)) errors.push(`${w}: id 重複`);
+    const at = `incidents/${i}`;
+    const who = `異変「${x.name || `${i + 1}番目`}」`;
+    if (!/^[a-z][a-z0-9_]*$/.test(x.id ?? '')) bad(at, `${who}の内部の番号が正しくありません`, `${w}: id "${x.id}" は英小文字・数字・_ のみ`);
+    if (ids.has(x.id)) bad(at, `${who}の内部の番号が、ほかの異変とぶつかっています`, `${w}: id 重複`);
     ids.add(x.id);
-    for (const k of ['name', 'summary']) if (!String(x[k] ?? '').trim()) errors.push(`${w}: ${k === 'name' ? '名前' : '紹介'}がない`);
-    for (const o of listOf(x.origins)) if (!allowed.includes(o)) errors.push(`${w}: 主役になりやすい型 "${o}" が、この世界で選べる転生の型にない`);
-    for (const b of listOf(x.backgrounds)) if (!ctx.bgIds.has(b)) errors.push(`${w}: 背景 "${b}" が data/backgrounds.json にない`);
-    for (const g of listOf(x.glossary)) if (!g.term || !g.meaning) errors.push(`${w}: 用語集に term / meaning がない`);
-    for (const k of ['regions', 'factions', 'peoples']) for (const y of listOf(x[k])) if (!y.name) errors.push(`${w}: ${k} に name がない`);
-  }
-  if (world.defaultIncident !== undefined && !ids.has(world.defaultIncident)) errors.push(`既定の異変 "${world.defaultIncident}" が一覧にない`);
+    for (const k of ['name', 'summary']) if (!String(x[k] ?? '').trim()) bad(`${at}/${k}`, `${who}の${k === 'name' ? '名前' : '「何が起きたか」'}がまだです`, `${w}: ${k === 'name' ? '名前' : '紹介'}がない`);
+    for (const o of listOf(x.origins)) if (!allowed.includes(o)) bad(at, `${who}の主役になりやすい転生のしかたに、この世界では選べないものが混じっています`, `${w}: 主役になりやすい型 "${o}" が、この世界で選べる転生の型にない`);
+    for (const b of listOf(x.backgrounds)) if (!ctx.bgIds.has(b)) bad(at, `${who}に、使えない絵が混じっています`, `${w}: 背景 "${b}" が data/backgrounds.json にない`);
+    listOf(x.glossary).forEach((g, k) => { if (!g.term || !g.meaning) bad(`${at}/glossary/${k}/${g.term ? 'meaning' : 'term'}`, `${who}の用語集に、書きかけの行があります`, `${w}: 用語集に term / meaning がない`); });
+    for (const k of ['regions', 'factions', 'peoples']) listOf(x[k]).forEach((y, n) => { if (!y.name) bad(`${at}/${k}/${n}/name`, `${who}に、名前のない${{ regions: '地域', factions: '勢力', peoples: '種族・民' }[k]}があります`, `${w}: ${k} に name がない`); });
+  });
+  if (world.defaultIncident !== undefined && !ids.has(world.defaultIncident)) bad('incidents', 'ふだん起きている異変が、一覧にありません', `既定の異変 "${world.defaultIncident}" が一覧にない`);
   return errors;
 }

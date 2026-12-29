@@ -1,4 +1,4 @@
-// ワールドとシナリオの目録。組み込み（ページと一緒に配信したファイル）と自作（保存先の保管庫）をまとめて扱う。
+// 世界とシナリオの目録。公式（ページと一緒に配信したファイル）と自作（保存先の保管庫）をまとめて扱う。
 import { createStore } from './adapters/store.mjs';
 
 const WORLD_INDEX = new URL('../worlds/index.json', import.meta.url);
@@ -45,9 +45,9 @@ export function characterGacha() {
 }
 
 /**
- * ワールドの一覧。各要素は { id, title, genre, summary, source: 'builtin' | 'mine' | 'shared' }。
+ * 世界の一覧。各要素は { id, title, genre, summary, source: 'builtin' | 'mine' | 'shared' }。
  * shared を true にすると、ほかの人が卓で使っている自作の世界も含める（キャラクター作成用）。
- * 自作の一覧を読めないときは組み込みだけを返す。strict を true にすると、代わりに失敗を知らせる。
+ * 自作の一覧を読めないときは公式だけを返す。strict を true にすると、代わりに失敗を知らせる。
  */
 export async function listWorlds({ shared = false, strict = false } = {}) {
   const [b, store] = await Promise.all([builtin(), createStore()]);
@@ -71,7 +71,7 @@ export async function getWorld(id) {
   return shared.id ? { ...shared, source: 'shared' } : null;
 }
 
-/** シナリオの一覧。worldId を渡すとそのワールドのものだけ。 */
+/** シナリオの一覧。worldId を渡すとその世界のものだけ。 */
 export async function listScenarios(worldId = null) {
   const [b, store] = await Promise.all([builtin(), createStore()]);
   const mine = await store.scenarios.list().catch(() => []);
@@ -91,7 +91,7 @@ export async function getScenario(id) {
   return s ? { ...s, source: 'mine' } : null;
 }
 
-/** 組み込みと重ならない新しいidを作る（自作の保存用）。 */
+/** 公式とも自作とも重ならない新しいidを作る（自作の保存用）。 */
 export async function freeId(kind, wanted) {
   const base = String(wanted || kind).toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || kind;
   const taken = new Set((kind === 'world' ? await listWorlds() : await listScenarios()).map((x) => x.id));

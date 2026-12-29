@@ -1,44 +1,53 @@
-// 世界ガチャの欄：シード値で世界の骨格を引き、AIに下書きさせる前に選び直せる。
-import { h, notify } from '../dom.mjs';
+// 世界ガチャの欄：好きな言葉で世界の骨格を引き、AIに書いてもらう前に選び直せる。
+import { h, $, bringTo, notify } from '../dom.mjs';
 import { wide, focus, worldTypeArt } from '../art.mjs';
+import { fit } from './shared.mjs';
 import { axesOf, drawWorld, redraw, choose, worldNumber, optionsOf, labelOf, isSecret } from '../../engine/gacha.mjs';
 
-export const blankGacha = () => ({ seed: '', typeId: '', draw: null, hide: true });
+export const blankGacha = () => ({ seed: '', typeId: '', draw: null, hide: true, wish: '' });
 
-const randomSeed = () => String(Math.floor(Math.random() * 1e8)).padStart(8, '0');
+/** 言葉を入れずに引いたときの言葉。読めば思い出せるように、数字ではなく3つの言葉をつなぐ。 */
+const WORDS = '雨 雪 霧 月 星 虹 雷 海 川 森 砂 島 塔 橋 井戸 灯台 市場 駅 図書館 時計 鏡 鍵 地図 手紙 仮面 傘 ランプ 鈴 笛 歯車 石板 種 林檎 茸 蜂蜜 パン 猫 狐 鯨 梟 蛙 蜘蛛 竜 骨 影 夢 嘘 約束 忘れ物 昼寝 行列 祭り 迷子 王様 泥棒 仕立屋 郵便屋 双子 賢者 旅人'.split(' ');
+const randomSeed = () => { const pick = () => WORDS[Math.floor(Math.random() * WORDS.length)]; return `${pick()}・${pick()}・${pick()}`; };
 
-/** g は blankGacha() の状態。render は描き直し、ai は「AIに書いてもらう」欄。 */
-export function gachaPanel(template, g, { render, ai, busy }) {
-  const seed = h('input', { id: 'gacha-seed', value: g.seed, maxlength: 60, autocomplete: 'off', placeholder: '好きな言葉や数字（例：運命、2026）', disabled: busy });
+/** g は blankGacha() の状態。render は描き直し。引いた設定でAIに頼むボタンは、画面の下の帯にある（world.mjs）。 */
+export function gachaPanel(template, g, { render, busy, note }) {
+  const seed = h('input', { id: 'gacha-seed', value: g.seed, maxlength: 60, autocomplete: 'off', placeholder: '例：運命、猫、2026', disabled: busy });
   seed.addEventListener('input', () => { g.seed = seed.value; });
-  const draw = () => {
-    if (!g.seed.trim()) g.seed = randomSeed();
+  const draw = (random) => {
+    if (random || !g.seed.trim()) g.seed = randomSeed();
     const before = JSON.stringify(g.draw);
     g.draw = drawWorld(template, g.seed, g.typeId || null);
     g.fresh = 'all';
     render();
-    if (JSON.stringify(g.draw) === before) notify('同じシード値なので、同じ結果です。変えたいときは、シード値を書き換えるか「おまかせで引く」を押してください。');
+    if (JSON.stringify(g.draw) === before) notify('同じ言葉なので、同じ結果です。変えたいときは、言葉を書き換えるか「おまかせで引き直す」を押してください。');
+    bringTo($('#view-world .gacha-head'));
   };
   seed.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); draw(); } });
-  const type = h('select', { id: 'gacha-type', disabled: busy }, h('option', { value: '' }, '型もシード値に任せる'),
+  const type = h('select', { id: 'gacha-type', disabled: busy }, h('option', { value: '' }, '引いて決める'),
     template.types.map((t) => h('option', { value: t.id, selected: g.typeId === t.id }, t.name)));
   type.addEventListener('change', () => { g.typeId = type.value; if (g.draw) draw(); });
   const hide = h('input', { type: 'checkbox', id: 'gacha-hide', checked: g.hide, disabled: busy });
   hide.addEventListener('change', () => { g.hide = hide.checked; render(); });
+  const wish = h('textarea', { id: 'gacha-wish', rows: 2, maxlength: 1500, disabled: busy, placeholder: '例：海の上の町を舞台にしたい。暗すぎないように' });
+  wish.value = g.wish;
+  wish.addEventListener('input', () => { g.wish = wish.value; fit(wish); });
 
   return h('section', { class: 'sheet ws-editor gacha' },
     h('div', { class: 'sec' },
       h('h2', {}, '世界ガチャ'),
-      h('p', { class: 'hint' }, `好きな言葉をシード値にすると、${worldTotal(template)}通りの中から世界の大まかな設定が決まります。同じシード値なら、誰が引いても同じ結果です。`),
+      h('p', { class: 'hint' }, `${worldTotal(template)}通りの中から、世界のおおまかな設定が決まります。言葉を入れると、その言葉で決まる世界が出ます。同じ言葉なら、だれが引いても同じです。`),
       h('div', { class: 'gacha-form' },
-        h('div', { class: 'field' }, h('label', { for: 'gacha-seed' }, 'シード値'), seed),
+        h('div', { class: 'field' }, h('label', { for: 'gacha-seed' }, '好きな言葉（なくてもよい）'), seed),
         h('div', { class: 'field' }, h('label', { for: 'gacha-type' }, '世界の型'), type)),
+      h('label', { class: 'check', for: 'gacha-hide' }, hide, '秘密の要素は伏せたまま引く（自分も遊ぶなら、こちらがおすすめ）'),
       h('div', { class: 'row-actions' },
-        h('button', { type: 'button', class: 'btn primary', id: 'gacha-draw', disabled: busy, onclick: draw }, 'このシード値で引く'),
-        h('button', { type: 'button', class: 'btn', id: 'gacha-random', disabled: busy, onclick: () => { g.seed = randomSeed(); draw(); } }, 'おまかせで引く')),
-      h('label', { class: 'check', for: 'gacha-hide' }, hide, '秘密の要素を伏せる（自分も参加者として遊ぶとき）')),
-    g.draw ? h('div', { class: 'sec' }, resultRows(template, g, { render, busy })) : null,
-    g.draw ? h('div', { class: 'sec' }, ai) : null);
+        h('button', { type: 'button', class: `btn${g.draw ? '' : ' primary'}`, id: 'gacha-draw', disabled: busy, onclick: () => draw() }, g.draw ? 'この言葉で引く' : '世界を引く'),
+        g.draw ? h('button', { type: 'button', class: 'btn', id: 'gacha-random', disabled: busy, onclick: () => draw(true) }, 'おまかせで引き直す') : null)),
+    !g.draw ? null : h('div', { class: 'sec' }, resultRows(template, g, { render, busy })),
+    !g.draw ? null : h('div', { class: 'sec' },
+      h('div', { class: 'field' }, h('label', { for: 'gacha-wish' }, '足したい希望（なくてもよい）'), wish),
+      h('p', { class: 'hint' }, note)));
 }
 
 const worldTotal = (template) => worldNumber(template, drawWorld(template, '0')).total.toLocaleString('ja-JP');
@@ -73,13 +82,13 @@ function resultRows(template, g, { render, busy }) {
     hidden ? h('p', { class: 'gacha-name' }, '伏せてあります') : h('p', { class: 'gacha-name' }, o.name),
     h('p', { class: 'gacha-note' }, hidden ? 'GMのAIだけが知っています' : axis === 'type' ? o.description : o.note),
     h('div', { class: 'gacha-tools' }, select,
-      h('button', { type: 'button', class: 'btn small', disabled: busy, 'aria-label': `${label}を引き直す`, onclick: () => change(redraw(template, d, axis)) }, '引き直す')));
+      h('button', { type: 'button', class: 'btn small', id: `gacha-${axis}-again`, disabled: busy, 'aria-label': `${label}を引き直す`, onclick: () => change(redraw(template, d, axis)) }, '引き直す')));
   };
   return [
     h('div', { class: 'gacha-head' },
       h('h2', {}, `「${d.seed}」の世界`),
       h('span', { class: 'gacha-no num' }, g.hide ? `${total.toLocaleString('ja-JP')}通りの中のひとつ` : `No. ${number.toLocaleString('ja-JP')} ／ ${total.toLocaleString('ja-JP')}`)),
     h('div', { class: `gacha-rows${axes.length > 5 ? ' many' : ''}` }, ['type', ...axes].map(card)),
-    d.changed.length ? h('p', { class: 'hint' }, `シード値の結果から変えた要素：${d.changed.map((a) => labelOf(template, d.type, a)).join('、')}`) : null,
+    d.changed.length ? h('p', { class: 'hint' }, `引いた結果から変えた要素：${d.changed.map((a) => labelOf(template, d.type, a)).join('、')}`) : null,
   ];
 }
