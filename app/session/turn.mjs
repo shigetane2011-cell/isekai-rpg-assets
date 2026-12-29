@@ -184,7 +184,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
 function ownClues(s, was, found, pid) {
   if (!isParty(s) || !found.length) return;
   const own = { ...(s.clueOwner ?? {}) };
-  for (const id of found) if (!pid) delete own[id]; else if (!was.revealedClues.includes(id)) own[id] = pid;
+  for (const id of found) if (!pid) delete own[id]; else if (!was.revealedClues.includes(id)) own[id] = [pid]; else if (own[id]) own[id] = [...new Set([own[id], pid].flat())]; // 別のPCも、ひそかに知った
   s.clueOwner = own;
 }
 
@@ -262,7 +262,7 @@ export async function tellEnding({ rules, data, gm, s, log, signal, onProgress =
   if (isParty(s)) setActor(s, s.members.includes(s.actor) ? s.actor : s.members[0]);
   const i = log.findLastIndex((e) => e.type === 'ending');
   const own = s.ending.id !== 'made'; // 題も、起きたことから付ける
-  const read = (text) => { const { title, narration } = splitEnding(text); return { title: own ? title : s.ending.title, narration }; };
+  const read = (text) => { const { title, narration } = splitEnding(text, !own); return { title: own ? title : s.ending.title, narration }; };
   const full = await gm.text(buildEndingPrompt(rules, data, s, log.slice(0, i)), { tier: 'default', signal, onText: ({ text }) => onProgress(read(text)) });
   const { title, narration } = read(full);
   if (!narration) throw { message: '返ってきた文を読み取れませんでした。' };

@@ -8,7 +8,7 @@ import { looksModern } from './fate.mjs';
 import { passNight, renewGmUses } from './powers.mjs';
 
 /** 作り足せる数。all は1つの冒険、once は1回の行動（裁定では続きの段まで、描写では効果の全部）ごと。 */
-export const LIMIT = { place: { all: 14, once: 1 }, npc: { all: 18, once: 3 }, item: { all: 8, once: 2 }, learn: { all: 80, once: 2 }, now: { once: 4 }, look: { once: 2 } };
+export const LIMIT = { place: { all: 14, once: 1 }, npc: { all: 18, once: 3 }, item: { all: 8, once: 2 }, learn: { all: 80, once: 2 }, now: { once: 6 }, look: { once: 2 } };
 /** 作り足した人や魔物の強さ。GMは段階だけを選ぶ。 */
 const STRENGTH = {
   weak: { hp: 7, dr: 0, speed: 5, dodge: 8, will: 9, per: 10, ht: 10, skill: 9, damage: '1d6-2' },
@@ -35,7 +35,7 @@ const text = (x, n) => (['string', 'number'].includes(typeof x) ? String(x) : ''
 const same = (a, b) => a.replace(/[\s「」『』・]/g, '') === b.replace(/[\s「」『』・]/g, '');
 const placeOf = (s, id) => s.scenario.locations.find((l) => l.id === id);
 const countMade = (list) => (list ?? []).filter((x) => x.made).length;
-const nextId = (kind, list) => { let i = countMade(list) + 1; while (list.some((x) => x.id === `made_${kind}${i}`)) i += 1; return `made_${kind}${i}`; };
+export const nextId = (kind, list) => { let i = countMade(list) + 1; while (list.some((x) => x.id === `made_${kind}${i}`)) i += 1; return `made_${kind}${i}`; };
 /** 同じ名前の人が何人かいるときは、この場にいる人、どこかで元気にしている人、の順に選ぶ。 */
 const nearest = (s, list, at = [s.location]) => list.find((n) => s.npcs[n.id]?.status === 'active' && at.includes(s.npcs[n.id].location))
   ?? list.find((n) => s.npcs[n.id]?.status === 'active') ?? list.find((n) => s.npcs[n.id]?.status !== 'defeated') ?? list[0] ?? null;
@@ -273,16 +273,37 @@ export function install(s, made) {
 /** 用意のある人を、そこへ来させる。 */
 function bring(s, id, where) {
   const def = s.scenario.npcs.find((n) => n.id === id);
-  const { went: _w, left: _l, ...old } = s.npcs[id] ?? { hp: hpOf(def), attitude: def.attitude ?? 'neutral' };
+  const { went: _w, left: _l, unseen: _u, ...old } = s.npcs[id] ?? { hp: hpOf(def), attitude: def.attitude ?? 'neutral' };
   if (old.follows === false) delete old.follows; // 待たせていた人も、来たなら、また一緒に動く
   s.npcs[id] = { ...old, location: where, status: 'active' };
 }
 
-/** その場に残す・待たせる。次にそこを通っても、黙ってはついてこない（また連れて行くには、move の with か npcFollows に書く）。配下と、シナリオに書いてある同行の条件がそろっている人には、ついてこない印を付ける。 */
-export function stay(s, id) {
+/** 配下か、シナリオに書いてある同行の条件がそろっている人か。印がなくても、ついて歩く。 */
+export function bound(s, id) {
   const { follow } = s.scenario.npcs.find((n) => n.id === id) ?? {};
-  if (s.npcs[id].tamed || (follow && evalCond(follow, s.flags))) s.npcs[id].follows = false; else delete s.npcs[id].follows;
+  return !!s.npcs[id].tamed || (!!follow && evalCond(follow, s.flags));
 }
+/** その場に残す・待たせる。次にそこを通っても、黙ってはついてこない（また連れて行くには、move の with か npcFollows に書く）。連れだった人には、待っている印を付ける。 */
+export function stay(s, id) {
+  if (bound(s, id) || 'follows' in s.npcs[id]) s.npcs[id].follows = false;
+}
+/** 待たせていた人を、また連れて出る。話の中で連れになった人には、連れの印を付けなおす。 */
+export function rejoin(s, id) {
+  if (s.npcs[id].follows !== false) return;
+  if (bound(s, id)) delete s.npcs[id].follows; else s.npcs[id].follows = true;
+}
+
+/** 手がかりを、ひそかに知ったPCたち。空なら、みんなが知っている。前の形の記録では、1人のidだけが入っている。 */
+export const ownersOf = (s, id) => [s.clueOwner?.[id] ?? []].flat();
+
+/** 一行が、その場所に着いた。いない間に変わった様子は、ここで初めて目に入る。 */
+export function seePlace(s, id) {
+  const loc = s.scenario.locations.find((l) => l.id === id);
+  if (loc?.unseen) { showNow(loc, loc.unseen); delete loc.unseen; }
+  for (const rt of Object.values(s.npcs)) if (rt.location === id) delete rt.unseen;
+}
+/** もとの説明は残し、変わった所だけを書き足す。 */
+const showNow = (loc, now) => { loc.public = `${loc.was ??= loc.public}いまは、${now}`; };
 
 // ---------- 描写といっしょに起きる変化 ----------
 
@@ -322,8 +343,9 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     const all = sc.locations.flatMap((l) => l.clues ?? []);
     const old = all.find((c) => same(c.text, t));
     if (old && s.revealedClues.includes(old.id)) {
-      if (secret || !s.clueOwner?.[old.id]) return { why: 'もう分かっている' };
-      return { applied: { revealClue: old.id } }; // 1人だけが知っていたことが、みんなの前で分かった（だれのものかは turn.mjs が外す）
+      const own = ownersOf(s, old.id);
+      if (!own.length || (secret && own.includes(s.actor))) return { why: 'もう分かっている' };
+      return { applied: { revealClue: old.id } }; // 一部のPCだけが知っていたことが、みんなの前で分かったか、別のPCにもひそかに分かった（だれのものかは turn.mjs が直す）
     }
     if (over(turn, 'learn') || countMade(all) >= LIMIT.learn.all) return { why: '一度に分かることが多すぎる' };
     const id = old?.id ?? nextId('clue', all);
@@ -363,7 +385,7 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     if (rt && e.value === false) { stay(s, def.id); return { applied: { npcFollows: def.id, value: false } }; }
     if (rt?.location !== s.location || rt.status !== 'active') return { why: 'この場にいないNPC' };
     if (!rt.tamed && !['favorable', 'friendly'].includes(rt.attitude)) return { why: '好意的でない相手は、ついてこない' };
-    if (rt.tamed || (def.follow && evalCond(def.follow, s.flags))) delete rt.follows; else rt.follows = true; // シナリオに同行の条件があって、そろっているなら、それに任せる
+    if (bound(s, def.id)) delete rt.follows; else rt.follows = true; // シナリオに同行の条件があって、そろっているなら、それに任せる
     return { applied: { npcFollows: def.id, value: true } };
   }
   if ('npcNow' in e) {
@@ -373,17 +395,18 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     if (text(e.public, 200)) { def.public = text(e.public, 200); if (s.npcs[def.id]) s.npcs[def.id].lookAt = s.npcs[def.id].location; }
     if (text(e.secret, 240) && !s.npcs[def.id]?.secretKnown) def.secret = text(e.secret, 240); // PCが心を読んで知った秘密は、もう変えられない
     if (text(e.motivation, 160)) def.motivation = text(e.motivation, 160);
+    if (text(e.ties, 160)) def.ties = text(e.ties, 160);
     if (e.knows) def.knows = [e.knows].flat().map((x) => text(x, 160)).filter(Boolean).slice(0, 5);
     return { applied: { npcNow: def.id } };
   }
   if ('placeNow' in e) {
     if (over(turn, 'look')) return { why: '一度に変えることが多すぎる' };
-    const now = text(e.placeNow?.public ?? e.placeNow, 300);
+    const now = text(e.placeNow?.public ?? e.placeNow, 300)?.replace(/^いまは、?/, '');
     const secret = text(e.placeNow?.secret ?? e.secret, 300);
     const at = e.at ? placeOf(s, placeTo(s, { to: e.at })) : here;
     if (!at) return { why: '知らない場所' };
     if (!now && !secret) return { why: '場所の様子が空' };
-    if (now) at.public = `${at.was ??= at.public}いまは、${now.replace(/^いまは、?/, '')}`; // もとの説明は残し、変わった所だけを書き足す
+    if (now && at === here) showNow(at, now); else if (now) at.unseen = now; // いない場所のことは、次に着いたときに見える
     if (secret) at.secret = secret;
     return { applied: { placeNow: at.id } };
   }

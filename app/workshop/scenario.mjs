@@ -196,10 +196,15 @@ function adopt({ sequel: _s, ...raw } = {}, worldId) {
   words(raw, ['title', 'summary', 'background', 'gmGuide']);
   // 列の欄に、1つの値だけが入っていることもある
   const list = (o, k, ok) => { if (o?.[k] !== undefined) o[k] = [o[k]].flat().filter(ok); };
+  const turn = (o, k, fn) => { if (o?.[k] !== undefined) o[k] = [o[k]].flat().map(fn); };
   const [obj, str] = [(x) => x && typeof x === 'object' && !Array.isArray(x), (x) => typeof x === 'string' && x.trim()];
   for (const l of rows(raw.locations)) {
     words(l, ['name', 'public', 'secret']);
+    // 番号や文だけの列と、中身のある列とを、取りちがえていることもある。読みかえられるものは直す
+    turn(l, 'npcs', (x) => (obj(x) ? x.id ?? x.npc ?? x.name : x));
     list(l, 'npcs', str);
+    turn(l, 'exits', (x) => (str(x) ? { to: x, label: `${rows(raw.locations).find((y) => y.id === x)?.name ?? x}へ` } : x));
+    turn(l, 'clues', (x, i) => (str(x) ? { id: `${l.id}_c${i + 1}`, text: x } : x));
     for (const k of ['clues', 'exits', 'hazards']) list(l, k, obj);
     for (const h of l.hazards ?? []) list(h, 'onFail', obj);
   }

@@ -5,7 +5,7 @@ import { check, rollDice, defaultRng } from './dice.mjs';
 import { buildRules, derivedValues, skillValue, skillDef, grantedTraits, chosenParry, traitCost } from './points.mjs';
 import { worldExtension } from './validate.mjs';
 import { looksModern } from './fate.mjs';
-import { improvise, install, named, applyImprov, personOf, placeTo, stay, nextMorning, ROLLED, IMPROV_KEYS } from './improv.mjs';
+import { improvise, install, named, applyImprov, personOf, placeTo, stay, rejoin, bound, seePlace, ownersOf, nextId, nextMorning, ROLLED, IMPROV_KEYS } from './improv.mjs';
 import { evalCond } from './cond.mjs';
 import {
   ownedEffect, checkBonus, checkParts, resistParts, usesLeft, markUsed, powersOf, whyNot, pay, addMark, rollMod, markLine, tickMarks, passNight, betterRoll, resistBonus,
@@ -509,7 +509,7 @@ function inspect(rules, s, raw, rolled) {
       else if (cared?.[adj.check.skill]) problems.push(`${care.once === 'night' ? '医術での治療は、一晩休むまで、もう効かない' : 'いまの傷の手当ては、もう済んでいる'}`);
       else adj.check.patient = who ?? npc;
     }
-    if (c.clue && [...cluesHere(s), ...cluesToldOf(s)].some((x) => x.id === c.clue) && (!s.revealedClues.includes(c.clue) || (s.clueOwner?.[c.clue] && s.clueOwner[c.clue] !== s.actor))) adj.check.clue = String(c.clue);
+    if (c.clue && [...cluesHere(s), ...cluesToldOf(s)].some((x) => x.id === c.clue) && (!s.revealedClues.includes(c.clue) || (ownersOf(s, c.clue).length && !ownersOf(s, c.clue).includes(s.actor)))) adj.check.clue = String(c.clue);
     const stake = Math.min(stakeMax(pc), Math.round(Number(c.stake)) || 0);
     if (stake > 0 && !s.clash) adj.check.stake = stake;
     if (kind === 'contest') {
@@ -1774,7 +1774,7 @@ function healNpc(rules, s, id, amount, res) {
   const rt = s.npcs[id];
   const g = Math.max(0, Math.min(amount, npcMaxHp(rules, npcDef(s, id)) - rt.hp));
   rt.hp += g;
-  if (g) res.hpChanges.push({ who: id, delta: g }); else res.notes.push(`${npcDef(s, id).name}には、治すほどの傷がなかった`);
+  if (g) res.hpChanges.push({ who: id, delta: g }); else res.notes.push(`${npcDef(s, id).name}のHPは、もともと減っていない`);
 }
 
 /** 休む。一晩なら、一晩で消えるもの（反動・真似た技能・作った物）も片づける。 */
@@ -1822,11 +1822,12 @@ export function moveTo(s, id, along = [], behind = []) {
   for (const { id: who, def, rt } of presentNpcs(s)) {
     if (behind.includes(who)) { stay(s, who); continue; }
     if (!((rt.tamed && rt.follows !== false) || (!rt.tamed && follows(s, def)) || along.includes(who))) continue;
-    if (rt.follows === false) delete rt.follows; // 待たせていた人を、連れて出た
+    rejoin(s, who); // 待たせていた人を、連れて出た
     rt.location = id;
   }
   for (const { pc } of partyOf(s)) delete pc.state.held;
   s.location = id;
+  seePlace(s, id);
   delete s.fled;
 }
 
@@ -2245,6 +2246,15 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
       const rest = typeof e.rest === 'string' ? e.rest.trim().slice(0, 24) : '';
       if (rest && def?.made && s.pc.equipment.some((x) => x.id === id)) { // 話の中で手に入れた品を、一部だけ使った。品はそのまま、呼び名だけを変える
         const was = def.name;
+        if (partyOf(s).some((x) => x.pc !== s.pc && x.pc.equipment.some((y) => y.id === id))) { // ほかのPCも同じ品を持っていれば、別の品に分ける
+          const list = (s.scenario.ruleExtensions ??= {}).equipment ??= [];
+          const mine = { ...def, id: nextId('item', list), name: rest };
+          list.push(mine);
+          rules.equipment.set(mine.id, mine);
+          s.pc.equipment.find((x) => x.id === id).id = mine.id;
+          applied.push({ takeItem: mine.id, rest, was });
+          continue;
+        }
         for (const x of [def, ...(s.scenario.ruleExtensions?.equipment ?? []).filter((y) => y.id === id)]) x.name = rest;
         applied.push({ takeItem: id, rest, was });
         continue;
@@ -2271,9 +2281,9 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
       const at = e.to && !e.dead ? placeTo(s, { to: e.to }) : null; // 行き先が書いてあれば、そこへ移っただけ
       if (!present.has(id) && !(at && rt?.status === 'active')) { drop('この場にいないNPC'); continue; } // 離れた所にいる人も、居場所だけは動かせる
       if (e.dead && !earned && neededFoe(s, id)) { drop('手ごわい相手は、判定に勝たなければ倒せない'); continue; }
-      if (rt.follows) delete rt.follows; // 話の中で連れになった人は、ここで別れる。シナリオに同行の条件がある人は、また会えばついてくる
+      if (rt.follows || !bound(s, id)) delete rt.follows; // 話の中で連れになった人は、ここで別れる。シナリオに同行の条件がある人は、また会えばついてくる
       if (e.dead) Object.assign(rt, { status: 'defeated', dead: true, hp: 0 });
-      else if (at) rt.location = at;
+      else if (at) { rt.location = at; if (!present.has(id)) rt.unseen = true; } // 一行の見ていない所で動いた
       else Object.assign(rt, { status: 'gone', left: clockOf(s), ...(typeof e.to === 'string' && e.to.trim() ? { went: e.to.trim().slice(0, 30) } : {}) });
       applied.push({ npcLeaves: id, ...(e.dead ? { dead: true } : at ? { to: at } : {}), ...(present.has(id) ? {} : { afar: true }) });
     } else if ('money' in e) {

@@ -4,7 +4,7 @@ import { h } from '../dom.mjs';
 import { faceMark } from '../art.mjs';
 import { derivedValues, skillDef, detailText } from '../../engine/points.mjs';
 import { presentNpcs, exitsOf, follows, isParty, playValue } from '../../engine/resolve.mjs';
-import { aimOf } from '../../engine/improv.mjs';
+import { aimOf, ownersOf } from '../../engine/improv.mjs';
 import { gearFacts, lostRelics, coins, silverNote } from '../../engine/gear.mjs';
 import { ownedEffect, usesLeft, costLine, gmUses } from '../../engine/powers.mjs';
 import { nameNow } from '../../engine/chronicle.mjs';
@@ -146,7 +146,7 @@ export function selfPane(rules, s, write) {
 /** 自分が見つけた手がかりの文。ひそかに見つけたものは、見つけた本人にだけ見せる。past なら、事情が変わって、もう当てはまらなくなったもの。 */
 export function cluesOf(s, me, past = false) {
   const all = s.scenario.locations.flatMap((l) => l.clues ?? []);
-  return s.revealedClues.filter((id) => !s.clueOwner?.[id] || s.clueOwner[id] === me).map((id) => all.find((c) => c.id === id)).filter((c) => c && !!c.past === past).map((c) => c.text).filter(Boolean);
+  return s.revealedClues.filter((id) => !ownersOf(s, id).length || ownersOf(s, id).includes(me)).map((id) => all.find((c) => c.id === id)).filter((c) => c && !!c.past === past).map((c) => c.text).filter(Boolean);
 }
 
 /** 手がかりの一覧。長くなったら、前に見つけた分を畳む。済んだことは、いつも畳む。 */
