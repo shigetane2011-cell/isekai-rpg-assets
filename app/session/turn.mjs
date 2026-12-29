@@ -1,9 +1,9 @@
 // 1回の行動の流れ：①裁定（AI）→ 検証 → ②解決（engine/resolve.mjs）→ ③描写（AI）→ 効果の検証と適用。
 // 1人用と複数人の卓が同じものを使う。画面にも保存先にも触れないので、将来サーバーへ移すときもそのまま使える。
-import { sanitizeAdjudication, resolveAction, runEvents, applyNarrationEffects, rerollFrom, isParty, setActor } from '../../engine/resolve.mjs';
-import { sanitizeSteps, whyStop, resolveNext, joinResults, stepsOf, stepName } from '../../engine/steps.mjs';
+import { sanitizeAdjudication, resolveAction, runEvents, endTurn, applyNarrationEffects, rerollFrom, isParty, hasHostile, setActor } from '../../engine/resolve.mjs';
+import { sanitizeSteps, whyStop, resolveNext, joinResults, addResult, stepsOf, stepName } from '../../engine/steps.mjs';
 import { rerollChoices } from '../../engine/powers.mjs';
-import { buildAdjudicationPrompt, buildNarrationPrompt, splitNarration, parseEffects, resultLines, buildSummaryPrompt } from './prompts.mjs';
+import { buildAdjudicationPrompt, buildNarrationPrompt, splitNarration, parseEffects, resultLines, buildSummaryPrompt, OUTCOME } from './prompts.mjs';
 import { outcomeOf, changesAfter, firstMet, veil } from './outcome.mjs';
 
 export const SUMMARY_EVERY = 12;
@@ -46,23 +46,37 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   onProgress({ phase: 'GMが裁定しています…' });
   const adj = await adjudicate({ rules, data, gm, s, log, text, signal, onRetry: () => onProgress({ phase: 'GMが裁定を見直しています…' }) });
   // 争ってよい場所で、ほかのPCに手を出そうとした。対決を始めてもらうため、本人にだけ知らせて差し戻す
-  if (adj.kind === 'clash') {
-    return { s: structuredClone(s), acted: false, entries: [{ type: 'duel-ask', action: text, target: adj.target, visibility: 'actor', ...who }] };
+  const duel = stepsOf(adj).find((x) => x.kind === 'clash');
+  if (duel) {
+    return { s: structuredClone(s), acted: false, entries: [{ type: 'duel-ask', action: text, target: duel.target, visibility: 'actor', ...who }] };
   }
   if (adj.kind === 'ooc' || adj.kind === 'refuse') {
     return { s: structuredClone(s), acted: false, entries: [{ type: adj.kind, action: text, question: adj.question, reason: adj.reason, ...who }] };
   }
 
+  // 続きの段のどれかがひそかな行動なら、全体をひそかな行動として扱う。先にみんなで移るものは隠しきれないので、本人にだけ知らせて分けてもらう
+  const steps = stepsOf(adj);
+  const secret = isParty(s) && steps.some((x) => x.visibility === 'actor');
+  if (secret) {
+    if (steps.slice(0, steps.findIndex((x) => x.visibility === 'actor')).some((x) => x.kind === 'move')) {
+      return { s: structuredClone(s), acted: false, entries: [{ type: 'refuse', action: text, reason: '仲間に気づかれずにすることは、みんなで移るのと一緒には書けない。先に移ってから、次の行動で書いてください。', visibility: 'actor', ...who }] };
+    }
+    adj.visibility = 'actor';
+  }
+
   // ② 解決（ここから先は状態が変わる。中止しても結果は残す）。続きの段があれば、選び直しになる所まで順に解決する
   const gmTexts = [...(s.pendingGmTexts ?? [])];
   const old = gmTexts.length; // ここまでは、前の描写のあとに起きて、まだ書いていない出来事
-  const seen = new Set([s.location, ...log.map((e) => e.location).filter(Boolean)]);
-  const [first, ...more] = stepsOf(adj);
+  const seen = new Set([s.location, ...log.flatMap((e) => [...(e.via ?? []), e.location]).filter(Boolean)]);
+  const [first, ...more] = steps;
+  const hold = more.length > 0; // 卓の巡の終わりは、全部の段が済んでから
   const done = [];
+  const states = [was]; // 段ごとの、前の状態
+  let here = was; // いまの場所に着いたときの状態。そこにいる人や道の変化を調べるのに使う
   let stopped = null;
   for (let step = first; step; step = more.shift()) {
     const from = s;
-    const run = (on, re) => (done.length ? resolveNext(rules, on, step, undefined, re, done[0].res.before) : resolveAction(rules, on, step, undefined, re));
+    const run = (on, re) => (done.length ? resolveNext(rules, on, step, undefined, re, done[0].res.before) : resolveAction(rules, on, step, undefined, re, null, hold));
     // 失敗を変えられる力が残っていれば選んでもらうため、写しの上で解決し、決まってから採用する
     let trial = structuredClone(from);
     let res = run(trial, null);
@@ -81,11 +95,18 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     const texts = runEvents(rules, s, res);
     gmTexts.push(...texts);
     done.push({ adj: step, res });
+    if (res.moved) here = structuredClone(s);
     if (more.length) {
-      const why = signal?.aborted ? 'over' : whyStop(rules, from, s, step, res, more[0], { told: texts.length, seen });
+      const why = signal?.aborted ? 'over' : whyStop(rules, from, s, step, res, more[0], { told: texts.length, seen, secret });
       if (why) { stopped = { why, left: more.map((x) => stepName(s, x)).filter(Boolean) }; break; }
     }
     seen.add(s.location);
+    states.push(s);
+  }
+  const round = hold && isParty(s) ? endTurn(rules, s, done[0].res.before, hasHostile(was)) : null;
+  if (round) {
+    gmTexts.push(...runEvents(rules, s, round));
+    addResult(done.at(-1).res, round);
   }
   if (adj.then) { // 記録に残すのは、実際にした段だけ
     adj.then = done.slice(1).map((x) => x.adj);
@@ -98,7 +119,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   s.pendingGmTexts = [];
   // 敵の手番や移動など、一行の全員に関わることが起きたら、ひそかな行動のままにはできない
   if (isParty(s) && (res.npcActions.length || res.moved || res.hazards.length || res.rewound || gmTexts.length || s.ending)) adj.visibility = 'all';
-  onProgress({ phase: 'GMが結果を描写しています…', adj, ...spoken()({ rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res) }), narration: '', state: s });
+  onProgress({ phase: 'GMが結果を描写しています…', adj, ...spoken()({ rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res, null, here) }), narration: '', state: s });
 
   // ③ 描写
   const told = await tell({ rules, data, gm, s, log, text, adj, res, gmTexts, old, signal, onProgress });
@@ -109,17 +130,18 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     s.untold = { i: log.length, text, adj, gmTexts, ...(old ? { old } : {}), res: brief(res), ...who };
   } else eff = settle(rules, s, res, told.effects);
 
-  const { rolls, outcome, resultText } = spoken(told.narration)({ rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res, eff), resultText: resultLines(rules, s, adj, res).join(' ／ ') });
+  const { rolls, outcome, resultText } = spoken(told.narration)({ rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res, eff, here), resultText: resultLines(rules, s, adj, res).join(' ／ ') });
+  const via = done.map((x) => x.res.moved).filter(Boolean).slice(0, -1); // 通り抜けた場所
   const entries = [{
-    type: 'action', action: text, adj, rolls, resultText, outcome, narration: told.narration, effects: eff, location: s.location, ...who, ...(told.error ? { untold: told.error } : {}),
+    type: 'action', action: text, adj, rolls, resultText, outcome, narration: told.narration, effects: eff, location: s.location, ...(via.length ? { via } : {}), ...who, ...(told.error ? { untold: told.error } : {}),
   }];
   if (isParty(s) && adj.visibility === 'actor') {
     entries[0].visibility = 'actor';
-    s.secretNotes = [...(s.secretNotes ?? []), { pid: who.pid, text: `${adj.summary}（${resultText.split(' ／ ')[0]}）` }].slice(-20);
+    s.secretNotes = [...(s.secretNotes ?? []), { pid: who.pid, text: stepsOf(adj).map((x, i) => `${x.summary}（${OUTCOME[(res.steps?.[i]?.res ?? res).outcome] ?? '—'}）`).join('、') }].slice(-20);
     const found = [...res.revealed, ...eff.applied.map((x) => x.revealClue).filter(Boolean)];
     if (found.length) s.clueOwner = { ...(s.clueOwner ?? {}), ...Object.fromEntries(found.map((id) => [id, who.pid])) };
   }
-  addMeets(entries[0], log, [was, s]);
+  addMeets(entries[0], log, [...states, s]);
   if (s.ending && !log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });
   return { s, acted: true, entries };
 }
@@ -154,7 +176,8 @@ async function tell({ rules, data, gm, s, log, text, adj, res, gmTexts, old = 0,
 function settle(rules, s, res, effects) {
   const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects, res.moved ? [res.from, ...(res.steps ?? []).map((x) => x.res.moved)] : [])
     : { applied: [], dropped: effects.map((x) => ({ effect: x, why: res.rewound ? '時が巻き戻った' : 'PCが倒れている' })) };
-  const after = { ...res, moved: null, defeated: [], tamed: [], ending: null };
+  const last = res.steps?.at(-1).res ?? res; // 結論と判定の記録は、段ごとの結果から作る
+  const after = { ...last, moved: null, defeated: [], tamed: [], ending: null };
   const later = runEvents(rules, s, after);
   if (after.rewound && !res.rewound) later.push(`PCは倒れたが「${after.rewound}」が起き、この行動の前まで時が巻き戻った。覚えているのはPCだけ`);
   if (later.length) s.pendingGmTexts = [...s.pendingGmTexts, ...later];

@@ -64,7 +64,7 @@ export const matesOf = (s, me) => {
 export function routeOf(s, log, late = false) {
   const name = (id) => s.scenario.locations.find((l) => l.id === id)?.name;
   const out = [];
-  for (const id of [late ? null : s.scenario.start.locationId, ...log.map((e) => e.location), s.location]) {
+  for (const id of [late ? null : s.scenario.start.locationId, ...log.flatMap((e) => [...(e.via ?? []), e.location]), s.location]) {
     const n = id && name(id);
     if (n && out.at(-1) !== n) out.push(n);
   }

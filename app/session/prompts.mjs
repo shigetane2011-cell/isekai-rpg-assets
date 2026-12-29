@@ -1,7 +1,7 @@
 // AI GM に渡すプロンプトの組み立てと、返答の読み取り（docs/ai-gm.md の実装）。
 // ブラウザ・Node 両対応。将来サーバーへ移すときも、このファイルはそのまま使う。
 import { derivedValues, skillDef, detailText } from '../../engine/points.mjs';
-import { currentLocation, presentNpcs, exitsOf, follows, situationalTraits, urgeTraits, pcCombat, borrowable, isParty, partyOf, pvpHere, standing, playValue, hasHostile } from '../../engine/resolve.mjs';
+import { currentLocation, presentNpcs, npcsAt, exitsOf, follows, situationalTraits, urgeTraits, pcCombat, borrowable, isParty, partyOf, pvpHere, standing, playValue, hasHostile } from '../../engine/resolve.mjs';
 import { reachable, WHY_STOP } from '../../engine/steps.mjs';
 import { witnessed, metPeople, pastOf, lineOf, toldTo, matesOf, nameNow } from '../../engine/chronicle.mjs';
 import { gearFacts, relicItem, lostRelics, cursesOf, isGoods, coins } from '../../engine/gear.mjs';
@@ -237,6 +237,22 @@ ${list(world.peoples, (p) => `- ${p.name}: ${p.description ?? ''}`) || '- —'}
 【GMのみ】世界の秘密: ${world.secrets ?? 'なし'}`;
 }
 
+/** 人から技能を借りる力を持っているか。 */
+const borrows = (rules, s) => powersOf(rules, s.pc).some((p) => p.eff.onSuccess?.some((x) => x.kind === 'borrow'));
+
+/** 人物や魔物を、GMに渡す1件。 */
+function personLine(rules, s, log, { id, def, rt }) {
+  const sb = def.statblock;
+  const hpMax = sb?.hp ?? '?';
+  const now = [rt.tamed ? `${nameOf(s, rt.tamer)}の配下` : null, follows(s, def) ? '一行について歩いている' : null, rt.stunned > 0 ? `動きを封じられている（あと${rt.stunned}回分）` : null].filter(Boolean);
+  const skills = borrows(rules, s) ? Object.entries(borrowable(rules, def)).map(([k, v]) => `${k}=${v}`) : [];
+  if (rt.crippled) now.push('手足を傷めて動きが鈍い');
+  return `- ${id}: ${def.name}（${def.kind === 'monster' ? '魔物' : '人物'}・${[ATTITUDE_NAME[rt.attitude] ?? rt.attitude, ...now].join('・')}・HP ${rt.hp}/${hpMax}）
+  見た目: ${def.public}${nameNow(def, log) === def.name ? '' : `
+  名前: PCはまだ知らない（いまは「${def.stranger}」と呼んでいる）。名乗る・誰かに聞くなどで分かるまで、描写でも名前を書かない`}
+  ${rt.secretKnown ? `【${isParty(s) ? rt.secretKnown.map((id) => nameOf(s, id)).join('と') : 'PC'}は心を読んで知っている】` : '【GMのみ】'}秘密: ${def.secret ?? 'なし'}　動機: ${def.motivation ?? '不明'}　知っていること: ${(def.knows ?? []).join('、') || 'なし'}${def.inventory?.length ? `　持ち物id: ${def.inventory.join('、')}` : ''}${sb?.attacks?.length ? `　攻撃: ${sb.attacks.map((a) => a.name).join('、')}` : ''}${skills.length ? `　技能: ${skills.join('、')}` : ''}`;
+}
+
 function sceneBlock(rules, s, log = []) {
   const sc = s.scenario;
   const loc = currentLocation(s);
@@ -246,18 +262,8 @@ function sceneBlock(rules, s, log = []) {
     return `- ${c.id}: ${c.text}（${found ? '発見済み' : `未発見・${how}`}）`;
   });
   const exits = exitsOf(s).map((x) => `- ${x.to}: ${x.label}（${x.open ? '通れる' : x.hidden === false ? '今は通れない。PCにも見えている' : '今は通れない。【GMのみ】PCはまだこの道を知らない'}）`);
-  const canBorrow = powersOf(rules, s.pc).some((p) => p.eff.onSuccess?.some((x) => x.kind === 'borrow'));
-  const npcs = presentNpcs(s).map(({ id, def, rt }) => {
-    const sb = def.statblock;
-    const hpMax = sb?.hp ?? '?';
-    const now = [rt.tamed ? `${nameOf(s, rt.tamer)}の配下` : null, follows(s, def) ? '一行について歩いている' : null, rt.stunned > 0 ? `動きを封じられている（あと${rt.stunned}回分）` : null].filter(Boolean);
-    const skills = canBorrow ? Object.entries(borrowable(rules, def)).map(([k, v]) => `${k}=${v}`) : [];
-    if (rt.crippled) now.push('手足を傷めて動きが鈍い');
-    return `- ${id}: ${def.name}（${def.kind === 'monster' ? '魔物' : '人物'}・${[ATTITUDE_NAME[rt.attitude] ?? rt.attitude, ...now].join('・')}・HP ${rt.hp}/${hpMax}）
-  見た目: ${def.public}${nameNow(def, log) === def.name ? '' : `
-  名前: PCはまだ知らない（いまは「${def.stranger}」と呼んでいる）。名乗る・誰かに聞くなどで分かるまで、描写でも名前を書かない`}
-  ${rt.secretKnown ? `【${isParty(s) ? rt.secretKnown.map((id) => nameOf(s, id)).join('と') : 'PC'}は心を読んで知っている】` : '【GMのみ】'}秘密: ${def.secret ?? 'なし'}　動機: ${def.motivation ?? '不明'}　知っていること: ${(def.knows ?? []).join('、') || 'なし'}${def.inventory?.length ? `　持ち物id: ${def.inventory.join('、')}` : ''}${sb?.attacks?.length ? `　攻撃: ${sb.attacks.map((a) => a.name).join('、')}` : ''}${skills.length ? `　技能: ${skills.join('、')}` : ''}`;
-  });
+  const canBorrow = borrows(rules, s);
+  const npcs = presentNpcs(s).map((n) => personLine(rules, s, log, n));
   const fallen = canBorrow ? Object.entries(s.npcs).filter(([, rt]) => rt.location === s.location && rt.status === 'defeated')
     .map(([id]) => { const d = sc.npcs.find((n) => n.id === id); return `- ${id}: ${d.name}（倒れている）　技能: ${Object.entries(borrowable(rules, d)).map(([k, v]) => `${k}=${v}`).join('、') || 'なし'}`; }) : [];
   const pacts = (s.pacts ?? []).map((p) => `- ${p.with ? nameOf(s, p.with) : sc.npcs.find((n) => n.id === p.npc)?.name}と${nameOf(s, p.pid)}: ${p.text || '（約束の中身は直近の出来事を参照）'}`);
@@ -334,7 +340,7 @@ function historyBlock(s, log) {
     if (e.type === 'action') return `- ${secretOf(e)}${who(e)}「${e.action}」→ ${e.resultText ?? ''}\n  描写: ${told(e, i, all)}`;
     if (e.type === 'clash') return `- 【PC同士の対決】${clashActs(e)}\n  描写: ${(e.narration ?? '').slice(0, 320)}`;
     if (e.type === 'ooc') return `- ${who(e)}「${e.action}」→ GMの確認: ${e.question}`;
-    if (e.type === 'refuse') return `- ${who(e)}「${e.action}」→ できない: ${e.reason}`;
+    if (e.type === 'refuse') return `- ${secretOf(e)}${who(e)}「${e.action}」→ できない: ${e.reason}`;
     return `- ${(e.narration ?? '').slice(0, 160)}${e.resultText ? ` ${e.resultText}` : ''}`;
   });
   const secrets = (s.secretNotes ?? []).slice(-10).map((n) => `- ${nameOf(s, n.pid)}だけが知る: ${n.text}`);
@@ -437,7 +443,7 @@ visibility は通常 all。他者に知られずに行う行動だけ actor${par
 
 // ---------- 結果の文章化 ----------
 
-const OUTCOME = { success: '成功', failure: '失敗', hit: '命中', miss: '外れ', defended: '防がれた', fumble: '大失敗', resisted: '抵抗された', urge: '衝動に負けた' };
+export const OUTCOME = { success: '成功', failure: '失敗', hit: '命中', miss: '外れ', defended: '防がれた', fumble: '大失敗', resisted: '抵抗された', urge: '衝動に負けた' };
 
 const KIND = { move: '移動', rest: '休む', trade: '売り買い', use_item: '品物を使う', power: '力を使う' };
 
@@ -509,8 +515,12 @@ export function buildNarrationPrompt(rules, data, s, log, actionText, adj, res, 
         : adj.kind === 'power' ? `転生技能 ${rules.reincarnation.get(adj.power?.id)?.name ?? ''}` : adj.kind);
   const steps = res.steps ?? [{ adj, res }];
   // 出発した場所と通り抜けた場所は、場面の情報に出てこないので、見えるものと、調べれば分かる手がかりだけを添える
-  const passed = steps.slice(0, -1).filter((x) => x.res.moved && x.res.moved !== s.location).map((x) => s.scenario.locations.find((l) => l.id === x.res.moved));
-  const left = res.moved ? s.scenario.locations.find((l) => l.id === res.from) : null;
+  const placeOf = (id) => s.scenario.locations.find((l) => l.id === id);
+  const passed = steps.slice(0, -1).filter((x) => x.res.moved && x.res.moved !== s.location).map((x) => placeOf(x.res.moved));
+  const left = res.moved ? placeOf(res.from) : null;
+  // 移る前に人と話すなどした場所。そこにいた人のことも、場面の情報には出てこない
+  let at = res.from ?? s.location;
+  const acted = [...new Set(steps.flatMap((x) => { const here = at; at = x.res.moved ?? at; return x.adj.kind !== 'move' && here !== s.location ? [here] : []; }))].map(placeOf).filter(Boolean);
   const missed = [...new Set([left, ...passed])].filter((l) => l && l.id !== s.location).flatMap((l) => (l.clues ?? []).filter((c) => !c.discover && !s.revealedClues.includes(c.id)).map((c) => `- ${c.id}（${l.name}）: ${c.text}`));
   const still = hasHostile(s) || s.ending ? 0 : stalled(log);
   const [before, after] = [gmTexts.slice(0, old), gmTexts.slice(old)];
@@ -533,7 +543,7 @@ ${bare(actionText)}
 
 ## システムが確定した結果（この通りに描写する。数値や成否を変えない）
 ${resultLines(rules, s, adj, res).join('\n')}
-${passed.length ? `\n## 途中で通った場所（通り過ぎるところは一文で済ませる）\n${passed.map((l) => `- ${l.name}: ${l.public}`).join('\n')}\n` : ''}${missed.length ? `\n## 出発した場所と途中の場所で、調べれば分かること（行動文で読む・調べると書いていたときだけ。書いたら revealClue に入れる）\n${missed.join('\n')}\n` : ''}${before.length ? `\n## この行動の前に起きていて、まだ書いていない出来事（品物や人の動きは、もう反映してある。直近の描写にすでに書かれている分は繰り返さない）\n${list(before)}\n` : ''}${after.length ? `\n## この行動で起きた出来事（材料として渡す。言い回しは写さず、場面の続きとして自分の言葉で書く。品物や人の動きは、もう反映してある）\n${list(after)}\n` : ''}
+${acted.length ? `\n## 移る前に行動した場所（行動のあとで、ここを離れた）\n${acted.map((l) => [`- ${l.name}: ${l.public}`, ...npcsAt(s, l.id).map((n) => personLine(rules, s, log, n))].join('\n')).join('\n')}\n` : ''}${passed.some((l) => !acted.includes(l)) ? `\n## 途中で通った場所（通り過ぎるところは一文で済ませる）\n${passed.filter((l) => !acted.includes(l)).map((l) => `- ${l.name}: ${l.public}`).join('\n')}\n` : ''}${missed.length ? `\n## 出発した場所と途中の場所で、調べれば分かること（行動文で読む・調べると書いていたときだけ。書いたら revealClue に入れる）\n${missed.join('\n')}\n` : ''}${before.length ? `\n## この行動の前に起きていて、まだ書いていない出来事（品物や人の動きは、もう反映してある。直近の描写にすでに書かれている分は繰り返さない）\n${list(before)}\n` : ''}${after.length ? `\n## この行動で起きた出来事（材料として渡す。言い回しは写さず、場面の続きとして自分の言葉で書く。品物や人の動きは、もう反映してある）\n${list(after)}\n` : ''}
 ${PROSE}
 
 ## やること

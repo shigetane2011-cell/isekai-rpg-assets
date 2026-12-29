@@ -281,11 +281,10 @@ export const currentLocation = (s) => s.scenario.locations.find((l) => l.id === 
 export const npcDef = (s, id) => s.scenario.npcs.find((n) => n.id === id);
 
 /** 今いる場所にいる、退場していないNPC。 */
-export function presentNpcs(s) {
-  return Object.entries(s.npcs)
-    .filter(([, rt]) => rt.location === s.location && rt.status === 'active')
-    .map(([id, rt]) => ({ id, def: npcDef(s, id), rt }));
-}
+export const npcsAt = (s, where) => Object.entries(s.npcs)
+  .filter(([, rt]) => rt.location === where && rt.status === 'active')
+  .map(([id, rt]) => ({ id, def: npcDef(s, id), rt }));
+export const presentNpcs = (s) => npcsAt(s, s.location);
 
 export function evalCond(c, flags) {
   if (!c) return true;
@@ -1153,11 +1152,12 @@ function snapshotForRewind(rules, s) {
  * 裁定済みの行動を解決し、状態 s を書き換える。結果を返す。
  * rng は差し替え可能（試験・共同乱数用）。
  * reroll は振り直しの情報 { ids, best, opposed, force }（rerollFrom が作る）。振り直すときは、行動の前の状態からもう一度解決する。
- * since は、ひと続きの行動の2段目から後（steps.mjs）で渡す { before: 最初の段の前の控え }。卓では、手番も巡も、最初の段で数え終わっている。
+ * since は、ひと続きの行動の2段目から後（steps.mjs）で渡す { before: 最初の段の前の控え }。卓では、手番は最初の段で数え終わっている。
+ * hold は、卓でひと続きの行動の途中のとき。巡の終わりを保留し、全部の段が済んでから endTurn で行う。
  */
-export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null, since = null) {
+export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null, since = null, hold = false) {
   const pc = s.pc;
-  if (!s.clash) delete s.touched; // 前の行動の控えが残っていれば捨てる（対決では、全員の行動が終わってからまとめて描写する）
+  if (!s.clash && !since) delete s.touched; // 前の行動の控えが残っていれば捨てる（ひと続きの行動と対決では、全部が終わってからまとめて描写する）
   const res = { ...blankResult(adj.kind), reroll, before: since ? since.before : snapshotForRewind(rules, s) };
   if (!isParty(s)) s.round += 1; // 複数人の卓では、ひと巡を1回と数える（endRound）
   delete pc.state.stance;
@@ -1239,12 +1239,22 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null, si
     if (!since && !s.acted.includes(s.actor)) s.acted.push(s.actor);
     for (const x of [...res.hpChanges, ...res.mpChanges]) if (x.who === 'pc') x.pid ??= s.actor;
   }
-  if (!isParty(s) || (!since && s.status === 'active' && !waitingFor(rules, s).length)) endRound(rules, s, res, rng, inFight);
+  if (!isParty(s) || (!hold && s.status === 'active' && !waitingFor(rules, s).length)) endRound(rules, s, res, rng, inFight);
   tickMarks(pc, marksBefore);
   s.lastOutcome = res.outcome ?? null;
   trim(rules, s);
   meet(s);
   forebode(rules, s, res, rng, adj.visibility === 'actor');
+  rewindIfDown(rules, s, res);
+  return res;
+}
+
+/** 保留しておいた巡の終わり（敵の手番など）を、ひと続きの行動が全部済んだところで行う。まだ番の残っている人がいれば null。inFight は、行動の前に戦いの最中だったか。 */
+export function endTurn(rules, s, before, inFight, rng = defaultRng) {
+  if (s.status !== 'active' || waitingFor(rules, s).length) return null;
+  const res = { ...blankResult('turn'), before };
+  endRound(rules, s, res, rng, inFight);
+  trim(rules, s);
   rewindIfDown(rules, s, res);
   return res;
 }
@@ -1978,13 +1988,13 @@ export function runEvents(rules, s, res, rng = defaultRng) {
 
 // ---------- AIの描写が提案する効果 ----------
 
-/** ai-gm.md 5章の表に従って、AIの提案した効果を検証して適用する。passed は、この行動で通った場所のid（そこで見つけた手がかりも受け付ける）。 */
+/** ai-gm.md 5章の表に従って、AIの提案した効果を検証して適用する。passed は、この行動で通った場所のid（そこで見つけた手がかりと、そこにいる人の変化も受け付ける）。 */
 export function applyNarrationEffects(rules, s, effects, passed = []) {
   const applied = [];
   const dropped = [];
   const found = s.scenario.locations.filter((l) => l.id === s.location || passed.includes(l.id)).flatMap((l) => l.clues ?? []);
   const flagDefs = new Map((s.scenario.flags ?? []).map((f) => [f.id, f]));
-  const present = new Map(presentNpcs(s).map((n) => [n.id, n]));
+  const present = new Map([...passed.flatMap((id) => npcsAt(s, id)), ...presentNpcs(s)].map((n) => [n.id, n]));
   let moneyLeft = 20;
   /** 受け取るPC。to がなければ行動した本人。ゆかりの品と、取り上げられていた品は、to がなくても元の持ち主へ返す。 */
   const owner = (e) => {

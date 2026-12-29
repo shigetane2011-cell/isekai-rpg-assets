@@ -7,6 +7,7 @@ import {
 } from '../../engine/pvp.mjs';
 import { seededRng } from '../../engine/dice.mjs';
 import { adjudicate } from './turn.mjs';
+import { veil } from './outcome.mjs';
 import { buildClashNarrationPrompt, splitNarration, parseEffects, resultLines } from './prompts.mjs';
 
 export const STEP_LABEL = {
@@ -164,7 +165,8 @@ const STEPS = {
     const { parts: raw, texts } = resolveClash(rules, s, acts, rng);
     const name = (id) => s.pcs[id].name || '名前なし';
     const gists = raw.map(({ res }) => gistOf(res, hp));
-    const parts = raw.map(({ pid, adj, res, void: why, silent }, i) => {
+    const known = (narration = '') => veil(s, [...log, ...Object.values(acts).map((x) => ({ action: x.text ?? '', narration: '' })), { narration }]); // まだ名前の出ていない人は、名乗る前の呼び方で書く
+    const told = raw.map(({ pid, adj, res, void: why, silent }, i) => {
       const { text = '', hold = false, missing = false, first, again, picked } = acts[pid] ?? {};
       return {
         pid, who: name(pid), text, adj, void: why, rolls: res?.rolls ?? [],
@@ -172,6 +174,7 @@ const STEPS = {
         ...(hold ? { hold } : {}), ...(missing ? { missing } : {}), ...(silent ? { silent } : {}), ...(again ? { first, again } : {}), ...(picked === undefined ? {} : { picked }),
       };
     });
+    const parts = known()(told);
     setActor(s, s.members.find((id) => present(s, id)) ?? s.members[0]);
     const gmTexts = [...(s.pendingGmTexts ?? []), ...texts];
     s.pendingGmTexts = [];
@@ -202,7 +205,7 @@ const STEPS = {
     const ended = settleClash(s, raw);
     if (ended) dropMoves(s, moves);
     const entries = [{
-      type: 'clash', no, turn, by, narration, parts, effects: eff, ended, location: s.location, mixed,
+      type: 'clash', no, turn, by, narration, parts: known(narration)(told), effects: eff, ended, location: s.location, mixed,
       seals: Object.fromEntries(Object.entries(seals).map(([id, x]) => [id, { ...x, ...(acts[id]?.salt ? { salt: acts[id].salt, reroll: acts[id].reroll, hold: acts[id].hold } : {}), ...(seeds[id] ? { seed: seeds[id] } : {}) }])),
     }];
     if (s.ending && !log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });

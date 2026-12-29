@@ -51,7 +51,7 @@ const AIM = { hinder: '勝てば体勢を崩す', stop: '勝てば相手の行�
 export function adjLine(adj) {
   if (!adj) return null;
   if (['refuse', 'ooc'].includes(adj.kind)) return h('p', { class: 'adj' }, `GMの裁定：できない（${adj.reason || adj.question || '理由なし'}）`);
-  const steps = stepsOf(adj).map(rulingLine).filter((x, i, all) => x !== all[i - 1]); // 続けて通り抜けた移動は、1つにまとめる
+  const steps = stepsOf(adj).map(rulingLine).filter((x, i, all) => x && x !== all[i - 1]); // 続けて通り抜けた移動は、1つにまとめる
   return h('p', { class: 'adj' }, `GMの裁定：${steps.join(' → ')}`);
 }
 
@@ -137,6 +137,7 @@ function buildEntry(e) {
   if (e.type === 'clash') return clashEntry(e);
   if (e.type === 'duel-ask') return duelAsk(e);
   const secret = e.visibility === 'actor' && e.who;
+  if (secret && e.pid !== view.me && e.type === 'refuse') return h('article', { class: 'entry', hidden: true }); // 起きなかったことなので、何も知らせない
   if (secret && e.pid !== view.me) return h('article', { class: 'entry system' }, h('p', {}, `${e.who}は、ひそかに何かをした。`));
   const you = bubble(e);
   if (e.type === 'ooc') return h('article', { class: 'entry' }, you, h('p', { class: 'gm-ask' }, h('span', { class: 'who-tag' }, 'GM'), e.question || 'もう少し詳しく教えてください。'));

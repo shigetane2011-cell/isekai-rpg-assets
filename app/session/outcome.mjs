@@ -202,8 +202,8 @@ function sortNotes(adj, res, marked) {
 /** 品ごとの数。 */
 const bag = (pc) => { const m = new Map(); for (const e of pc.equipment ?? []) m.set(e.id, (m.get(e.id) ?? 0) + (e.qty ?? 1)); return m; };
 
-/** 解決の前と後を比べ、変わったことを札の文にする。 */
-function changes(rules, was, s, eff, told) {
+/** 解決の前と後を比べ、変わったことを札の文にする。here は、いまの場所に着いたときの状態（そこにいる人と道は、これと比べる）。 */
+function changes(rules, was, s, eff, told, here = was) {
   const out = [];
   const add = (t, tone = '') => out.push({ t, tone });
   const party = isParty(s);
@@ -241,8 +241,8 @@ function changes(rules, was, s, eff, told) {
     const clue = s.scenario.locations.flatMap((l) => l.clues ?? []).find((c) => c.id === id);
     if (clue) out.push({ t: `手がかり：${clue.text}`, tone: 'clue' });
   }
-  const stayed = was.location === s.location;
-  const before = new Map(presentNpcs(was).map((n) => [n.id, n]));
+  const stayed = here.location === s.location;
+  const before = new Map(presentNpcs(here).map((n) => [n.id, n]));
   const after = new Map(presentNpcs(s).map((n) => [n.id, n]));
   for (const [id, { def, rt }] of after) {
     const old = before.get(id)?.rt;
@@ -252,7 +252,7 @@ function changes(rules, was, s, eff, told) {
   }
   if (stayed) {
     for (const [id, { def }] of before) if (!after.has(id) && s.npcs[id]?.status !== 'defeated') add(`${def.name}が去った`);
-    const open = new Set(exitsOf(was).filter((x) => x.open).map((x) => x.to));
+    const open = new Set(exitsOf(here).filter((x) => x.open).map((x) => x.to));
     for (const x of exitsOf(s)) if (x.open && !open.has(x.to)) add(`行ける所が増えた：${x.label}`, 'good');
   }
   if ((s.day ?? 1) !== (was.day ?? 1)) add(`${s.day}日目の${s.time}になった`);
@@ -265,7 +265,7 @@ const fresh = (old, pc) => (pc.state.marks ?? []).filter((m) => !(old.state.mark
  * 行動の結論 lines [{ t, tone }] と、変わったこと chips [{ t, tone }]。tone は、遊ぶ人にとって good | bad | ''（どちらでもない）| clue。
  * was は解決の前の状態、eff は描写の効果（まだなら省く）。場所を移ったら place に、着いた場所と時を入れる。
  */
-export function outcomeOf(rules, was, s, adj, res, eff = null) {
+export function outcomeOf(rules, was, s, adj, res, eff = null, here = was) {
   if (res.rewound) {
     const pc = res.rewinder ? s.pcs[res.rewinder] : s.pc;
     const old = res.rewinder ? was.pcs[res.rewinder] : was.pc;
@@ -276,7 +276,7 @@ export function outcomeOf(rules, was, s, adj, res, eff = null) {
   const each = (res.steps ?? [{ adj, res }]).map((x) => ({ notes: sortNotes(x.adj, x.res, marked), own: verdict(rules, s, x.adj, x.res), rest: around(s, x.adj, x.res) }));
   const lines = [...each.flatMap(({ own, notes, rest }) => [own, ...notes.lines, ...rest]), res.stopped ? unfinished(res.stopped) : null].filter(Boolean);
   const said = lines.map((x) => x.t).join('\n');
-  const chips = [...changes(rules, was, s, eff, res.notes.join('\n')), ...each.flatMap((x) => x.notes.chips)].filter((x) => !said.includes(x.t));
+  const chips = [...changes(rules, was, s, eff, res.notes.join('\n'), here), ...each.flatMap((x) => x.notes.chips)].filter((x) => !said.includes(x.t));
   const loc = currentLocation(s);
   return { lines, chips, ...(was.location !== s.location ? { place: { id: loc.id, name: loc.name, when: [s.day > 1 ? `${s.day}日目の` : '', s.time].join('') } } : {}) };
 }

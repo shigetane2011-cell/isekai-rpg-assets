@@ -2,6 +2,7 @@
 import { h, twoStepButton, notify, inView, askChoice } from '../dom.mjs';
 import { derivedValues } from '../../engine/points.mjs';
 import { partyOf, exitsOf } from '../../engine/resolve.mjs';
+import { reachable } from '../../engine/steps.mjs';
 import { bubble, actBody, clashBody } from './view.mjs';
 import { minus } from './outcome.mjs';
 import { draftOf, selfChip } from './actbox.mjs';
@@ -183,9 +184,11 @@ function mateOps(t, ctx) {
 
 const GOING = '(?:行|向か|入|戻|引き返|進|移|帰|出|上が|上る|登|下り|降り|渡|急|歩|走)(?!.{0,2}(?:ず|ない|なく))';
 const plainWord = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** 書いた行動が、ここから出る移動なら、その行き先の文。送る前に分かるのは、候補の文と「森へ行く」のような言い方だけ。 */
-export function exitIn(s, text) {
-  return exitsOf(s).filter((x) => x.open).find(({ label }) => {
+/** 書いた行動が、ここから出る移動なら、その行き先の文。送る前に分かるのは、候補の文と「森へ行く」のような言い方だけ。行ったことのある場所なら、途中の場所を通って戻るときも見つける。 */
+export function exitIn(s, text, log = []) {
+  const been = new Set([s.scenario.start.locationId, ...log.flatMap((e) => [...(e.via ?? []), e.location])]);
+  const back = reachable(s).filter((x) => x.path.length > 1 && been.has(x.id)).map((x) => s.scenario.locations.find((l) => l.id === x.path.at(-2)).exits.find((e) => e.to === x.id));
+  return [...exitsOf(s).filter((x) => x.open), ...back].find(({ label }) => {
     const word = /([^のをてにへ、（）]+)(?:へ|に|まで|を)[^のをてにへ、（）]*(?:（[^）]*）)?$/.exec(label)?.[1]; // 「道標を辿って遺跡へ」なら「遺跡」
     return text.includes(label) || (word && !/(?:^|[ぁ-ん])(?:ほう|方|中|外|先|奥)$/.test(word) && new RegExp(`${plainWord(word)}(?:へ|に|まで|を)(?:$|[。！!]|[^。、]{0,4}${GOING})`).test(text));
   })?.label ?? null;
@@ -193,7 +196,7 @@ export function exitIn(s, text) {
 /** 移動は、1人が決めても一行の全員が移る。2人以上なら、送る前に1度確かめる。送ってよければ true。 */
 export async function mayMove(t, ctx, text) {
   const mates = partyOf(t.s).filter((x) => x.id !== t.myPid);
-  const to = mates.length ? exitIn(t.s, text) : null;
+  const to = mates.length ? exitIn(t.s, text, t.log) : null;
   if (!to) return true;
   const names = (xs) => list(xs.map((x) => nameOf(x.pc)));
   const idle = mates.filter((x) => t.canAct(x.id) && !t.pending(x.id));

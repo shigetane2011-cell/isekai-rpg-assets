@@ -175,7 +175,7 @@ export function scenePane(rules, s, { log, me, mine, write }) {
 export function worldPane(s, log) {
   const w = s.world;
   if (!w) return null;
-  const been = new Set([s.scenario.start?.locationId, s.location, ...log.map((e) => e.location)]);
+  const been = new Set([s.scenario.start?.locationId, s.location, ...log.flatMap((e) => [...(e.via ?? []), e.location])]);
   const known = s.scenario.locations.filter((l) => been.has(l.id));
   const common = [w.summary, w.reincarnation?.commonKnowledge].filter(Boolean);
   return h('div', { class: 'sec' }, h('details', { class: 'world-notes', 'data-key': 'world' }, h('summary', {}, 'この世界のこと'),

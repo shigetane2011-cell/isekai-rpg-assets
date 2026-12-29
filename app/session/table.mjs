@@ -293,6 +293,10 @@ export function openTable({ store, data, gm, sid, onChange, onLive, onClose = ()
       if (out) {
         await commit(out);
         ok = true;
+        if (extra.shown) { // 記録に載ったので、途中の表示はしまう
+          extra.shown = null;
+          T.acquireTurn(sid, holder, LEASE_MS, note(label, extra)).catch(() => {});
+        }
         t.busy.live = false;
         t.live = null;
         derive();
