@@ -258,7 +258,7 @@ function scenarioPick(st, act, sc, ch, world) {
   const radio = h('input', { type: 'radio', name: 'pick-sc', id: `sc-${sc.id}`, checked: st.pickScenario === sc.id });
   radio.addEventListener('change', () => act.pickScenario(sc.id));
   const { min, max } = sc.players;
-  const go = () => act.mendScenario(world.id, sc.id);
+  const go = () => act.mendScenario(sc.worldId, sc.id); // 舞台の世界が消えていても開ける
   return h('label', { class: `pick wide-pick${st.pickScenario === sc.id ? ' selected' : ''}`, for: `sc-${sc.id}` },
     thumbImg(sc.cover),
     h('span', { class: 'pick-title' }, radio, sc.title),
@@ -280,7 +280,7 @@ const draftPick = (st, act, x, world, primary) => h('div', { class: 'pick draft'
 
 /** 前の冒険の続きの話を作る札。again は、遊び終えたシナリオを選んでいるとき（もう一度遊ぶより、続きを勧める）。 */
 function nextStory(st, act, ch, world, primary, again) {
-  const last = lastStory(st, ch, world);
+  const last = world ? lastStory(st, ch, world) : null; // 世界が見つからなければ、続きは作れない
   if (!last) return null;
   const make = (label, cls) => btn(label, () => act.nextStory(ch, last, world.id), { class: cls, id: 'btn-next-story' });
   const box = (...body) => h('div', { class: `next-story${again ? ' main' : ''}` }, body);
@@ -401,7 +401,7 @@ function pastRow(st, act, x) {
       owed || x.table || x.sample ? h('span', { class: 'pills' }, busy ? pill(WRAPPING) : owed ? pill('成長ポイントを受け取っていません', 'warn') : null, x.table ? pill('みんなの卓') : null, x.sample ? pill('見本の人') : null) : null),
     h('div', { class: 'row-actions' },
       btn(busy ? '開く' : owed ? '開いて受け取る' : '読み返す', () => (owed ? act.receive(x) : act.open(x)), { class: 'btn small' }),
-      x.table ? null : twoStepButton('削除', '本当に削除', () => act.removeSession(x.id))));
+      x.table || busy ? null : twoStepButton('削除', '本当に削除', () => act.removeSession(x.id)))); // まとめている間に消すと、済んだときの保存で戻ってくる
 }
 
 const past = (st, act, done) => (done.length ? h('details', { class: 'sheet shelf', 'data-key': 'past' },
