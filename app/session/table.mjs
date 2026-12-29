@@ -11,7 +11,7 @@ import { makeSeal, whyNoClash, startClash, sealersOf, objectionsLeft, answerPact
 import { incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { worldNews, lineOf, lastLine } from '../../engine/chronicle.mjs';
 import { makerSeen } from '../adapters/store.mjs';
-import { clashNeeds, stepClash, judgeClash, dropMoves, sealOf, STEP_LABEL } from './clash.mjs';
+import { clashNeeds, stepClash, judgeClash, dropMoves, sealOf, pvpLabel, wasLabel, STEP_LABEL } from './clash.mjs';
 import { createHere } from './here.mjs';
 import { playTurn, tellAgain, summarize } from './turn.mjs';
 import { outcomeOf, wakeLine, firstMet } from './outcome.mjs';
@@ -53,6 +53,13 @@ function addNews(s, news = []) {
 /** 工房で制作者として中身を見た人の席に付ける印。控室で全員に見える。 */
 const peeked = (world, scenario) => (makerSeen.has(scenario?.id) || makerSeen.has(world?.id) ? { peeked: true } : {});
 
+/** 控室で、その席の人（seat がなければ、だれか）が加わったあとに、争いの決めごとが変わっていれば、変わる前の内容。元に戻っていれば null。 */
+function ruleBefore(s, seat = null) {
+  const now = pvpOf(s);
+  const was = (s.pvpWas ?? []).find((x) => !seat || x.seats.includes(seat));
+  return was && (was.mode !== now.mode || (now.mode !== 'off' && was.nonLethal !== now.nonLethal)) ? was : null;
+}
+
 /** 卓を立てる。世界とシナリオは丸ごと写すので、参加者は作り手の保管庫を読めなくても遊べる。 */
 export async function createTable(store, { world, scenario, character, characters = [] }) {
   const T = store.tables;
@@ -79,17 +86,17 @@ export async function createTable(store, { world, scenario, character, character
 }
 
 /**
- * 卓を開く。変化があるたびに onChange(t) を呼ぶ。
- * t の主な中身：card / s（状態。s.pc は自分のPC）/ log / seats / talk / mySeat / myPid / leftSeat・leftPid（途中で別れた自分のPC）/ rules / busy / live / error / notice
+ * 卓を開く。変化があるたびに onChange(t) を呼ぶ。この端末で解決している途中の、描写の文が伸びただけのときは onLive(t) だけを呼ぶ（画面全体を作り直すと、押している途中のボタンが消えて効かないため）。
+ * t の主な中身：card / s（状態。s.pc は自分のPC）/ log / seats / talk / mySeat / myPid / leftSeat・leftPid（途中で別れた自分のPC）/ rules / busy / live / joining（加わる途中か）/ error
  */
-export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, askReroll }) {
+export function openTable({ store, data, gm, sid, onChange, onLive, onClose = () => {}, askReroll }) {
   const T = store.tables;
   const holder = `tab-${rnd()}${rnd()}`;
   const t = {
     sid, card: null, raw: null, s: null, log: [], seats: {}, moves: {}, sealed: {}, talk: {}, lock: null, rules: null,
     mySeat: null, myPid: null, leftSeat: null, leftPid: null, loading: true, stale: false, error: '', gone: false,
-    busy: null, live: null, failed: new Map(),
-    draft: null, prefilled: null, objecting: new Set(), voting: false, // 対決：封の欄に引き継ぐ文、それを写し終えた回、異議を出そうとしている裁定、再裁定の最中か
+    busy: null, live: null, failed: new Map(), joining: false,
+    objecting: new Set(), voting: false, // 対決：異議を出そうとしている裁定、再裁定の最中か
   };
   let closed = false;
   let ctl = null;
@@ -104,6 +111,8 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
   const since = new Map(); // 番が来た・行動が書かれた、と知った時刻（この端末の時計）
   let looked = '';
   const changed = () => { if (!closed) { looked = lookOf(); onChange(t); } };
+  /** 解決の途中経過を t.live に写す。状態が変わったときだけ、画面全体に知らせる。 */
+  const goOn = (state, x) => { Object.assign(t.live, x); if (state) changed(); else if (!closed) onLive(t); };
   const here = createHere((x) => (t.mySeat && !t.gone ? T.saveHere(sid, t.mySeat, { ...x, ai: !!gm.available }) : null));
   const lookTimer = setInterval(() => { if (looked !== lookOf()) changed(); }, LOOK_MS);
 
@@ -129,10 +138,8 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
     changed();
   });
 
-  /** 変わっていない記録は同じものを使い続ける（画面の描き直しを減らし、開いた欄を閉じさせない）。 */
-  function keepSame(old, next) {
-    return next.map((e, i) => (old[i]?.at === e.at && old[i]?.visibility === e.visibility ? old[i] : structuredClone(e)));
-  }
+  /** 変わっていない記録は同じものを使い続ける（画面の描き直しを減らし、開いた欄を閉じさせない）。あとから変わるのは、明かした行動と、頼み直した描写。 */
+  const keepSame = (old, next) => next.map((e, i) => (old[i] && ['at', 'visibility', 'narration', 'untold'].every((k) => old[i][k] === e[k]) ? old[i] : structuredClone(e)));
 
   function derive() {
     t.gone = confirmed && !t.card;
@@ -229,7 +236,8 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
 
   // ---------- 手番ロック ----------
 
-  const note = (label, extra = {}) => ({ by: myName(), holder, label, until: new Date(Date.now() + LEASE_MS).toISOString(), pid: null, ...extra });
+  // shown：待っている人にも先に見せてよい、解決の途中の中身（行動の文・裁定・サイコロ・結論）。前の分が残らないように、ないときも null を書く
+  const note = (label, extra = {}) => ({ by: myName(), holder, label, until: new Date(Date.now() + LEASE_MS).toISOString(), pid: null, shown: null, ...extra });
   const myName = () => t.seats[t.mySeat]?.pc?.name || '参加者';
 
   async function take(label, extra, signal) {
@@ -245,7 +253,7 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
 
   /**
    * 手番ロックを取り、いまの状態を読み直してから fn を呼ぶ。fn が返した { s, log?, entries, from? } を書き込む。
-   * fn が null を返したら何も書かない（待っている間に、ほかの端末が済ませたときなど）。
+   * fn が null を返したら何も書かない（待っている間に、ほかの端末が済ませたときなど）。extra はロックに載せる目印で、途中で書き足せば、そのあとの取り直しに乗る。
    */
   async function withTurn(label, fn, { extra = {}, onFail = null, then = null } = {}) {
     if (t.busy || closed) return false;
@@ -403,6 +411,7 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
   /** 対決の段階を1つ進める。force なら、返事のない人を待たない。 */
   function advance(force = false) {
     const { no, phase } = t.raw.clash;
+    const extra = {};
     return withTurn(STEP_LABEL[phase], async (cur, signal) => {
       const s = cur.state;
       if (s.status !== 'active' || s.clash?.no !== no || s.clash.phase !== phase) return null;
@@ -413,11 +422,11 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
         rules: t.rules, data, gm, sid, s, log: cur.log, sealed: cur.sealed, moves: cur.moves, force, signal,
         onProgress: ({ state, ...x }) => {
           if (state) { t.busy.live = true; t.s = setActor(structuredClone(state), t.myPid ?? t.leftPid ?? s.members[0]); }
-          Object.assign(t.live, x);
-          changed();
+          if (x.parts) showOthers(extra, { clash: true, parts: x.parts });
+          goOn(state, x);
         },
       });
-    }, { then: phase === 'roll' ? (s, log) => summarize(gm, s, log) : null });
+    }, { extra, then: phase === 'roll' ? (s, log) => summarize(gm, s, log) : null });
   }
 
   /** 進行中の卓に合流する。 */
@@ -432,10 +441,17 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
     return { s, entries: [{ type: 'system', narration: `${seat.pc.name || '名前なし'}が一行に加わった。` }] };
   });
 
+  /** サイコロまで済んだ行動を、描写ができる前に、待っている人にも見せる。届かなくても、解決は進める。 */
+  function showOthers(extra, shown) {
+    extra.shown = shown;
+    T.acquireTurn(sid, holder, LEASE_MS, note(t.busy.label, extra)).catch(() => {});
+  }
+
   /** 書いてある行動を解決する。本人でなければ引き継ぎ（失敗を変える力は、本人がいないので使わない）。 */
   function resolve(id) {
     const own = id === t.myPid;
     const name = t.raw.pcs[id].name || '名前なし';
+    const extra = { pid: id };
     let move = null;
     return withTurn(`${name}の行動を解決しています`, async (cur, signal) => {
       const s = cur.state;
@@ -449,15 +465,17 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
         rules: t.rules, data, gm, s, log: cur.log, text: move.text, signal,
         askReroll: own ? (options, rolls) => askReroll(options, rolls, signal) : null,
         onProgress: ({ state, ...x }) => {
-          if (state) t.s = setActor(structuredClone(state), t.myPid ?? t.leftPid ?? id);
-          Object.assign(t.live, x);
-          changed();
+          if (state) {
+            t.s = setActor(structuredClone(state), t.myPid ?? t.leftPid ?? id);
+            if (x.adj.visibility !== 'actor') showOthers(extra, { action: move.text, adj: x.adj, rolls: x.rolls, outcome: x.outcome }); // ひそかな行動は、終わるまで何も見せない
+          }
+          goOn(state, x);
         },
       });
       out.s.done[id] = move.id;
       return out;
     }, {
-      extra: { pid: id },
+      extra,
       onFail: (e) => { if (move && e.code !== 'lost') t.failed.set(move.id, e.message); },
       then: (s, log) => summarize(gm, s, log),
     });
@@ -473,6 +491,15 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
     changed();
     auto();
   };
+
+  /** 席に着く操作。続けて押されても、席は1つだけにする。 */
+  async function sitDown(fn) {
+    if (t.mySeat || t.joining) return;
+    t.joining = true;
+    changed();
+    await act(fn).finally(() => { t.joining = false; });
+    changed();
+  }
 
   return Object.assign(t, {
     pending, othersWork, resolve,
@@ -525,7 +552,7 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
       t.busy.live = true;
       t.live = { ...cur.log[i], retell: i, untold: null, narration: '', phase: 'GMが結果を描写しています…' };
       changed();
-      return tellAgain({ rules: t.rules, data, gm, s: cur.state, log: cur.log, signal, onProgress: (x) => { Object.assign(t.live, x); changed(); } })
+      return tellAgain({ rules: t.rules, data, gm, s: cur.state, log: cur.log, signal, onProgress: (x) => goOn(null, x) })
         .catch((e) => { throw { code: 'cancelled', message: `描写は、まだ届いていません。${e.message}` }; }); // 描写だけのことなので、ほかの行動の解決は止めない
     }),
 
@@ -538,11 +565,14 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
       for (const [, x] of seats) addNews(s, x.news);
       s.rev = rev;
       const narration = `${scenario.start.introduction}\n\n${currentLocation(s).public}`;
-      return { s, entries: [{ type: 'intro', narration, location: s.location, meets: firstMet([], narration, [s]) }] };
+      const was = ruleBefore(cur.state);
+      return { s, entries: [
+        { type: 'intro', narration, location: s.location, meets: firstMet([], narration, [s]) },
+        ...(was ? [{ type: 'system', narration: `卓の決めごと：参加者どうしの争いは「${pvpLabel(pvpOf(s))}」。仲間が加わったあとに、${was.by}が「${wasLabel(was, pvpOf(s))}」から変えた。` }] : [])] };
     }),
 
     /** この卓に席を取る。進行中なら、このあと自動で合流する。 */
-    join: (character, characters = []) => act(async () => {
+    join: (character, characters = []) => sitDown(async () => {
       const seatId = T.newSeatId();
       const news = worldNews(characters, lineOf({ world: t.raw.world, scenario: t.raw.scenario }), [character.id]);
       const seat = { by: [T.me.id], pc: { ...structuredClone(character), worldId: t.raw.world.id }, joinedAt: new Date().toISOString(), ...(news.length ? { news } : {}), ...peeked(t.raw.world, t.raw.scenario) };
@@ -552,7 +582,7 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
       t.seats = { ...t.seats, [seatId]: seat };
     }),
     /** 端末やアカウントを変えた人が「この参加者は自分です」と名乗り直す。 */
-    claim: (seatId) => act(async () => {
+    claim: (seatId) => sitDown(async () => {
       const seat = { ...t.seats[seatId], by: [...new Set([...t.seats[seatId].by, T.me.id])] };
       await T.saveSeat(sid, seatId, seat);
       await T.patchCard(sid, { people: { [seatId]: { name: seat.pc.name, by: seat.by } } });
@@ -610,36 +640,45 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
     // ---------- 対決 ----------
 
     pvp: () => pvpOf(t.raw),
-    /** PC同士で争えるかの設定。冒険が始まる前に、卓を立てた人が決める。 */
+    /** PC同士で争えるかの設定。冒険が始まる前に、卓を立てた人が決める。もう加わっている人に知らせるため、だれがいる間に何から変えたかを残す。 */
     setPvp: (pvp) => withTurn('卓の設定を変えています', (cur) => {
       if (cur.state.status !== 'lobby') return null;
-      return { s: { ...cur.state, pvp }, entries: [] };
+      const { mode, nonLethal } = pvpOf(cur.state);
+      const seats = Object.keys(cur.seats).filter((id) => id !== t.mySeat && !cur.seats[id].left);
+      const pvpWas = [...(cur.state.pvpWas ?? []), ...(seats.length ? [{ mode, nonLethal, seats, by: myName() }] : [])].slice(-20);
+      return { s: { ...cur.state, pvp, pvpWas }, entries: [] };
     }),
-    whyNoClash: () => (t.s && t.myPid ? whyNoClash(t.rules, t.raw, t.myPid) : '一行に加わっていない'),
-    /** 対決を始める。text は、封の欄に写しておく文。 */
-    declare(text = '') {
-      t.draft = text || pending(t.myPid)?.text || null;
-      return withTurn('対決を始めています', (cur) => {
+    /** その席の人が加わったあとに、争いの決めごとが変わっていれば、加わったときの内容 { mode, nonLethal, by }。seat がなければ、だれかが加わったあとの変化。 */
+    pvpWas: (seat) => ruleBefore(t.raw, seat),
+    whyNoClash: () => (t.s && t.myPid ? whyNoClash(t.rules, t.raw, t.myPid) : '一行に加わっていません。'),
+    /** 対決を始める。始められなければ false を返し、理由を error に入れる。 */
+    async declare() {
+      let why = null;
+      const ok = await withTurn('対決を始めています', (cur) => {
         const s = cur.state;
-        if (whyNoClash(t.rules, s, t.myPid)) return null;
+        why = whyNoClash(t.rules, s, t.myPid);
+        if (why) return null;
         const carried = dropMoves(s, cur.moves);
         startClash(s, t.myPid);
         s.clash.carried = carried;
         const name = s.pcs[t.myPid].name || '名前なし';
         return { s, entries: [{ type: 'system', duel: name, narration: `${name}が対決を始めた。ここからは全員が行動を伏せて書き、同時に明かす。だれも手を出さない巡があれば、対決は終わる。` }] };
       });
+      if (why && !t.raw.clash) { t.error = `対決を始められませんでした。${why}`; changed(); } // 先にほかの人が始めていれば、そのまま伏せて書いてもらう
+      return ok;
     },
-    /** 封の欄に最初から入れておく文（対決の前に書いていた行動）。 */
-    clashDraft() {
+    /** 対決が始まったので解決しなかった、自分の行動。封の欄に写して、書き直してもらう。 */
+    setAside() {
       const m = t.moves[t.mySeat];
-      return t.draft ?? (m && [t.raw.clash?.carried?.[t.myPid], pending(t.myPid)?.id].includes(m.id) ? m.text : '');
+      return m?.text && t.raw.clash?.carried?.[t.myPid] === m.id ? m : null;
     },
     clashNeeds: () => clashNeeds(t.rules, t.raw, t.sealed),
     /** 自分が出した封の中身。この端末に控えがなければ null。 */
     mySealed: () => (mySeal()?.hash ? mine?.list.find((x) => x.hashes.hash === mySeal().hash)?.open ?? null : null),
     hasSealed: (id) => !!sealOf(t.raw, t.sealed, id)?.hash,
     objectionsLeft: () => objectionsLeft(t.rules, t.raw, t.myPid),
-    canSkip: () => t.raw.clash.phase === 'seal' || Date.now() - stage.at >= GRACE_MS,
+    /** 返事のない人を待たずに進めてよいか。伏せて書く段階では、書いている人がいる間は締め切らない。 */
+    canSkip: () => (t.raw.clash.phase === 'seal' ? clashNeeds(t.rules, t.raw, t.sealed).waiting.every((id) => hereOf(id)?.on !== 'typing') : Date.now() - stage.at >= GRACE_MS),
     /** 行動に封をして出す。控えを手元に残してから、ハッシュだけを見せる。 */
     seal: (x) => act(async () => {
       const { no } = t.raw.clash;
@@ -647,15 +686,10 @@ export function openTable({ store, data, gm, sid, onChange, onClose = () => {}, 
       const next = { no, list: [...(mine?.no === no ? mine.list : []), made].slice(-8) };
       await T.saveSecret(sid, next);
       mine = next;
-      t.draft = null;
       await putSealed({ no, ...made.hashes });
     }),
     /** 締め切られる前に、封を取り下げて書き直す。 */
-    unseal: () => act(async () => {
-      t.draft = t.mySealed()?.text ?? '';
-      t.prefilled = null;
-      await putSealed({ no: t.raw.clash.no });
-    }),
+    unseal: () => act(() => putSealed({ no: t.raw.clash.no })),
     /** 返事のない人を待たずに進める。 */
     skip: () => (t.raw?.clash ? advance(true) : null),
     /** 裁定に返事をする。ids は異議を申し立てる裁定（行動した人のid）。この端末のAIで、独立に裁定し直す。 */

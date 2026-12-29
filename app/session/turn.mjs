@@ -142,7 +142,7 @@ export async function tellAgain({ rules, data, gm, s, log, signal, onProgress = 
   const told = await tell({ rules, data, gm, s, log: log.slice(0, i), text, adj, res, gmTexts, signal, onProgress });
   if (told.error) throw { message: told.error };
   delete s.untold;
-  s.pendingGmTexts = [];
+  s.pendingGmTexts = (s.pendingGmTexts ?? []).slice(gmTexts.length); // 渡した出来事だけを片づける。届かなかったあとに起きた分は、次の描写へ残す
   const eff = settle(rules, s, res, told.effects);
   const { untold: _u, meets: _m, ...entry } = log[i];
   // ひそかな行動の描写で見つけた手がかりは、その人だけのもの

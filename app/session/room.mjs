@@ -2,7 +2,7 @@
 import { h, $, twoStepButton } from '../dom.mjs';
 import { thumbImg, characterArt } from '../art.mjs';
 import { sharedWorldId } from './table.mjs';
-import { pvpPanel } from './clash-view.mjs';
+import { pvpPanel, pvpLine } from './clash-view.mjs';
 
 const btn = (label, onclick, cls = 'btn small', disabled = false) => h('button', { type: 'button', class: cls, onclick, disabled }, label);
 const nameOf = (pc) => pc?.name || '名前なし';
@@ -69,12 +69,12 @@ export function joinPanel(t, ctx) {
       })) : h('p', { class: 'hint' }, `「${world.title}」のキャラクターが、まだ登録票にありません。`),
       issues.length ? h('p', { class: 'pick-warn' }, `${issues[0]}${issues.length > 1 ? `（ほかに${issues.length - 1}件）` : ''}。登録票で直してください`) : null,
       h('div', { class: 'row-actions' },
-        pick ? btn(`${nameOf(pick.ch)}で加わる`, () => ctx.join(pick.ch), 'btn primary', issues.length > 0 || ctx.homing) : null,
+        pick ? btn(t.joining ? '加わっています…' : `${nameOf(pick.ch)}で加わる`, () => ctx.join(pick.ch), 'btn primary', issues.length > 0 || ctx.homing || t.joining) : null,
         btn('この世界のキャラクターを作る', () => ctx.createFor(world), pick ? 'btn' : 'btn primary'))],
     t.error ? h('p', { class: 'status error' }, t.error) : null,
     claims.length ? h('details', { class: 'record' }, h('summary', {}, '前に加わったのに、席が見つからないとき'),
       h('p', { class: 'hint' }, '別の端末やブラウザで開くと、別の人として扱われることがあります。自分のキャラクターを選んで名乗り直してください。'),
-      h('div', { class: 'row-actions' }, claims.map(([id, x]) => twoStepButton(`${nameOf(x.pc)}は自分です`, `本当に${nameOf(x.pc)}の参加者ですか`, () => t.claim(id))))) : null);
+      h('div', { class: 'row-actions' }, claims.map(([id, x]) => twoStepButton(`${nameOf(x.pc)}は自分です`, `本当に${nameOf(x.pc)}の参加者ですか`, () => t.claim(id), 'btn small', t.joining)))) : null);
 }
 
 /** 登録票でこの卓に加わるキャラクターを作っている間、登録票の上に出しておく戻り道。 */
@@ -112,7 +112,7 @@ export function renderRoom(t, ctx) {
   const start = (label, cls) => btn(t.busy ? '準備しています…' : label, () => t.start(), cls, !!t.busy);
   return h('div', { class: 'lobby room' },
     h('section', { class: 'sheet' },
-      seated && !host ? h('div', { class: 'joined' }, h('p', {}, h('b', {}, `加わりました。${hostName}が始めるのを待っています。`)), h('p', { class: 'hint' }, '始まると、この画面のまま冒険に切り替わります。')) : null,
+      seated && !host ? h('div', { class: 'joined' }, h('p', {}, h('b', {}, `加わりました。${hostName}が始めるのを待っています。`)), pvpLine(t, t.mySeat), h('p', { class: 'hint' }, '始まると、この画面のまま冒険に切り替わります。')) : null,
       seated ? null : joinPanel(t, ctx),
       step(1, seated ? '仲間を招く' : '仲間を集める',
         h('h3', {}, `集まった仲間（${seats.length}/${max}人）`),
@@ -120,14 +120,15 @@ export function renderRoom(t, ctx) {
           h('div', {}, h('b', {}, nameOf(x.pc)), id === t.card.host ? h('span', { class: 'pill' }, '卓を立てた人') : null, id === t.mySeat ? h('span', { class: 'pill good' }, 'あなた') : null,
             x.peeked ? h('span', { class: 'pill warn' }, '制作者として中身を見た人') : null,
             h('p', { class: 'hint' }, (x.pc.concept || '').slice(0, 80))),
-          id === t.mySeat ? (host ? null : twoStepButton('抜ける', '本当に抜ける', () => t.leave(id)))
-            : host ? twoStepButton('外す', '本当に外す', () => t.leave(id)) : null))),
+          id === t.mySeat ? (host ? null : twoStepButton('抜ける', '本当に抜ける', () => t.leave(id), 'btn small', !!t.busy))
+            : host ? twoStepButton('外す', '本当に外す', () => t.leave(id), 'btn small', !!t.busy) : null))),
         seated && seats.length < max ? h('details', { class: 'record invite', 'data-key': alone ? 'invite' : 'invite-more', open: host && alone }, h('summary', {}, '仲間の招き方'), invite()) : null),
       step(2, '決めごと', pvpPanel(t)),
       step(3, '始める',
         host ? [
           alone ? h('p', {}, '仲間を待っています。1人で始めることもできます。') : null,
           error,
+          t.pvpWas() ? pvpLine(t) : null,
           h('div', { class: 'row-actions' }, start(alone ? '1人で冒険を始める' : 'この顔ぶれで冒険を始める', alone ? 'btn' : 'btn primary')),
           max > 1 ? h('p', { class: 'hint' }, '始めた後からでも、席が空いていれば加われます。') : null]
           : seated ? [

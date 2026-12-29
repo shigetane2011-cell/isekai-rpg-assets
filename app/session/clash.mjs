@@ -13,6 +13,13 @@ export const STEP_LABEL = {
   seal: '封を締め切っています', open: 'GMが全員の行動を裁定しています', judge: '異議をまとめています', choose: '裁定を決めています', roll: '対決を解決しています',
 };
 
+const PVP_MODE = { off: 'なし', zones: 'シナリオが決めた場所でだけ', always: 'どこでも' };
+export const modeName = (mode) => PVP_MODE[mode];
+/** 参加者どうしで争えるかの決めごとを、ひとことで。 */
+export const pvpLabel = (p) => `${PVP_MODE[p.mode]}${p.mode === 'off' ? '' : p.nonLethal ? '（倒されても気絶で止まる）' : '（倒されると死ぬこともある）'}`;
+/** 変わる前の決めごと。倒されたときの扱いが同じなら、くり返さない。 */
+export const wasLabel = (was, now) => (now.mode !== 'off' && was.nonLethal === now.nonLethal ? PVP_MODE[was.mode] : pvpLabel(was));
+
 const present = (s, id) => !!s.pcs[id] && !s.pcs[id].away;
 /** その人が、この回に出した封。 */
 export const sealOf = (s, sealed, id) => { const d = sealed[s.seatOf[id]]; return d?.no === s.clash?.no ? d : null; };
@@ -168,6 +175,7 @@ const STEPS = {
     setActor(s, s.members.find((id) => present(s, id)) ?? s.members[0]);
     const gmTexts = [...(s.pendingGmTexts ?? []), ...texts];
     s.pendingGmTexts = [];
+    delete s.untold; // 届かなかった前の描写は、もう頼み直せない（場面が先へ進むため）
     onProgress({ phase: 'GMが結果を描写しています…', parts, narration: '', state: s });
 
     let narration = '';

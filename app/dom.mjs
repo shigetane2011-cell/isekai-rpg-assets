@@ -18,8 +18,8 @@ export function h(tag, attrs = {}, ...children) {
 export const $ = (sel, root = document) => root.querySelector(sel);
 
 /** 押すと確認文に変わり、もう一度押すと実行するボタン。ほかの所を押すか、しばらく放っておくと元に戻る。 */
-export function twoStepButton(label, confirmLabel, action, cls = 'btn small') {
-  const btn = h('button', { type: 'button', class: cls }, label);
+export function twoStepButton(label, confirmLabel, action, cls = 'btn small', disabled = false) {
+  const btn = h('button', { type: 'button', class: cls, disabled }, label);
   btn.addEventListener('click', () => armTwice(btn, confirmLabel, action));
   return btn;
 }

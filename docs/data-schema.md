@@ -402,7 +402,7 @@
 | `sessions/{sid}/sealed/{席}` | 対決で、その席が出した封（下記）。1席1文書で、巡ごとに上書きする | 本人 |
 | `sessions/{sid}/talk/{席}` | 相談の発言 `{ items: [{ at, text }] }`（新しい50件） | 本人 |
 | `sessions/{sid}/here/{席}` | その席の人の様子 `{ on, at, ai }`（`on` は open＝見ている・typing＝書いている・away＝離れている、`ai` はその端末でGMのAIを使えるか） | 本人 |
-| `sessions/{sid}/lock/turn` | 手番ロック（`acquire` によるリース）と、解決中の表示に使う `{ by, label, until, pid? }` | ロックを取る端末 |
+| `sessions/{sid}/lock/turn` | 手番ロック（`acquire` によるリース）と、解決中の表示に使う `{ by, label, until, pid, shown }`。`shown` は、待っている人に描写より先に見せる中身で、いつもの行動なら `{ action, adj, rolls, outcome }`、対決なら `{ clash: true, parts }`。見せるものがなければ `null` | ロックを取る端末 |
 | `worlds/{wid}` | 卓で共有した自作の世界。`secrets`・`gmGuide`・`gacha` を除いた写し。`{wid}` は `元のid_作った人の印`。`originId` に元のidを残し、冒険の記録を同じ世界のものとして引けるようにする | 卓を立てた人 |
 
 「書く人」は画面の側の決まりで、データベースの規則で強制してはいない。
@@ -442,7 +442,7 @@
 
 開く前の中身は、本人だけが読める `data/users/{uid}/sealed/items/{sid}` に `{ no, list: [{ open, hashes }] }`（書き直した分を含む新しい8件）として控える。`{uid}` がない参加者は端末内に置く。
 
-冒険の状態には、対決の間だけ `clash` が加わる：`{ by, no, turn, phase, out: [身を引いたPC], seals: { PCのid: ハッシュ }, acts: { PCのid: 行動と裁定 }, carried }`。このほか、PVPの設定 `pvp: { mode, zones, nonLethal }`、使った異議の数 `objections`、返事待ちの契約 `offers` を持つ。結んだ契約 `pacts` は、相手がPCなら `with` にそのidが入る。
+冒険の状態には、対決の間だけ `clash` が加わる：`{ by, no, turn, phase, out: [身を引いたPC], seals: { PCのid: ハッシュ }, acts: { PCのid: 行動と裁定 }, carried }`。このほか、PVPの設定 `pvp: { mode, zones, nonLethal }`、使った異議の数 `objections`、返事待ちの契約 `offers` を持つ。結んだ契約 `pacts` は、相手がPCなら `with` にそのidが入る。始まる前の状態には、`pvp` を変えた跡 `pvpWas: [{ mode, nonLethal, seats, by }]`（変わる前の内容、そのとき加わっていた席、変えた人。新しい20件）が入る。
 
 ログの種類には、対決の1巡 `clash` と、本人にだけ見せる差し戻し `duel-ask` が加わる。`clash` は `{ no, turn, by, parts, narration, effects, seals, mixed, ended }`。`parts` は解決した順の行動（本文・裁定・異議の前後・出目・結果、画面の1行にする要点 `gist`）、`seals` は検算に使う封の中身、`mixed` は合わせた乱数の種、`ended` は対決が終わった理由（`over` / `moved` / `settled` / `calm`）である。
 
