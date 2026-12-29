@@ -216,9 +216,14 @@ async function tell({ rules, data, gm, s, log, text, adj, res, gmTexts, old = 0,
 
 /** 描写の効果を検証して適用し、それで起きた出来事を次の描写へ回す。 */
 function settle(rules, s, res, effects, adj) {
-  const earned = (res.steps ?? [{ adj, res }]).some(won);
-  const slept = (res.steps ?? [{ adj, res }]).some((x) => x.adj.rest?.kind === 'night' && x.res.outcome === 'success');
-  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects, res.moved ? [res.from, ...(res.steps ?? []).map((x) => x.res.moved)] : [], { secret: isParty(s) && adj.visibility === 'actor', earned, slept })
+  const steps = res.steps ?? [{ adj, res }];
+  const earned = steps.some(won);
+  const passed = res.moved ? [res.from, ...steps.map((x) => x.res.moved)] : [];
+  // 途中で夜を明かしたら、通った場所のいまの様子は分からない。朝になってから通った所（寝た場所も）だけを、見てきた所とする
+  const night = steps.findLastIndex((x) => x.adj.rest?.kind === 'night' && x.res.outcome === 'success');
+  const since = steps.slice(night + 1).map((x) => x.res.moved).filter(Boolean);
+  const saw = night < 0 ? passed : since.length ? [passed.slice(0, night + 2).findLast(Boolean), ...since] : [];
+  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects, passed, { secret: isParty(s) && adj.visibility === 'actor', earned, saw })
     : { applied: [], dropped: effects.map((x) => ({ effect: x, why: res.rewound ? '時が巻き戻った' : 'PCが倒れている' })) };
   const last = res.steps?.at(-1).res ?? res; // 結論と判定の記録は、段ごとの結果から作る
   const after = { ...last, moved: null, defeated: eff.applied.filter((x) => x.dead).map((x) => x.npcLeaves), tamed: [] };

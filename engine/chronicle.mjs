@@ -140,7 +140,7 @@ export function metPeople(s, log, me = null) {
     return {
       name: def.name, kind: def.kind, from: def.attitude ?? 'neutral', to: rt.attitude, tamed: !!tamer,
       relation: tamer ? `${tamer}の配下` : rt.status === 'defeated' && rt.attitude === 'hostile' ? '敵だった' : RELATION[rt.attitude] ?? rt.attitude,
-      state: rt.dead ? '死んだ' : { defeated: '倒れた', gone: '去っていった' }[rt.status] ?? '',
+      state: rt.dead ? '死んだ' : rt.unseen ? '' : { defeated: '倒れた', gone: '去っていった' }[rt.status] ?? '', // unseen は、PCの見ていない所で動いた印
     };
   });
 }
