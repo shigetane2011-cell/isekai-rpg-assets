@@ -1,10 +1,10 @@
 // 行動の結論と、それで変わったことを、読む人の言葉にする。1人用と複数人の卓で共通。画面には触れない（turn.mjs が記録に残し、view.mjs が見せる）。
 // 解決の前と後の状態を比べて作るので、エンジンと描写のどちらが動かしたものも漏れない。
 // ここに書くのは、PCが知り得ることだけ。フラグや、その場にいない者の変化、相手の正確なHPは書かない。
-import { partyOf, isParty, presentNpcs, exitsOf, npcDef, currentLocation, neededFoe, pcCombat } from '../../engine/resolve.mjs';
+import { partyOf, isParty, presentNpcs, follows, exitsOf, npcDef, currentLocation, neededFoe, pcCombat } from '../../engine/resolve.mjs';
 import { derivedValues, skillDef } from '../../engine/points.mjs';
 import { parseDice } from '../../engine/dice.mjs';
-import { coins } from '../../engine/gear.mjs';
+import { coins, moneyWent } from '../../engine/gear.mjs';
 import { callings, nameNow } from '../../engine/chronicle.mjs';
 import { conditionName } from './prompts.mjs';
 import { WHY_STOP } from '../../engine/steps.mjs';
@@ -79,15 +79,19 @@ const SAY = {
   forensics: ['残った跡から読みとれた', '残った跡からは何も読みとれなかった'],
   negotiation: ['話がまとまった', '話はまとまらなかった'], persuasion: ['言葉が届いた', '言葉は届かなかった'], intimidation: ['脅しが効いた', '脅しは効かなかった'], etiquette: ['礼を失わずにすんだ', '礼を欠いてしまった'],
   deception: ['信じさせた', '信じてもらえなかった'], acting: ['演じきった', '芝居は通じなかった'], leadership: ['皆をまとめた', '皆をまとめられなかった'], streetwise: ['話を聞き出した', '役に立つ話は聞けなかった'],
-  performance: ['場を沸かせた', '場は沸かなかった'], animal_handling: ['動物をなだめた', '動物は言うことを聞かなかった'], interrogation: ['口を割らせた', '相手は口を割らなかった'], insight: ['相手の本心が見えた', '相手の本心は読めなかった'],
+  performance: ['場を沸かせた', '場は沸かなかった'], animal_handling: ['動物が言うことを聞いた', '動物は言うことを聞かなかった'], interrogation: ['口を割らせた', '相手は口を割らなかった'], insight: ['相手の本心が見えた', '相手の本心は読めなかった'],
   gambling: ['賭けに勝った', '賭けに負けた'], taunt: ['挑発に乗せた', '挑発には乗ってこなかった'],
   survival: ['野外の知恵が役に立った', '野外の知恵が足りなかった'], tracking: ['跡をたどれた', '跡を見失った'], observation: ['気づいたことがあった', '何も気づけなかった'], navigation: ['道を見定めた', '道を見失った'], hunting: ['獲物をとった', '獲物はとれなかった'],
+  boating: ['うまく舵を取った', '舵を取りきれなかった'], teamster: ['うまく御した', '言うことを聞かせられなかった'], meditation: ['心を静めた', '心が静まらなかった'], flight: ['うまく飛べた', 'うまく飛べなかった'],
+  administration: ['段取りよく運んだ', '段取りが追いつかなかった'], lobbying: ['根回しが効いた', '根回しは効かなかった'], teaching: ['うまく教えた', 'うまく伝わらなかった'], carousing: ['酒の席に打ち解けた', '酒の席になじめなかった'],
+  counseling: ['話を引き出した', '話してもらえなかった'], caretaking: ['うまく世話をした', '手が行き届かなかった'], tactics: ['読みが当たった', '読みが外れた'],
+  sleight: ['手もとを見られずにすんだ', '手もとを見破られた'], dirty_tricks: ['うまく出し抜いた', '手の内を読まれた'],
   cooking: ['おいしくできた', 'うまく作れなかった'],
   st: ['力で押し切った', '力が足りなかった'], dx: ['うまく身をこなした', '体がついていかなかった'], iq: ['見当がついた', '見当がつかなかった'], ht: ['体が持ちこたえた', '体が持たなかった'], will: ['心を強く保った', '心が揺らいだ'], per: ['気づいたことがあった', '何も気づけなかった'],
 };
 /** 表にない技能は、種類で言い切る。 */
 const SAY_TAG = [
-  ['magic', ['魔法は思いどおりにかかった', '魔法はうまくかからなかった']], ['craft', ['手ぎわよく仕上げた', 'うまく仕上がらなかった']], ['knowledge', ['思い当たることがあった', '思い当たることがなかった']],
+  ['craft', ['手ぎわよく仕上げた', 'うまく仕上がらなかった']], ['knowledge', ['思い当たることがあった', '思い当たることがなかった']], ['magic', ['魔法は思いどおりにかかった', '魔法はうまくかからなかった']],
   ['social', ['うまく話を運べた', 'うまく話を運べなかった']], ['combat', ['思いどおりに動けた', '思いどおりには動けなかった']], ['body', ['うまく体を動かせた', '体がついていかなかった']],
 ];
 function say(rules, pc, id, ok) {
@@ -106,7 +110,7 @@ function verdict(rules, s, adj, res) {
   const name = (id) => npcDef(s, id)?.name ?? (s.pcs?.[id] ? s.pcs[id].name || '名前なし' : '相手');
   const ok = ['success', 'hit'].includes(res.outcome);
   const by = res.opposedRoll?.show; // 相手が振った判定
-  const beaten = !by?.won ? '' : res.opposedRoll.success ? `（${by.by}の${by.what.replace(/^抵抗（(.+)）$/, '$1')}が上回った）` : '（相手も失敗。どちらも失敗なら、仕掛けた側の負け）';
+  const beaten = !by?.won ? '' : res.opposedRoll.success ? `（${by.by}の${by.what.replace(/^抵抗（(.+)）$/, '$1')}${res.mainRoll?.success && res.mainRoll.margin === res.opposedRoll.margin ? 'と互角。引き分けは、仕掛けた側の負け' : 'が上回った'}）` : '（相手も失敗したが、こちらのしくじりのほうが大きかった）';
   // 自分が与えた傷を、相手ごとにまとめる（配下が与えた分は、配下の手番として書く）
   const sum = new Map();
   for (const x of res.hpChanges) if (x.who !== 'pc' && x.raw !== undefined) sum.set(x.who, (sum.get(x.who) ?? 0) - x.delta);
@@ -118,6 +122,7 @@ function verdict(rules, s, adj, res) {
     return good(`${wounds.map(([id, n]) => `${name(id)}に${n}`).join('、')}の傷を負わせ${!felled.length ? 'た' : felled.length === wounds.length ? '、倒した' : `、${list(felled)}を倒した`}`);
   };
 
+  if (adj.onPc && !res.urgeFailed) return plain(`${adj.summary || `${name(adj.onPc)}に手を出した`}。どうなるかは、${name(adj.onPc)}の番で決まる`);
   if (res.urgeFailed) return bad(res.urgeFailed === 'pact' ? '破れない契約に縛られて、背けなかった' : `「${res.urgeName}」に負けて、しようとしたことはできなかった`);
   if (adj.kind === 'attack') {
     const foe = name(adj.attack.target);
@@ -152,6 +157,9 @@ function verdict(rules, s, adj, res) {
 
 // ---------- 敵と配下の手番、倒れた者 ----------
 
+/** 場所の危険を、何でしのいだか [しのいだ, しのげなかった]。 */
+const DANGER = { will: ['心を引かれたが、踏みとどまった', '心を引かれて、足が止まらなかった'], per: ['危ないものに、先に気づいた', '危ないものに、気づくのが遅れた'], iq: ['危ない仕掛けを見抜いた', '危ない仕掛けを見抜けなかった'] };
+
 function around(s, adj, res) {
   const out = [];
   const npc = (id) => npcDef(s, id)?.name;
@@ -161,7 +169,7 @@ function around(s, adj, res) {
   const told = res.notes.join('\n');
   const mine = own ? res.hpChanges.filter((x) => x.who !== 'pc' && x.raw !== undefined && !(res.allyActions ?? []).some((a) => a.target === x.who)).map((x) => x.who) : [];
   for (const id of res.defeated) if (!mine.includes(id) && !told.includes(`${npc(id)}は気を失った`) && !told.includes(`${npc(id)}の命が尽きた`)) out.push({ t: `${npc(id)}は倒れた`, tone: s.npcs[id]?.attitude === 'hostile' ? 'good' : '' });
-  if (res.hazards.length) out.push(res.hazards.every((x) => x.success) ? { t: '足もとの危ない所は、うまく切り抜けた', tone: 'good' } : { t: '危ない所を避けられなかった', tone: 'bad' });
+  for (const x of res.hazards) { const [yes, no] = DANGER[x.by] ?? [`危ない所は、うまく切り抜けた${x.text ? `（${x.text}）` : ''}`, `危ない所を避けられなかった${x.text ? `（${x.text}）` : ''}`]; out.push(x.success ? { t: yes, tone: 'good' } : { t: no, tone: 'bad' }); }
   for (const a of res.npcActions.filter((x) => x.hit)) {
     const where = `${npc(a.npc)}の${a.attack}が${a.head ? '頭に' : ''}あた`;
     out.push(a.damage ? { t: `${where}り、${who(a.target)}${a.damage}の傷を負った`, tone: 'bad' } : { t: `${where}ったが、防具のおかげで傷はなかった`, tone: 'good' });
@@ -179,6 +187,7 @@ function around(s, adj, res) {
 const NOTES = [
   [/手足を傷めた（|^使った相手は|^敵がいるので休めない|^魔法が暴走して/, 'skip'], // 印の札や結論で分かる
   [/の反動：|を払った$/, 'skip'],
+  [/もうけた$/, 'line', 'good'], [/^元手の.+を失った$/, 'line', 'bad'], [/^どちらもうまくいかなかったが/, 'line', ''],
   [/を(売った|買った)（|を手に取った$|を身に着けた$|を外した$|守りに徹した|狙いをつけた|虫の知らせ|の心の中:|が見えた|契約/, 'line', ''],
   [/呪いが解けた|踏みとどまった|敵の攻撃を受けなかった|動きを封じられた|動きを止めた|ひるませた|の注意は|気を失った$|命が尽きた|気圧されて|配下になった|作り出した|形になった|使える$/, 'line', 'good'],
   [/身動きがとれず|朦朧としている|動きが鈍った|温かい食事|落ち着きを取り戻した|目を覚ました|意識を取り戻した|傷を半分に|を拾った|手の中に戻って/, 'chip', 'good'],
@@ -222,6 +231,7 @@ function changes(rules, was, s, eff, told, here = was) {
     const has = pc.state.conditions ?? [];
     for (const c of has) if (!had.includes(c) && !['unconscious', 'dead'].includes(c)) add(`${to}${conditionName(c)}を受けた`, 'bad');
     for (const c of had) if (!has.includes(c) && !['unconscious', 'dead'].includes(c)) add(`${to}${conditionName(c)}が治った`, 'good');
+    if (pc.state.held !== old.state.held) add(pc.state.held ? `${to}${pc.state.held}` : `${to}自由に動けるようになった`, pc.state.held ? 'bad' : 'good');
     for (const m of fresh(old, pc)) add(`${to}${markText(m)}`, markTone(m));
     const [a, b] = [bag(old), bag(pc)];
     for (const [item, n] of b) {
@@ -230,42 +240,53 @@ function changes(rules, was, s, eff, told, here = was) {
     }
     for (const [item, n] of a) {
       const left = b.get(item) ?? 0;
-      if (left < n && !told.includes(gear(item))) add(`${to}${gear(item)}${eff?.applied.some((x) => x.takeItem === item) ? 'を失った' : 'が減った'}${left ? `（残り${left}）` : ''}`, eff?.applied.some((x) => x.takeItem === item) ? 'bad' : '');
+      if (left < n && !told.includes(gear(item))) { const lost = eff?.applied.find((x) => x.takeItem === item); add(`${to}${gear(item)}${lost?.used ? 'がなくなった' : lost ? 'を失った' : 'が減った'}${left ? `（残り${left}）` : ''}`, lost && !lost.used ? 'bad' : ''); }
     }
     for (const k of old.keepsakes ?? []) if (!(pc.keepsakes ?? []).some((x) => x.name === k.name && x.scenarioId === k.scenarioId)) add(`${to}${k.name}を手放した`);
     const money = (pc.money ?? 0) - (old.money ?? 0);
-    if (money) add(`${to}${coins(s.world, Math.abs(money))}を${money > 0 ? '受け取った' : '払った'}（残り ${coins(s.world, pc.money ?? 0)}）`, money > 0 ? 'good' : '');
+    const bills = (eff?.applied ?? []).filter((x) => 'money' in x && x.for && (!party || (x.to ?? s.actor) === id)); // 何の代金かが分かるものは、分けて書く
+    if (money && bills.reduce((n, x) => n + x.money, 0) === money) bills.forEach((x, i) => add(`${to}${x.for}：${coins(s.world, Math.abs(x.money))}${moneyWent(x.money, x.for)}${i === bills.length - 1 ? `（残り ${coins(s.world, pc.money ?? 0)}）` : ''}`, x.money > 0 ? 'good' : moneyWent(x.money, x.for) === 'を失った' ? 'bad' : ''));
+    else if (money) add(`${to}${coins(s.world, Math.abs(money))}${money > 0 ? 'を受け取った' : 'が減った'}（残り ${coins(s.world, pc.money ?? 0)}）`, money > 0 ? 'good' : '');
   }
   for (const id of s.revealedClues) {
     if (was.revealedClues.includes(id)) continue;
     const clue = s.scenario.locations.flatMap((l) => l.clues ?? []).find((c) => c.id === id);
-    if (clue) out.push({ t: `手がかり：${clue.text}`, tone: 'clue' });
+    if (clue) out.push(clue.made ? { t: clue.text, tone: 'clue', noted: true } : { t: `手がかり：${clue.text}`, tone: 'clue' });
   }
   const stayed = here.location === s.location;
+  const turned = new Set((eff?.applied ?? []).map((x) => x.npcAttitude).filter(Boolean)); // 描写の中で、態度が変わった人
   const before = new Map(presentNpcs(here).map((n) => [n.id, n]));
   const after = new Map(presentNpcs(s).map((n) => [n.id, n]));
   for (const [id, { def, rt }] of after) {
     const old = before.get(id)?.rt;
-    if (!old) { if (stayed) add(`${def.name}が現れた`, rt.attitude === 'hostile' ? 'bad' : ''); continue; }
+    if (!old) {
+      if (stayed) add(follows(s, def) ? `${def.name}が一緒に来ることになった` : `${def.name}が${(here.met ?? []).includes(id) ? '来た' : '現れた'}`, rt.attitude === 'hostile' ? 'bad' : follows(s, def) ? 'good' : '');
+      if (stayed && turned.has(id) && here.npcs[id] && here.npcs[id].attitude !== rt.attitude) add(`${def.name}の態度：${attitudeName(def, rt.attitude)}`, ATTITUDE[rt.attitude]?.[1] === 'good' ? 'good' : ['bad', 'warn'].includes(ATTITUDE[rt.attitude]?.[1]) ? 'bad' : '');
+      continue;
+    }
     if (rt.hp !== old.hp) add(`${def.name}：${hurt(rt, def)}`, (rt.hp < old.hp) === (rt.attitude === 'hostile') ? 'good' : 'bad');
+    if (!rt.tamed && follows(s, def) && !follows(here, npcDef(here, id))) add(`${def.name}が一緒に来ることになった`, 'good');
     if (rt.attitude !== old.attitude && !rt.tamed) add(`${def.name}の態度：${attitudeName(def, old.attitude)} → ${attitudeName(def, rt.attitude)}`, WARMTH.indexOf(rt.attitude) > WARMTH.indexOf(old.attitude) ? 'good' : 'bad');
   }
   if (stayed) {
-    for (const [id, { def }] of before) if (!after.has(id) && s.npcs[id]?.status !== 'defeated') add(`${def.name}が去った`);
+    for (const [id, { def, rt }] of before) if (!after.has(id) && s.npcs[id]?.status !== 'defeated' && turned.has(id) && s.npcs[id].attitude !== rt.attitude) add(`${def.name}の態度：${attitudeName(def, rt.attitude)} → ${attitudeName(def, s.npcs[id].attitude)}`, WARMTH.indexOf(s.npcs[id].attitude) > WARMTH.indexOf(rt.attitude) ? 'good' : 'bad');
+    for (const [id, { def }] of before) if (!after.has(id) && s.npcs[id]?.status !== 'defeated') add(`${def.name}${s.npcs[id]?.status === 'active' ? 'がこの場を離れた' : 'が去った'}`);
+    for (const [id, { def }] of before) if (s.npcs[id]?.dead && !here.npcs[id].dead) add(`${def.name}が死んだ`, 'bad');
     const open = new Set(exitsOf(here).filter((x) => x.open).map((x) => x.to));
     for (const x of exitsOf(s)) if (x.open && !open.has(x.to)) add(`行ける所が増えた：${x.label}`, 'good');
   }
   if ((s.day ?? 1) !== (was.day ?? 1)) add(`${s.day}日目の${s.time}になった`);
+  else if (s.time !== was.time) add(`${s.time}になった`);
   return out;
 }
 /** 前にはなかったか、効き目が変わった印。 */
 const fresh = (old, pc) => (pc.state.marks ?? []).filter((m) => !(old.state.marks ?? []).some((x) => x.name === m.name && JSON.stringify(x.mods) === JSON.stringify(m.mods)));
 
 /**
- * 行動の結論 lines [{ t, tone }] と、変わったこと chips [{ t, tone }]。tone は、遊ぶ人にとって good | bad | ''（どちらでもない）| clue。
- * was は解決の前の状態、eff は描写の効果（まだなら省く）。場所を移ったら place に、着いた場所と時を入れる。
+ * 行動の結論 lines [{ t, tone }] と、変わったこと chips [{ t, tone }]。noted は、話の中で分かって書きとめたこと。tone は、遊ぶ人にとって good | bad | ''（どちらでもない）| clue。
+ * was は解決の前、s は後の状態。描写の効果で変わった分は入れない（本文より先に中身が見えてしまうので、changesAfter で別に出す）。場所を移ったら place に、着いた場所と時を入れる。
  */
-export function outcomeOf(rules, was, s, adj, res, eff = null, here = was) {
+export function outcomeOf(rules, was, s, adj, res, here = was) {
   if (res.rewound) {
     const pc = res.rewinder ? s.pcs[res.rewinder] : s.pc;
     const old = res.rewinder ? was.pcs[res.rewinder] : was.pc;
@@ -273,18 +294,27 @@ export function outcomeOf(rules, was, s, adj, res, eff = null, here = was) {
   }
   const marked = partyOf(s).flatMap(({ id, pc }) => fresh(isParty(s) ? was.pcs[id] ?? pc : was.pc, pc).map((m) => m.name));
   // ひと続きの行動は、段ごとに書いて並べる
-  const each = (res.steps ?? [{ adj, res }]).map((x) => ({ notes: sortNotes(x.adj, x.res, marked), own: verdict(rules, s, x.adj, x.res), rest: around(s, x.adj, x.res) }));
-  const lines = [...each.flatMap(({ own, notes, rest }) => [own, ...notes.lines, ...rest]), res.stopped ? unfinished(res.stopped) : null].filter(Boolean);
+  const many = (res.steps ?? []).filter((x) => !x.adj.hop).length > 1; // 段がいくつもあれば、どの段の結論かが分かるように、していたことを添える
+  const each = (res.steps ?? [{ adj, res }]).map((x) => {
+    const own = verdict(rules, s, x.adj, x.res);
+    const head = many && x.adj.summary && ['check', 'contest', 'spell', 'power'].includes(x.adj.kind) ? `${x.adj.summary}：` : '';
+    return { notes: sortNotes(x.adj, x.res, marked), rest: around(s, x.adj, x.res), own: x.res.paid ? { t: `${head}すんなりとはいかなかったが、先へは進めた。その代わり、${x.res.paid}`, tone: 'bad' } : own && head ? { ...own, t: `${head}${own.t}` } : own };
+  });
+  const lines = [...each.flatMap(({ own, notes, rest }) => [own, ...notes.lines, ...rest]), res.stopped ? unfinished(res.stopped) : null].filter((x, i, all) => x && all.findIndex((y) => y?.t === x.t) === i); // 同じ技能を続けて使うと、同じ文になる
   const said = lines.map((x) => x.t).join('\n');
-  const chips = [...changes(rules, was, s, eff, res.notes.join('\n'), here), ...each.flatMap((x) => x.notes.chips)].filter((x) => !said.includes(x.t));
+  const chips = [...changes(rules, was, s, null, res.notes.join('\n'), here), ...each.flatMap((x) => x.notes.chips)].filter((x) => !said.includes(x.t));
   const loc = currentLocation(s);
   return { lines, chips, ...(was.location !== s.location ? { place: { id: loc.id, name: loc.name, when: [s.day > 1 ? `${s.day}日目の` : '', s.time].join('') } } : {}) };
 }
 
-const unfinished = ({ why, left }) => ({ t: `「${left[0]}」は、まだしていない（${WHY_STOP[why]}）`, tone: '' });
+/** 続きが残って止まったとき。残りがいくつもあれば、いちばんしたかった最後の段を書く。 */
+const unfinished = ({ why, left }) => ({ t: left.length > 1 ? `「${left.at(-1)}」までは、まだできていない（${WHY_STOP[why]}）` : `「${left[0]}」は、まだしていない（${WHY_STOP[why]}）`, tone: '' });
 
-/** 描写だけを頼み直したときの、描写の効果で変わった分。was は効果を適用する前の状態。 */
-export const changesAfter = (rules, was, s, eff) => changes(rules, was, s, eff, '');
+/** 描写の効果で変わった分。本文のあとに出す。was は効果を適用する前の状態。 */
+export const changesAfter = (rules, was, s, eff) => [
+  ...(was.location !== s.location ? [{ t: `「${currentLocation(s).name}」へ移った`, tone: '' }] : []), // 描写で起きた出来事が、一行を動かした
+  ...changes(rules, was, s, eff, ''),
+];
 
 // ---------- 気を失ったあと ----------
 

@@ -479,6 +479,8 @@ export function moneyOf(world) {
 }
 
 /** その世界の言い方で書いた金額。世界の通貨に「銀貨1枚＝100円」のような換算が書いてあれば、その世界のお金で書く。 */
+/** お金が動いた向きの言い方。why は何のお金か（「取り返された銀貨」など）。 */
+export const moneyWent = (n, why = '') => (n > 0 ? 'を受け取った' : /取られ|奪われ|取り返され|盗まれ|没収|巻き上げられ|すられ|落とした|なくした/.test(why) && !/(礼|代|賃|弁償|前金|手間|手数料|費用)$/.test(why) ? 'を失った' : why ? 'を払った' : 'が減った');
 export function coins(world, n) {
   const m = moneyOf(world) ?? { unit: '銀貨', rate: 1, coin: true };
   const minus = n < 0 ? '−' : '';

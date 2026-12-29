@@ -4,7 +4,7 @@
 // 描く前に useView で「いまの状態・記録・ルール・自分のPC」を渡しておく。
 import { h } from '../dom.mjs';
 import { wide, focus, faceImg, endingArt } from '../art.mjs';
-import { coins } from '../../engine/gear.mjs';
+import { coins, moneyWent } from '../../engine/gear.mjs';
 import { wornText, partyOf } from '../../engine/resolve.mjs';
 import { stepsOf } from '../../engine/steps.mjs';
 import { nameNow } from '../../engine/chronicle.mjs';
@@ -36,6 +36,14 @@ function resultBox(outcome) {
   return h('div', { class: 'result' },
     outcome.lines.map((x) => h('p', { class: `verdict ${x.tone}` }, x.t)),
     outcome.chips.length ? h('ul', { class: 'changes', 'aria-label': '変わったこと' }, outcome.chips.map((x) => h('li', { class: x.tone }, x.t))) : null);
+}
+
+/** 本文のあとに出す、話の中で変わったこと。書きとめた手がかりは、いま読んだばかりなので畳んでおく。 */
+function afterBox(after = []) {
+  const [told, noted] = [after.filter((x) => !x.noted), after.filter((x) => x.noted)];
+  return [
+    told.length ? h('ul', { class: 'changes after-told', 'aria-label': '話の中で変わったこと' }, told.map((x) => h('li', { class: x.tone }, x.t))) : null,
+    noted.length ? h('details', { class: 'noted' }, h('summary', {}, `手がかりを${noted.length > 1 ? `${noted.length}つ` : ''}書きとめた`), h('ul', { class: 'plain' }, noted.map((x) => h('li', {}, x.t)))) : null];
 }
 
 /** 場所が変わったことを知らせる札。その場所の絵の帯に、名前と時を重ねる。 */
@@ -160,6 +168,7 @@ export function actBody(e) {
     resultBox(e.outcome),
     placeCard(e.outcome?.place),
     e.narration ? h('div', { class: 'narration' }, meets(e), paragraphs(e.narration)) : null,
+    afterBox(e.outcome?.after),
     e.untold ? h('div', { class: 'untold' },
       h('p', {}, `${e.narration ? 'GMの文章が途中で止まりました' : 'GMの文章が届きませんでした'}。行動の結果は、もう決まっています。`),
       h('p', { class: 'hint' }, e.untold),
@@ -230,13 +239,18 @@ function effectText(e) {
   if ('revealClue' in e) return '手がかりを得た';
   const to = e.to ? `${view.s.pcs?.[e.to]?.name ?? e.to}が` : '';
   if ('giveItem' in e) return `${to}${view.rules.equipment.get(e.giveItem)?.name ?? e.giveItem}を${e.back ? '取り戻した' : `手に入れた${e.worn ? `（${wornText(view.rules.equipment.get(e.giveItem))}）` : ''}`}`;
+  if ('handItem' in e && e.from) return `${view.s.pcs?.[e.from]?.name ?? e.from}の${view.rules.equipment.get(e.handItem)?.name ?? e.handItem}を、${view.s.pcs?.[e.to]?.name ?? e.to}が受け取った`;
   if ('handItem' in e) return `${view.rules.equipment.get(e.handItem)?.name ?? e.handItem}を${view.s.pcs?.[e.to]?.name ?? e.to}に渡した`;
   if ('handMoney' in e) return `${coins(view.s.world, e.handMoney)}を${view.s.pcs?.[e.to]?.name ?? e.to}に渡した`;
   if (e.memento) return `${e.takeItem}を手放した`;
-  if ('takeItem' in e) return `${view.rules.equipment.get(e.takeItem)?.name ?? e.takeItem}を失った`;
+  if ('takeItem' in e) return `${view.rules.equipment.get(e.takeItem)?.name ?? e.takeItem}${e.used ? 'がなくなった' : 'を失った'}`;
   const npc = (id) => view.s.scenario.npcs.find((n) => n.id === id);
-  if ('npcAttitude' in e) return `${npcName(e.npcAttitude)}の態度：${attitudeName(npc(e.npcAttitude), e.value)}`;
-  if ('npcLeaves' in e) return `${npcName(e.npcLeaves)}が去った`;
-  if ('money' in e) return `${to}${coins(view.s.world, Math.abs(e.money))}を${e.money > 0 ? '受け取った' : '払った'}`;
+  if ('npcAttitude' in e) return e.afar ? '' : `${npcName(e.npcAttitude)}の態度：${attitudeName(npc(e.npcAttitude), e.value)}`;
+  if ('npcLeaves' in e) return e.afar ? '' : `${npcName(e.npcLeaves)}が${e.dead ? '死んだ' : e.to ? 'この場を離れた' : '去った'}`;
+  if ('held' in e) return e.held ? `${to}${e.held}` : `${to}自由に動けるようになった`;
+  if ('time' in e) return `${e.time}になった`;
+  if ('npcComes' in e) return `${npcName(e.npcComes)}が現れた`;
+  if ('npcFollows' in e) return `${npcName(e.npcFollows)}が${e.value ? '一緒に来ることになった' : '離れた'}`;
+  if ('money' in e) return `${to}${e.for ? `${e.for}：` : ''}${coins(view.s.world, Math.abs(e.money))}${moneyWent(e.money, e.for)}`;
   return '';
 }

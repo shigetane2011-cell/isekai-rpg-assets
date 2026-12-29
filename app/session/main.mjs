@@ -17,6 +17,7 @@ import { PAGE_ART, endingArt } from '../art.mjs';
 import { validateCharacter, checkAs } from '../../engine/points.mjs';
 import { checkRuleData, checkWorld, checkScenario } from '../../engine/validate.mjs';
 import { rulesFor, initSession, currentLocation, wakeParty } from '../../engine/resolve.mjs';
+import { takeOffer, passOffer } from '../../engine/improv.mjs';
 import { coins, ledger } from '../../engine/gear.mjs';
 import { createHome } from './homecoming.mjs';
 import { pastOf, worldNews, lineOf, lastLine } from '../../engine/chronicle.mjs';
@@ -28,7 +29,7 @@ import { renderRoom, backToTable } from './room.mjs';
 import { partyPanel, othersLive, tableInput, tableTop, uiOf, nowOf, watchPage, newsText, mayMove } from './party.mjs';
 import { duelHinted } from './clash-view.mjs';
 import { useView, bubble, clashBody, actBody, renderEntry } from './view.mjs';
-import { actBox, watchBox, fitBox, foldBox, letGo, refocus, showEnd, writeIn, noteDraft, keepDraft, dropDraft, giveBack, recover } from './actbox.mjs';
+import { actBox, closingCard, watchBox, fitBox, foldBox, letGo, refocus, showEnd, writeIn, noteDraft, keepDraft, dropDraft, giveBack, recover } from './actbox.mjs';
 import { logItems, logTop, soFar } from './log.mjs';
 import { sideTop, selfPane, scenePane, worldPane } from './side.mjs';
 
@@ -758,7 +759,8 @@ function actForm({ send = submit, ...rest } = {}) {
   return actBox({
     s: st.s, rules: st.rules, sid: st.table?.sid ?? st.sid, log: st.log, me: st.table?.myPid ?? null, busy: st.busy, error: st.error,
     blocked: off, off: off ? `いまはGMのAIを使えません。${st.gm?.reason ?? ''}` : null,
-    send, stop: () => (st.table ? st.table.abort() : st.ctl?.abort()), openSelf: () => showSelf(true), ...rest,
+    send, stop: () => (st.table ? st.table.abort() : st.ctl?.abort()), openSelf: () => showSelf(true),
+    note: st.table ? null : closingCard(st.s, { take: () => close(true), pass: () => close(false), busy: st.busy }), ...rest,
   });
 }
 
@@ -970,6 +972,18 @@ async function tellMore() {
   Object.assign(st, { busy: false, ctl: null, live: null });
   render();
   ensureSeen($('.act-box .status.error'), true);
+}
+
+/** GMが申し出た結末を受ける・断る。 */
+async function close(yes) {
+  const s = st.s;
+  if (st.busy || !(yes ? takeOffer(s) : passOffer(s))) return;
+  const start = st.log.length;
+  if (yes) { pushLog({ type: 'ending', title: s.ending.title, narration: s.ending.text }); st.follow = true; }
+  render();
+  if (yes) showLast(); else $('#act')?.focus({ preventScroll: true });
+  await persist(start);
+  if (st.unsaved && st.s === s) render(); // 保存できなかったことを、欄に出す
 }
 
 async function wakeUp() {

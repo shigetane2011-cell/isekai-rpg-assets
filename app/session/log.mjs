@@ -4,7 +4,7 @@ import { faceMark } from '../art.mjs';
 import { metPeople, toldTo, nameNow } from '../../engine/chronicle.mjs';
 import { renderEntry } from './view.mjs';
 import { cluesOf } from './side.mjs';
-import { attitudeName } from './outcome.mjs';
+import { attitudeName, veil } from './outcome.mjs';
 import { SUMMARY_EVERY } from './turn.mjs';
 
 const REST = 3;    // 場所を移ってから、これだけ記録が増えたら、前の場所の分を畳む
@@ -61,7 +61,7 @@ export function logTop({ s, log, me, busy, back }) {
 /** 「これまでのあらすじ」の窓：あらすじ、手がかり、会った人、通った場所。場所を押すと、その場面へ移る。 */
 export function soFar(s, log, me) {
   const mine = log.filter((e) => e.type !== 'duel-ask' && !(e.visibility === 'actor' && e.pid !== me));
-  const clues = cluesOf(s, me);
+  const clues = veil(s, mine, me)(cluesOf(s, me));
   // 会ったけれど、まだ名前を聞いていない人は、名乗る前の呼び方で出す
   const unnamed = s.scenario.npcs.filter((n) => n.stranger && s.met?.includes(n.id) && nameNow(n, mine, me) === n.stranger).map((n) => ({ ...n, name: n.stranger }));
   const people = [...metPeople(s, mine, me), ...unnamed.map((n) => ({ name: n.name, relation: 'まだ名前を聞いていない' }))];

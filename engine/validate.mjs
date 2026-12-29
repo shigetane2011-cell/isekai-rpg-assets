@@ -458,6 +458,7 @@ export function checkScenario(ctx, scenario, world) {
     listOf(l.clues).forEach((c, k) => {
       const clue = `${who}の手がかり「${short(c.text)}」`;
       checkSkillRef(c.discover?.skill, `${at}/clues/${k}/skill`, clue, `${w} 手がかり ${c.id}`);
+      if (c.npc && !npcIds.has(c.npc)) bad(at, `${clue}を知っているはずの人物が、このシナリオにいません`, `${w} 手がかり ${c.id}: npc "${c.npc}" が未定義`);
       if (c.setsFlag && !flagIds.has(c.setsFlag)) bad(at, `${clue}に、このシナリオにない「物語の節目」が使われています`, `${w} 手がかり ${c.id}: 未定義のフラグ "${c.setsFlag}"`);
     });
     listOf(l.hazards).forEach((hz, k) => {
@@ -509,6 +510,8 @@ export function checkScenario(ctx, scenario, world) {
     else if (t.type === 'npcDefeated' && !npcIds.has(t.npc)) bad(at, `${who}のきっかけになる人物がいません`, `${w}: NPC "${t.npc}" が未定義`);
     else if (t.type === 'flag') checkCond(t.condition, at, who, w);
     else if (!['enterLocation', 'npcDefeated', 'flag', 'time', 'round'].includes(t.type)) bad(at, `${who}がいつ起きるのか読めません`, `${w}: trigger.type "${t.type}" が不正`);
+    if (t.at !== undefined && !locIds.has(t.at)) bad(at, `${who}の起きる場所がありません`, `${w}: trigger.at "${t.at}" が未定義`);
+    if (t.with !== undefined && !npcIds.has(t.with)) bad(at, `${who}に出てくる人がいません`, `${w}: trigger.with "${t.with}" が未定義`);
     checkEffects(ev.effects, at, who, w);
   });
   if (!listOf(sc.endings).length) bad('endings', '結末が1つもありません', '結末（endings）が1つもない');

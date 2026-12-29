@@ -1,16 +1,27 @@
 // 1回の行動の流れ：①裁定（AI）→ 検証 → ②解決（engine/resolve.mjs）→ ③描写（AI）→ 効果の検証と適用。
 // 1人用と複数人の卓が同じものを使う。画面にも保存先にも触れないので、将来サーバーへ移すときもそのまま使える。
-import { sanitizeAdjudication, resolveAction, runEvents, endTurn, applyNarrationEffects, rerollFrom, isParty, hasHostile, setActor } from '../../engine/resolve.mjs';
-import { sanitizeSteps, whyStop, resolveNext, joinResults, addResult, stepsOf, stepName } from '../../engine/steps.mjs';
+import { sanitizeAdjudication, resolveAction, runEvents, endTurn, applyNarrationEffects, rerollFrom, isParty, hasHostile, setActor, release } from '../../engine/resolve.mjs';
+import { sanitizeSteps, whyStop, paidFor, squeeze, resolveNext, joinResults, addResult, stepsOf, stepName } from '../../engine/steps.mjs';
 import { rerollChoices } from '../../engine/powers.mjs';
+import { passOffer, ROLLED } from '../../engine/improv.mjs';
 import { buildAdjudicationPrompt, buildNarrationPrompt, splitNarration, parseEffects, resultLines, buildSummaryPrompt, OUTCOME } from './prompts.mjs';
 import { outcomeOf, changesAfter, firstMet, veil } from './outcome.mjs';
 
 export const SUMMARY_EVERY = 12;
+/** 判定のある段で、うまくいったか。 */
+const won = (x) => ROLLED.includes(x.adj.kind) && ['success', 'hit'].includes(x.res.outcome);
+
+/** 場所を作り足すときの断りは、GMに向けた書き方なので、遊ぶ人に向けて言い直す（まだ知らない場所の名前は出さない）。 */
+const PLAIN = [
+  [/ので、動けない。先に/, (p) => `${p.split('ので、動けない')[0]}ので、動けない。まず、${p.includes('助け出す') ? '助け出す' : 'そこから抜け出す'}行動を書いてほしい`],
+  [/話の終わりの場所で|へは、まだ通れない/, () => 'そこへは、まだ行けない'],
+  [/^いまいる場所が/, () => 'もう、その場所にいる'],
+  [/作り足せる場所は、もういっぱい/, () => 'いまは、新しい場所へは足をのばせない。行ったことのある所か、話に出てきた所で続けてほしい'],
+];
 
 /** とれない行動の訳。内部のidや、まだ見つけていない道の名前が入ったものは、参加者には見せない。 */
 export function refusal(problems) {
-  const open = problems.filter((p) => !/"|[a-z_]{4,}/.test(p) && !p.startsWith('出口'));
+  const open = problems.map((p) => PLAIN.find(([re]) => re.test(p))?.[1](p) ?? p).filter((p) => !/"|[a-z_]{4,}/.test(p) && !p.startsWith('出口'));
   return open.length ? `今はその行動はとれない。${open.join('。')}。` : '今はその行動はとれない。相手や行き先、やり方を変えて試してほしい。';
 }
 
@@ -21,12 +32,12 @@ export function refusal(problems) {
  */
 export async function adjudicate({ rules, data, gm, s, log, text, signal, clash = null, onRetry = () => {} }) {
   const ask = (problems) => gm.json(buildAdjudicationPrompt(rules, data, s, log, text, problems, clash), { tier: 'default', effort: 'low', signal });
-  const check = (raw) => (clash ? { ...sanitizeAdjudication(rules, s, raw), later: [] } : sanitizeSteps(rules, s, raw));
+  const check = (raw, lenient) => (clash ? { ...sanitizeAdjudication(rules, s, raw), later: [] } : sanitizeSteps(rules, s, raw, { lenient }));
   const san = check(await ask());
   const wrong = [...san.problems, ...san.later];
   if (!wrong.length) return san.adj;
   onRetry();
-  const again = check(await ask(wrong));
+  const again = check(await ask(wrong), true);
   if (!again.problems.length) return again.adj;
   return san.problems.length ? { kind: 'refuse', reason: refusal(again.problems) } : san.adj;
 }
@@ -71,14 +82,22 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   const [first, ...more] = steps;
   const hold = more.length > 0; // 卓の巡の終わりは、全部の段が済んでから
   const done = [];
+  const turns = (was.turns ?? log.filter((e) => e.type === 'action').length) + 1; // 何回目の行動か
   const states = [was]; // 段ごとの、前の状態
   let here = was; // いまの場所に着いたときの状態。そこにいる人や道の変化を調べるのに使う
   let stopped = null;
+  let owed = false; // 失うものを払って先へ進んでいるので、この先に閉じた道があれば、よけて通れるか
   for (let step = first; step; step = more.shift()) {
+    const tried = done.findLast((x) => ROLLED.includes(x.adj.kind));
+    if (step.ways && !ROLLED.includes(step.kind) && tried && !won(tried)) { // 別のやり方で節目を成り立たせるのは、その手前の判定がうまくいったときだけ
+      step.sets = step.sets.filter((id) => !(id in step.ways));
+      delete step.ways;
+    }
     const from = s;
     const run = (on, re) => (done.length ? resolveNext(rules, on, step, undefined, re, done[0].res.before) : resolveAction(rules, on, step, undefined, re, null, hold));
     // 失敗を変えられる力が残っていれば選んでもらうため、写しの上で解決し、決まってから採用する
-    let trial = structuredClone(from);
+    const copy = () => Object.assign(structuredClone(from), { turns });
+    let trial = copy();
     let res = run(trial, null);
     while (askReroll && !signal?.aborted) {
       const used = res.reroll?.ids ?? [];
@@ -88,17 +107,26 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
       onProgress({ phase: '', adj });
       const choice = await askReroll(options, spoken()([res.mainRoll, res.opposedRoll].filter(Boolean)));
       if (!choice) break;
-      trial = structuredClone(from);
+      trial = copy();
       res = run(trial, rerollFrom(res, choice));
     }
     s = trial;
+    if (res.urgeFailed) delete step.onPc; // 手を出せずに終わったので、相手が決めることは残らない
     const texts = runEvents(rules, s, res);
     gmTexts.push(...texts);
     done.push({ adj: step, res });
     if (res.moved) here = structuredClone(s);
     if (more.length) {
-      const why = signal?.aborted ? 'over' : whyStop(rules, from, s, step, res, more[0], { told: texts.length, seen, secret });
-      if (why) { stopped = { why, left: more.map((x) => stepName(s, x)).filter(Boolean) }; break; }
+      const paid = paidFor(step, res); // 失うものと引きかえに、先へ進む
+      const bound = paid && step.frees ? structuredClone(s) : null;
+      owed ||= paid;
+      const next = owed ? squeeze(s, more[0]) : more[0];
+      if (bound) release(s, step.frees);
+      const why = signal?.aborted ? 'over' : whyStop(rules, from, s, step, res, next, { told: texts.length, seen, secret, rolled: owed || done.some(won) });
+      if (why && bound) s = bound; // 進めないなら、捕まったまま
+      if (!why && paid) res.paid = step.anyway;
+      if (!why && next !== more[0]) { more[0] = next; owed = false; }
+      if (why) { stopped = { why, left: more.filter((x) => !x.hop).map((x) => stepName(s, x)).filter(Boolean) }; break; }
     }
     seen.add(s.location);
     states.push(s);
@@ -112,25 +140,32 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     adj.then = done.slice(1).map((x) => x.adj);
     if (!adj.then.length) delete adj.then;
   }
+  for (const x of done) delete x.adj.made; // 作り足した物は、もう状態に入っている
   const res = joinResults(done);
+  s.turns = turns;
+  passOffer(s); // 申し出のあった結末を選ばずに続けた
   if (stopped && stopped.why !== 'over') res.stopped = stopped;
   if (res.moved) res.from = was.location; // 出発した場所で見つけた手がかりも、描写の効果で受け付けるため
   delete s.untold; // 届かなかった前の描写は、もう頼み直せない（場面が先へ進むため）
   s.pendingGmTexts = [];
   // 敵の手番や移動など、一行の全員に関わることが起きたら、ひそかな行動のままにはできない
   if (isParty(s) && (res.npcActions.length || res.moved || res.hazards.length || res.rewound || gmTexts.length || s.ending)) adj.visibility = 'all';
-  onProgress({ phase: 'GMが結果を描写しています…', adj, ...spoken()({ rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res, null, here) }), narration: '', state: s });
+  onProgress({ phase: 'GMが結果を描写しています…', adj, ...spoken()({ rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res, here) }), narration: '', state: s });
 
   // ③ 描写
   const told = await tell({ rules, data, gm, s, log, text, adj, res, gmTexts, old, signal, onProgress });
+  const before = structuredClone(s); // 描写の前。描写で変わった分は、本文を読んだあとに出すので、分けて調べる
   let eff = { applied: [], dropped: [] };
   if (told.error) {
     // 出来事の文はGMへの説明なので、そのまま見せない。頼み直すか、次の行動の描写へ回す
     s.pendingGmTexts = gmTexts;
     s.untold = { i: log.length, text, adj, gmTexts, ...(old ? { old } : {}), res: brief(res), ...who };
-  } else eff = settle(rules, s, res, told.effects);
+  } else eff = settle(rules, s, res, told.effects, adj);
 
-  const { rolls, outcome, resultText } = spoken(told.narration)({ rolls: res.rolls, outcome: outcomeOf(rules, was, s, adj, res, eff, here), resultText: resultLines(rules, s, adj, res).join(' ／ ') });
+  s.adrift = same(was, s) ? (was.adrift ?? 0) + 1 : 0;
+
+  const after = changesAfter(rules, before, s, eff);
+  const { rolls, outcome, resultText } = spoken(told.narration)({ rolls: res.rolls, outcome: { ...outcomeOf(rules, was, before, adj, res, here), ...(after.length ? { after } : {}) }, resultText: resultLines(rules, s, adj, res).join(' ／ ') });
   const via = done.map((x) => x.res.moved).filter(Boolean).slice(0, -1); // 通り抜けた場所
   const entries = [{
     type: 'action', action: text, adj, rolls, resultText, outcome, narration: told.narration, effects: eff, location: s.location, ...(via.length ? { via } : {}), ...who, ...(told.error ? { untold: told.error } : {}),
@@ -145,6 +180,9 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   if (s.ending && !log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });
   return { s, acted: true, entries };
 }
+
+/** 話の節目が動いていないか。動かないまま何回たったかを s.adrift に数え、GMに、節目のほうから近づけてもらう目安にする。 */
+const same = (was, s) => JSON.stringify(was.flags) === JSON.stringify(s.flags);
 
 /** 結果のうち、描写に要るものだけ。行動の前の状態などは大きいので落とす。 */
 function brief({ before: _b, boost: _p, reroll, steps, ...rest }) {
@@ -173,11 +211,12 @@ async function tell({ rules, data, gm, s, log, text, adj, res, gmTexts, old = 0,
 }
 
 /** 描写の効果を検証して適用し、それで起きた出来事を次の描写へ回す。 */
-function settle(rules, s, res, effects) {
-  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects, res.moved ? [res.from, ...(res.steps ?? []).map((x) => x.res.moved)] : [])
+function settle(rules, s, res, effects, adj) {
+  const earned = (res.steps ?? [{ adj, res }]).some(won);
+  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects, res.moved ? [res.from, ...(res.steps ?? []).map((x) => x.res.moved)] : [], { secret: isParty(s) && adj.visibility === 'actor', earned })
     : { applied: [], dropped: effects.map((x) => ({ effect: x, why: res.rewound ? '時が巻き戻った' : 'PCが倒れている' })) };
   const last = res.steps?.at(-1).res ?? res; // 結論と判定の記録は、段ごとの結果から作る
-  const after = { ...last, moved: null, defeated: [], tamed: [], ending: null };
+  const after = { ...last, moved: null, defeated: eff.applied.filter((x) => x.dead).map((x) => x.npcLeaves), tamed: [], ending: null };
   const later = runEvents(rules, s, after);
   if (after.rewound && !res.rewound) later.push(`PCは倒れたが「${after.rewound}」が起き、この行動の前まで時が巻き戻った。覚えているのはPCだけ`);
   if (later.length) s.pendingGmTexts = [...s.pendingGmTexts, ...later];
@@ -197,13 +236,14 @@ export async function tellAgain({ rules, data, gm, s, log, signal, onProgress = 
   if (told.error) throw { message: told.error };
   delete s.untold;
   s.pendingGmTexts = (s.pendingGmTexts ?? []).slice(gmTexts.length); // 渡した出来事だけを片づける。届かなかったあとに起きた分は、次の描写へ残す
-  const eff = settle(rules, s, res, told.effects);
+  const eff = settle(rules, s, res, told.effects, adj);
+  if (!same(was, s)) s.adrift = 0;
   const { untold: _u, meets: _m, ...entry } = log[i];
   // ひそかな行動の描写で見つけた手がかりは、その人だけのもの
   const found = entry.visibility === 'actor' ? eff.applied.map((x) => x.revealClue).filter(Boolean) : [];
   if (found.length) s.clueOwner = { ...(s.clueOwner ?? {}), ...Object.fromEntries(found.map((id) => [id, pid])) };
   const more = veil(s, [...log.slice(0, i + 1), { narration: told.narration }], pid)(changesAfter(rules, was, s, eff));
-  const entries = [{ ...entry, narration: told.narration, effects: eff, outcome: { ...entry.outcome, chips: [...entry.outcome.chips, ...more] } }, ...log.slice(i + 1)];
+  const entries = [{ ...entry, narration: told.narration, effects: eff, outcome: { ...entry.outcome, ...(more.length ? { after: more } : {}) } }, ...log.slice(i + 1)];
   addMeets(entries[0], log.slice(0, i), [was, s]);
   if (s.ending && !log.some((e) => e.type === 'ending')) entries.push({ type: 'ending', title: s.ending.title, narration: s.ending.text });
   return { s, log: log.slice(0, i), from: i, entries };

@@ -61,7 +61,9 @@
 .many .roll-out { font-size: 16px; }
 .how-to { margin-top: -6px; }
 .record { font-size: 14px; color: var(--muted); }
-.record summary { cursor: pointer; width: fit-content; }
+.record summary, .noted summary, .older summary { cursor: pointer; width: fit-content; }
+.noted, .older { font-size: 14px; color: var(--muted); }
+.noted ul { display: grid; gap: 4px; padding-block: 6px 2px; color: var(--ink); }
 
 /* ---------- 結論と、変わったこと ---------- */
 .result { display: grid; gap: 10px; }
