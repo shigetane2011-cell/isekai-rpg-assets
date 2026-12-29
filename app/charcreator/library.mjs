@@ -1,10 +1,12 @@
-// 登録票の「ほかの人を開く」：保存したキャラクターの一覧と、削除。
+// 登録票の「保存したキャラクター」：一覧と、削除。その人の途中の冒険を探す所も、ここにある。
 import { buildRules, pointBreakdown } from '../../engine/points.mjs';
 import { worldExtension } from '../../engine/validate.mjs';
 import { getWorld } from '../catalog.mjs';
 import { thumbImg, characterArt } from '../art.mjs';
 import { h, $, askChoice, armTwice, bringTo } from '../dom.mjs';
-import { state, isPlayed, setStatus, loadCharacter, leaveSheet, openFirst, goPanel, nextTab, showTop, nameOf, nextTo } from './main.mjs';
+import { removeAdventure } from '../session/main.mjs';
+import { state, isPlayed, setStatus, loadCharacter, leaveSheet, openFirst, goPanel, nextTab, showTop, nameOf, nextTo, renderPanel } from './main.mjs';
+import { renderGuide } from './guide.mjs';
 
 const OPENED_KEY = 'isekai-trpg.opened'; // { キャラクターのid: 最後に開いた時刻 }
 const openedAt = () => { try { return JSON.parse(localStorage.getItem(OPENED_KEY) ?? '{}') ?? {}; } catch { return {}; } };
@@ -37,23 +39,27 @@ async function worldOf(id) {
   return ruled.get(id);
 }
 
-/** 終わっていない冒険を、キャラクターのidごとに集める。{ id: [冒険の名前] }。 */
-async function findOngoing() {
+/** その人の、終わっていない冒険 { id, table, title }。なければ null。 */
+export const tripOf = (ch) => state.trips[ch?.id]?.[0] ?? null;
+
+/** 終わっていない冒険を、キャラクターのidごとに集めて覚える。{ id: [{ id, table, title }] }。 */
+export async function refreshTrips() {
   const out = {};
-  const add = (id, title) => { (out[id] ??= []).push(title || '名前のない冒険'); };
-  const solo = (await state.store.sessions.list().catch(() => [])).filter((s) => s.status !== 'ended').slice(0, 12);
-  await Promise.all(solo.map(async (s) => {
-    const id = (await state.store.sessions.load(s.id).catch(() => null))?.state?.pc?.id;
-    if (state.library.some((c) => c.id === id)) add(id, s.scenarioTitle);
-  }));
+  const add = (ch, trip) => { (out[ch.id] ??= []).push({ ...trip, title: trip.title || '名前のない冒険' }); };
+  for (const s of await state.store.sessions.list().catch(() => [])) {
+    if (s.status === 'ended') continue;
+    for (const c of state.library) if (s.pcId ? s.pcId === c.id : s.pcId === undefined && s.pcName === c.name) add(c, { id: s.id, table: false, title: s.scenarioTitle });
+  }
   // 複数人の卓は、札に席の名前だけが載っている
   const tables = state.store.tables;
   for (const card of tables ? await firstRows(tables) : []) {
     if (card.status === 'ended') continue;
     const seat = Object.values(card.people ?? {}).find((p) => p?.by?.includes(tables.me.id));
-    for (const c of state.library) if (seat && c.name === seat.name) add(c.id, card.title);
+    for (const c of state.library) if (seat && c.name === seat.name) add(c, { id: card.id, table: true, title: card.title });
   }
-  return out;
+  const was = tripOf(state.ch)?.id;
+  state.trips = out;
+  if (tripOf(state.ch)?.id !== was) { renderGuide(); renderPanel(); }
 }
 
 /** 卓の一覧を1度だけ読む。届かなければ空。 */
@@ -76,37 +82,35 @@ export function toggleLibrary(open = $('#library-sec').hidden) {
 
 let turn = 0;
 export async function renderLibrary() {
-  $('#btn-library').textContent = state.library.length ? `ほかの人を開く（${state.library.length}）` : 'ほかの人を開く';
+  const n = state.library.length;
+  $('#btn-library').textContent = `保存したキャラクター（${n}）`;
+  $('#btn-library').hidden = !n;
+  if (!n) $('#library-sec').hidden = true;
   if ($('#library-sec').hidden) return;
-  const box = $('#library');
-  if (!state.library.length) {
-    if (state.libraryReady) box.replaceChildren(h('p', { class: 'empty' }, 'まだ保存したキャラクターはいません。「保存する」を押すと、ここに並びます。'));
-    return;
-  }
   const mine = ++turn;
-  const [worlds, ongoing] = await Promise.all([
-    Promise.all([...new Set(state.library.map((c) => c.worldId))].map(async (id) => [id, await worldOf(id ?? 'astra')])).then((x) => new Map(x)),
-    findOngoing(),
-  ]);
+  const worlds = new Map(await Promise.all([...new Set(state.library.map((c) => c.worldId))].map(async (id) => [id, await worldOf(id ?? 'astra')])));
+  await refreshTrips();
   if (mine !== turn) return; // 待っている間に、新しい一覧が届いた
   const seen = openedAt();
-  box.replaceChildren(...state.library.map((ch) => row(ch, worlds.get(ch.worldId), ongoing[ch.id] ?? [], seen[ch.id] ?? ch.updatedAt)));
+  $('#library').replaceChildren(...state.library.map((ch) => row(ch, worlds.get(ch.worldId), seen[ch.id] ?? ch.updatedAt)));
 }
 
-function row(ch, { title, world, rules }, ongoing, when) {
+/** 使っていないポイント。数えられない人なら0。 */
+const leftOf = (ch, rules) => { try { return pointBreakdown(rules, ch).unspent; } catch { return 0; } };
+
+function row(ch, { title, world, rules }, when) {
   const here = state.ch.id === ch.id;
-  let left = 0;
-  try { left = pointBreakdown(rules, ch).unspent; } catch { /* 数えられない人には出さない */ }
+  const left = leftOf(ch, rules);
   const trips = ch.history?.length ?? 0;
   const pill = (text, cls = '') => h('span', { class: `pill ${cls}` }, text);
   const open = h('button', { class: 'btn small', type: 'button', id: `open-${ch.id}`, onclick: () => openRow(ch) }, '開く');
   const del = h('button', { class: 'btn small', type: 'button', id: `del-${ch.id}` }, '削除');
-  del.addEventListener('click', () => askRemove(ch, del, { ongoing, trips, left }));
+  del.addEventListener('click', () => askRemove(ch, del));
   return h('div', { class: `lib-item${here ? ' here' : ''}` },
     thumbImg(characterArt(ch, world)),
     h('div', { class: 'who' },
       h('b', {}, nameOf(ch)),
-      h('div', { class: 'pills' }, pill(title), trips ? pill(`冒険${trips}回`) : null, ongoing.length ? pill('冒険の途中', 'warn') : null, left > 0 ? pill(`残り${left}pt`, 'good') : null),
+      h('div', { class: 'pills' }, pill(title), trips ? pill(`冒険${trips}回`) : null, tripOf(ch) ? pill('冒険の途中', 'warn') : null, left > 0 ? pill(`残り${left}pt`, 'good') : null),
       ch.concept ? h('span', { class: 'lib-concept' }, ch.concept) : null,
       when ? h('span', { class: 'meta' }, `最後に開いた日：${dayText(when)}`) : null),
     h('div', { class: 'row-actions' }, here ? h('span', { class: 'pill good' }, '開いています') : open, del));
@@ -121,25 +125,32 @@ async function openRow(ch) {
 }
 
 /** 消す前に、なくなるものを知らせる。何も失わない人なら、2度押しだけで消す。 */
-async function askRemove(ch, btn, { ongoing, trips, left }) {
-  const name = `「${nameOf(ch)}」`;
+export async function askRemove(ch, btn) {
+  const ongoing = state.trips[ch.id] ?? [];
+  const solo = ongoing.filter((t) => !t.table); // 卓は、ほかの参加者のものでもあるので、一緒には消さない
+  const trips = ch.history?.length ?? 0;
   if (!ongoing.length && !trips) { armTwice(btn, '本当に削除', () => remove(ch)); return; }
+  const left = leftOf(ch, (await worldOf(ch.worldId ?? 'astra')).rules);
   const body = [];
-  if (ongoing.length) body.push(`冒険${ongoing.map((t) => `「${t}」`).join('')}が途中です。消すと、その冒険の結果は戻りません。`);
-  if (trips) body.push(`冒険${trips}回分の記録${left > 0 ? `と、残っているポイント${left}` : ''}も消えます。`);
-  const pick = await askChoice({ title: `${name}を削除しますか`, body, options: [{ id: 'remove', label: '削除する', danger: true }] });
-  if (pick === 'remove') await remove(ch);
+  if (ongoing.length) body.push(`途中の冒険${ongoing.map((t) => `『${t.title}』`).join('')}は残りますが、その冒険の記録や成長ポイントは受け取れなくなります。`);
+  if (trips) body.push(`これまでの冒険${trips}回分の記録${left > 0 ? `と、残っているポイント${left}` : ''}は消えます。`);
+  const pick = await askChoice({ title: `「${nameOf(ch)}」を削除しますか`, body,
+    options: [{ id: 'remove', label: '消す', danger: true }, ...(solo.length ? [{ id: 'both', label: '冒険も一緒に消す', danger: true }] : [])] });
+  if (pick) await remove(ch, pick === 'both' ? solo : []);
 }
 
-async function remove(ch) {
-  try { await state.store.characters.remove(ch.id); } catch (e) {
+async function remove(ch, adventures = []) {
+  try {
+    for (const t of adventures) await removeAdventure(state.store, t.id);
+    await state.store.characters.remove(ch.id);
+  } catch (e) {
     setStatus(`削除できませんでした：${e.message ?? e.code}`, true);
     return;
   }
   state.library = state.library.filter((c) => c.id !== ch.id);
   const here = state.ch.id === ch.id;
   // 開いている人を消したら、次の人か「はじめ方」へ
-  if (here) await openFirst();
+  if (here) { await openFirst(); showTop(); }
   renderLibrary();
-  setStatus(`「${nameOf(ch)}」を削除しました。${here && state.ch.id ? `「${nameOf(state.ch)}」を開いています。` : ''}`);
+  setStatus(`「${nameOf(ch)}」を${adventures.length ? '、途中の冒険と一緒に' : ''}削除しました。${here && state.ch.id ? `「${nameOf(state.ch)}」を開いています。` : ''}`);
 }

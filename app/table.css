@@ -71,7 +71,7 @@
 .join .picks { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
 .join .pick { grid-template-columns: 84px minmax(0, 1fr); padding-bottom: 10px; }
 .join .pick .thumb { min-height: 84px; height: calc(100% + 10px); }
-#back-table { position: sticky; top: calc(var(--bar-h) + 8px); z-index: 8; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-bottom: 14px; padding: 10px 16px; border-radius: 12px; background: var(--gold-soft); color: var(--ink); font-size: 14px; }
+#back-table { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-bottom: 14px; padding: 10px 16px; border-radius: 12px; background: var(--gold-soft); color: var(--ink); font-size: 14px; }
 
 /* ---------- PC同士の対決 ---------- */
 .entry[hidden], .entry:has(~ .entry:not([hidden])) .duel-go { display: none; }

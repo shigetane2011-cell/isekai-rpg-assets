@@ -3,10 +3,10 @@
 import { checkAs, buildRules, hasPastLife, canTakeSpecial, pointBreakdown } from '../../engine/points.mjs';
 import { takeKit, isAutoGear } from '../../engine/gear.mjs';
 import { hasNews, takeNews } from '../../engine/chronicle.mjs';
-import { draftOf } from '../chronicle.mjs';
 import { gearPanel } from './gear.mjs';
+import * as lists from './lists.mjs';
 import { panelAttrs, hasTrait, panelSkills, addTrait, removeTrait, panelTraits, panelReinc } from './lists.mjs';
-import { recordsPanel } from './records.mjs';
+import { recordsPanel, finishEdit, isRewritten } from './records.mjs';
 import { worldExtension } from '../../engine/validate.mjs';
 import { incidentsOf, withIncidents } from '../../engine/incident.mjs';
 import { listWorlds, getWorld, listScenarios, characterGacha } from '../catalog.mjs';
@@ -22,8 +22,10 @@ import { h, $, armTwice, askChoice, askLeave, bringTo, notify } from '../dom.mjs
 import { ORIGIN_FIELDS, blankOrigin, getField, setField, allowedOrigins, originDefOf, fieldLabel } from './suggest.mjs';
 import { blankAi, aiBusy, stopAi, fillOrigin, renderProposal, waiting } from './propose.mjs';
 import { evaluate, renderSummary, renderSave, wireSave } from './summary.mjs';
-import { renderGuide, wireGuide } from './guide.mjs';
-import { renderLibrary, toggleLibrary, markOpened } from './library.mjs';
+import { renderGuide, wireGuide, showNameFields } from './guide.mjs';
+import { renderLibrary, toggleLibrary, markOpened, refreshTrips, tripOf, askRemove } from './library.mjs';
+import { nextBar } from '../workshop/shared.mjs';
+import { newScenarioFor } from '../workshop/scenario.mjs';
 
 const DEFAULT_WORLD = 'astra';
 
@@ -43,6 +45,11 @@ export const state = {
   sampleText: '',
   start: null, // 「はじめ方」を出しているとき { world: 名前を添える世界 }
   step: null, // 手順の札を自分で開いたとき { now, saved, open }
+  byHand: false, // 白紙から、自分で書いて作っている
+  base: null, // 開いたとき・保存したときの中身。自分で直した分と、別の端末で直された分を見分ける
+  chose: false, // この人の世界を、自分で決めた（ほかの世界を見ただけでは変えない）
+  table: null, // 卓に加わる人を作りに来ているとき { title, worldId, open(), back(id) }
+  trips: {}, // 途中の冒険 { キャラクターのid: [{ id, table, title }] }
   points: false, // ほかの画面から、ポイントを使いに来た
   tab: 'origin',
   world: null,
@@ -128,11 +135,18 @@ async function useWorld(id) {
   world ??= await getWorld(DEFAULT_WORLD);
   state.world = world;
   state.rules = buildRules(state.data, worldExtension(world));
-  // 作り込んだあとで行き止まりにならないように、遊べるシナリオがない世界は先に知らせる
   state.noScenario = false;
-  if (world.source !== 'shared') {
-    listScenarios(world.id).then((list) => { if (state.world === world && !list.length) { state.noScenario = true; renderWorldField(); } }, () => {});
-  }
+  countScenarios();
+}
+
+/** 遊べるシナリオがない世界なら、作り込む前に知らせ、保存したあとの行き先も変える。卓の世界は、卓で遊ぶので調べない。 */
+async function countScenarios() {
+  const { world } = state;
+  const list = world.source === 'shared' ? null : await listScenarios(world.id).catch(() => null);
+  if (state.world !== world || !state.ch || state.noScenario === (list?.length === 0)) return;
+  state.noScenario = list?.length === 0;
+  renderWorldField();
+  renderGuide();
 }
 
 const sayLostWorld = () => { if (state.lostWorld && state.lostWorld !== DEFAULT_WORLD) setStatus(`選んでいた世界が見つからないので、「${state.world.title}」に変えました。`, true); };
@@ -154,8 +168,17 @@ async function applyWorld(id) {
 
 /** 世界の欄で選んだとき。ほかの画面でも、この世界を初めの世界にする。 */
 async function pickWorld(id) {
+  state.chose = true;
   await applyWorld(id);
   chooseWorld(state.world.id);
+  renderWorldField();
+}
+
+/** 世界を決めたあとで、ほかの世界を見て戻ってきたときの1行。そちらに変えるかは、自分で決めてもらう。 */
+function seenWorld() {
+  const id = chosenWorld();
+  const seen = !state.ch.id && !state.isSample && id !== state.ch.worldId && state.worldList.find((w) => w.id === id);
+  return seen ? [`いま見ていたのは『${seen.title}』です。`, h('button', { type: 'button', class: 'text-link', onclick: () => pickWorld(id) }, 'この世界に変える')] : [];
 }
 
 function pickIncident(id) {
@@ -173,7 +196,7 @@ function paintBackdrop() {
   setBackdrop('create', state.fate.open ? PAGE_ART.fate ?? base : base);
 }
 
-const fateEnv = () => ({ template: state.fateTemplate, data: state.data, rules: state.rules, world: sceneWorld() });
+const fateEnv = () => ({ template: state.fateTemplate, data: state.data, rules: state.rules, world: sceneWorld(), total: state.ch.pointsTotal });
 
 /** ガチャの間は、登録票と手順の札をしまって、引くことだけに集中できるようにする。 */
 function renderFate() {
@@ -185,12 +208,13 @@ function renderFate() {
   paintBackdrop();
   if (!f.open || !state.fateTemplate) return;
   const incidents = incidentsOf(state.world);
+  const seen = seenWorld();
   hold(() => sec.replaceChildren(...fatePanel(f, fateEnv(), {
     render: renderFate,
     drawn: () => bringTo($('#fate-result')),
     close: () => { f.open = false; renderFate(); renderGuide(true); showTop(); },
     places: [
-      h('div', { class: 'field' }, h('label', { for: 'fate-world' }, '世界'), h('select', { id: 'fate-world', onchange: (e) => pickWorld(e.target.value) }, worldOptions())),
+      h('div', { class: 'field' }, h('label', { for: 'fate-world' }, '世界'), h('select', { id: 'fate-world', onchange: (e) => pickWorld(e.target.value) }, worldOptions()), seen.length ? h('p', { class: 'hint' }, seen) : null),
       incidents.length ? h('div', { class: 'field' }, h('label', { for: 'fate-incident' }, '関わる異変'), h('select', { id: 'fate-incident', onchange: (e) => pickIncident(e.target.value) }, incidentOptions(incidents))) : null,
     ],
     actions: fateActions,
@@ -201,11 +225,16 @@ function renderFate() {
 function fateActions(spent, special) {
   const blank = isBlank() || state.isSample;
   const canMerge = !blank && !isPlayed();
-  return h('div', { class: 'fate-bar' },
-    h('p', {}, special ? [`選んだ${special} `, h('b', { class: 'num' }, spent), ` / ${state.data.core.creation.reincarnationLimit}pt`] : ''),
-    h('div', { class: 'row-actions' },
-      canMerge ? h('button', { type: 'button', class: 'btn primary', id: 'fate-merge', onclick: () => applyFate(false) }, 'いまの登録票に写す') : null,
-      h('button', { type: 'button', class: `btn${canMerge ? '' : ' primary'}`, id: 'fate-new', onclick: () => applyFate(true) }, blank ? 'この運命で作る' : 'この運命で新しく作る')));
+  const bare = !!special && !state.fate.picked.length; // 引いた候補を見ないまま進まないように、選ぶまでは候補へ送る
+  const btn = (id, label, onclick, primary) => h('button', { type: 'button', class: `btn${primary ? ' primary' : ''}`, id, onclick }, label);
+  return nextBar('fate-bar', {
+    text: special ? `選んだ${special} ${spent} / ${state.data.core.creation.reincarnationLimit}pt` : 'この運命で、登録票を作れます。',
+    buttons: [
+      bare ? btn('fate-pick', `${special}を選ぶ ↓`, () => { bringTo($('#fate-cheats')); $('.cheat input:not(:disabled)').focus({ preventScroll: true, focusVisible: true }); }, true) : null,
+      canMerge ? btn('fate-merge', 'いまの登録票に写す', () => applyFate(false), !bare) : null,
+      btn('fate-new', canMerge ? '新しく作る' : bare ? '選ばずに作る' : 'この運命で作る', () => applyFate(true), !bare && !canMerge),
+    ],
+  });
 }
 
 export async function toggleFate(open = !state.fate.open) {
@@ -244,6 +273,7 @@ async function applyFate(fresh) {
   state.tab = 'origin';
   state.fate.open = false;
   state.start = null;
+  state.byHand = false;
   renderFate();
   commit();
   showTop(`「${r.method.name}／${r.race.name}／${r.job.name}」の運命を登録票に写しました。${added.length ? `必要な「${added.join('、')}」も加えました。` : ''}`);
@@ -264,18 +294,22 @@ function renderWorldField() {
   const re = w.reincarnation ?? {};
   const types = allowedOrigins(state.data, w).map((o) => o.name).join('・');
   $('#world-hint').textContent = `${w.genre}。${re.arrivals === false ? '転生者の来ない世界。' : re.fromWorlds ? `${String(re.fromWorlds).startsWith('転生者') ? '' : '転生者は'}${re.fromWorlds}` : ''}選べる転生のしかた：${types}`;
-  $('#world-empty').hidden = !state.noScenario;
+  $('#world-seen').replaceChildren(...seenWorld());
+  $('#world-empty').replaceChildren(...(state.noScenario ? ['この世界のシナリオは、まだありません。この人を保存したあとでも作れます。', h('button', { type: 'button', class: 'btn small', id: 'btn-make-scenario', onclick: () => makeScenario() }, 'シナリオを作る')] : []));
   const list = incidentsOf(w);
   $('#incident-field').hidden = !list.length;
   $('#f-incident').replaceChildren(...incidentOptions(list));
   $('#incident-hint').textContent = list.find((x) => x.id === state.ch.incident)?.summary ?? 'この世界で起こる出来事です。選ぶと、転生ガチャとAIの考える内容がそれに合ったものになります。別の異変のシナリオでも使えます。';
 }
 
+export const makeScenario = () => newScenarioFor({ worldId: state.world.id });
+
 let draftTimer = null;
 function saveDraft() {
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => {
-    try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ ch: state.ch, isSample: state.isSample })); } catch { /* 下書きは任意 */ }
+    const { ch, isSample, base, chose, byHand } = state;
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ ch, isSample, base, chose, byHand })); } catch { /* 下書きは任意 */ }
   }, 400);
 }
 
@@ -289,6 +323,7 @@ export function commit({ panel = true } = {}) {
     renderGuide();
     if (panel) renderPanel();
     renderBadges();
+    if (state.ai.plan.result?.asking) renderProposal(); // 反映するか聞いている間に直した分も、減るものに数える
   });
   syncJson();
 }
@@ -376,7 +411,7 @@ export function renderPanel() {
   }
   $('#panel').setAttribute('aria-labelledby', `tab-${state.tab}`);
   const fn = { origin: panelOrigin, attrs: panelAttrs, skills: panelSkills, traits: panelTraits, reinc: panelReinc, gear: panelGear, records: panelRecords }[state.tab];
-  hold(() => $('#panel').replaceChildren(...[pointsBand(), ...fn()].filter((n) => n !== null && n !== undefined && n !== false)));
+  hold(() => $('#panel').replaceChildren(...[panelNote(), ...fn()].filter((n) => n !== null && n !== undefined && n !== false)));
 }
 
 const tabs = () => [...document.querySelectorAll('#tabs .tab')];
@@ -402,14 +437,15 @@ function moveTab(ev) {
 /** 開いた人に、はじめに見せる欄。使えるポイントがあれば使う所、冒険から帰った人なら冒険の記録。 */
 export const nextTab = () => (pointBreakdown(state.rules, state.ch).unspent > 0 ? 'skills' : state.ch.chronicle?.length ? 'records' : 'origin');
 
-/** 使えるポイントの帯。冒険でもらったポイントや、使いに来たポイントの行き先を示す。 */
-function pointsBand() {
+/** 欄の頭の知らせ。ポイントを使いに来た直後は何に使えるかを、冒険の途中の人には直した分がいつから効くかを書く。 */
+function panelNote() {
   const left = pointBreakdown(state.rules, state.ch).unspent;
-  if (left <= 0 || !(isPlayed() || state.points)) return null;
-  const to = (label, tab) => h('button', { type: 'button', class: 'btn small', disabled: state.tab === tab, onclick: () => goPanel({ tab }) }, label);
-  return h('div', { class: 'points-band' },
-    h('p', {}, '使えるポイント ', h('b', { class: 'num' }, left)),
-    h('div', { class: 'row-actions' }, to('能力値', 'attrs'), to('技能', 'skills'), to('特徴・欠点', 'traits')));
+  const trip = !['origin', 'records'].includes(state.tab) && tripOf(state.ch);
+  const points = state.points && left > 0;
+  if (!points && !trip) return null;
+  return h('p', { class: 'panel-note' },
+    points ? [`${isPlayed() ? '成長ポイント' : 'ポイント'}が${left}あります。能力値・技能・特徴に使えます。`] : null,
+    trip ? `いまは『${trip.title}』の途中なので、ここで直した分は次の冒険から効きます。` : null);
 }
 
 /** ほかのタブの中身へ移る。移った先の先頭が見える位置まで動かす。 */
@@ -555,20 +591,21 @@ export function isBlank(ch = state.ch) {
 }
 
 const savedOne = () => (state.ch.id ? state.library.find((c) => c.id === state.ch.id) : null);
+/** 自分で直した分を数えるもと。 */
+const baseOf = (saved) => state.base ?? saved;
 
 /** 開いている登録票に、保存していないものがあるか。'new'：まだ一度も保存していない人　'edit'：保存した人の手直し　''：ない。 */
 export function dirty() {
   const { ch } = state;
   if (!ch || state.isSample) return '';
   const saved = savedOne();
-  if (saved) return isEdited(saved) ? 'edit' : '';
+  if (saved) return isEdited(baseOf(saved)) ? 'edit' : '';
   return isBlank(ch) || (ch.id && !state.libraryReady) ? '' : 'new';
 }
 
-/** 開いている登録票に、まだ保存していない手直しがあるか。saved は保存先のもの（冒険から戻った分は、手直しに数えない）。 */
+/** 開いている登録票に、まだ保存していない手直しがあるか。saved は、開いたときに保存してあったもの（冒険から戻った分は、手直しに数えない）。 */
 function isEdited(saved) {
-  const edit = state.recordEdit && state.ch.chronicle?.find((r) => r.sid === state.recordEdit.sid);
-  if (edit && JSON.stringify(state.recordEdit.draft) !== JSON.stringify(draftOf(edit))) return true; // 冒険の記録を書き直している途中
+  if (isRewritten(state.ch, state.recordEdit)) return true; // 冒険の記録を書き直している途中
   // なくなった世界や異変を、アプリが自動で置き換えた分も、手直しに数えない
   const moved = state.lostWorld && (saved.worldId ?? DEFAULT_WORLD) === state.lostWorld;
   const same = moved ? { worldId: state.ch.worldId, incident: state.ch.incident } : state.ch.incident || incidentsOf(state.world).some((x) => x.id === saved.incident) ? {} : { incident: state.ch.incident };
@@ -577,8 +614,12 @@ function isEdited(saved) {
 
 /** 保存せずに離れると消えるもの。新しい人は書いたもの全部、保存した人は手直しした分。 */
 function lostOf() {
-  const { ch } = state;
-  const saved = savedOne();
+  const list = changesOf(state.ch, baseOf(savedOne()));
+  return state.ch.id && list.length ? [`${list.join('、')}の手直し`.replace('の手直しの手直し', 'の手直し')] : list;
+}
+
+/** saved から ch までに変わった所を、短い文の列にする。saved がなければ、書いたもの全部。 */
+function changesOf(ch, saved) {
   const old = normalize(structuredClone(saved ?? blankCharacter()));
   const differ = (a, b) => JSON.stringify(plain({ x: a })) !== JSON.stringify(plain({ x: b }));
   const count = (now, was) => now.filter((x) => !was.some((y) => !differ(x, y))).length + (saved ? was.filter((x) => !now.some((y) => y.id === x.id)).length : 0);
@@ -590,14 +631,14 @@ function lostOf() {
   const attrs = state.data.core.attributes.filter((a) => ch.attributes[a.id] !== old.attributes[a.id]).map((a) => `${a.name}${saved ? `${old.attributes[a.id]}→` : ''}${ch.attributes[a.id]}`);
   const list = [
     [differ(ch.name.trim(), old.name.trim()) && '名前', differ(ch.concept.trim(), old.concept.trim()) && '人物像'].filter(Boolean).join('と'),
-    saved && ch.worldId !== old.worldId ? `世界（「${state.world.title}」に変えた）` : '',
+    saved && ch.worldId !== old.worldId ? `世界（「${state.worldList.find((w) => w.id === ch.worldId)?.title ?? state.world.title}」に変えた）` : '',
     fields || differ(ch.origin.type, old.origin.type) || differ(ch.origin.fate, old.origin.fate) ? `経緯${fields ? `の${fields}つの欄` : ''}` : '',
     attrs.length ? `能力値（${attrs.join('、')}）` : '',
     numbers.join('、'),
     differ(ch.equipment, old.equipment) ? '持ち物' : '',
-    state.recordEdit || differ(ch.chronicle, old.chronicle) ? '冒険の記録の手直し' : '',
+    (ch === state.ch && isRewritten(ch, state.recordEdit)) || differ(ch.chronicle, old.chronicle) ? '冒険の記録の手直し' : '',
   ].filter(Boolean);
-  return saved && list.length ? [`${list.join('、')}の手直し`.replace('の手直しの手直し', 'の手直し')] : list;
+  return list;
 }
 
 /** いまの登録票を離れてよいか。保存していないものがあれば、消えるものを見せて選んでもらう。next はこれからすること。 */
@@ -609,8 +650,12 @@ export async function leaveSheet(next) {
 // ---------- 開く・保存する ----------
 
 let loads = 0;
-/** 登録票に人を開く。chosen は、その人を自分で選んで開いたとき（世界の選択もその人に合わせる）。 */
-export async function loadCharacter(ch, { sample = false, start = null, chosen = false } = {}) {
+/**
+ * 登録票に人を開く。
+ *   chosen：その人を自分で選んで開いた（世界の選択もその人に合わせる）　chose：世界を先に決めてある　byHand：白紙から自分で書く
+ *   base：手直しを数えるもと（省くと、いま保存してあるもの）　keep：同じ人の中身だけを入れ替える（見ている欄はそのまま）
+ */
+export async function loadCharacter(ch, { sample = false, start = null, chosen = false, chose = false, byHand = false, base = null, keep = false } = {}) {
   const mine = ++loads;
   stopAi(); // 前のキャラクターについてAIに頼んだものは、ここで止める
   const worldId = ch.worldId ?? DEFAULT_WORLD;
@@ -619,7 +664,12 @@ export async function loadCharacter(ch, { sample = false, start = null, chosen =
   state.ch = normalize(structuredClone(ch));
   state.ch.worldId = state.world.id;
   keepIncident();
-  Object.assign(state, { isSample: sample, sampleText: sample ? textOf(state.ch) : '', start, step: null, points: false, tab: 'origin', savedAt: '', recordEdit: null, gearGroup: '', gearQuery: '', allKits: false, ai: blankAi() });
+  const from = state.ch.id ? base ?? savedOne() : null;
+  Object.assign(state, { isSample: sample, sampleText: sample ? textOf(state.ch) : '', start, step: null, savedAt: '', recordEdit: null, chose, byHand, base: from ? structuredClone(from) : null, ai: blankAi() });
+  if (!keep) {
+    Object.assign(state, { points: false, tab: 'origin', gearGroup: '', gearQuery: '', allKits: false });
+    lists.resetFilters?.(); // 前の人を探していた言葉や分類を残さない
+  }
   state.fate = blankFate();
   $('#f-name').value = state.ch.name;
   $('#f-concept').value = state.ch.concept;
@@ -641,10 +691,10 @@ function foldBasics() {
 }
 
 /** 白紙の登録票を開く。世界は、選んでいる世界（なければ、はじめの世界）。 */
-export async function openBlank({ worldId = null, incident = '', start = null } = {}) {
+export async function openBlank({ worldId = null, incident = '', start = null, chose = false, byHand = false } = {}) {
   await useWorld(worldId ?? chosenWorld() ?? DEFAULT_WORLD);
   state.lostWorld = null; // 選んでいた世界がなくなっていても、白紙なら知らせるほどのことはない
-  await loadCharacter({ ...blankCharacter(), incident }, { start });
+  await loadCharacter({ ...blankCharacter(), incident }, { start, chose, byHand });
 }
 
 /** 見本のキャラクターを開く。 */
@@ -666,14 +716,22 @@ export async function save() {
   state.saving = true;
   renderSave();
   try {
-    if (state.ch.id) catchUp(await state.store.characters.list());
+    const was = state.ch.id ? (await state.store.characters.list()).find((c) => c.id === state.ch.id) : null;
+    if (was) {
+      await catchUp([was]);
+      if (isMoved(was) && !(await mayOverwrite(was))) return false;
+    }
+    finishEdit(state.ch, state);
     const { ch } = state;
     const saved = await state.store.characters.save(structuredClone(ch));
     ch.id = saved.id;
+    if (was) replaced.add(`${was.id} ${was.updatedAt}`);
     // 一覧が届くのを待たずに、保存したことを画面に出す
-    state.library = [{ ...structuredClone(ch), updatedAt: saved.updatedAt ?? new Date().toISOString() }, ...state.library.filter((c) => c.id !== saved.id)];
+    state.base = { ...structuredClone(ch), updatedAt: saved.updatedAt ?? new Date().toISOString() };
+    state.library = [structuredClone(state.base), ...state.library.filter((c) => c.id !== saved.id)];
     state.isSample = false;
     state.start = null;
+    state.points = false;
     state.savedAt = new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
     state.step = { now: 3, saved: true, open: 3 }; // 保存した人の紹介と「冒険に出る」を、そのまま見せておく
     markOpened(saved.id);
@@ -693,11 +751,26 @@ export async function save() {
   }
 }
 
-/** 開いているキャラクターが冒険から帰っていたら、持ち物・お金・成長ポイント・記録を取り込む。書きかけの欄は残す。 */
-function catchUp(list) {
+const replaced = new Set(); // この端末で上書きした、前の版（「id 時刻」）。保存のあとに遅れて届いても、新しいものと取り違えない
+
+/** 保存先が、開いたときから変わっているか。冒険の結果が入っただけなら、数えない。 */
+const isMoved = (saved) => !!state.base && textOf(takeNews(state.base, saved)) !== textOf(takeNews(saved, saved));
+
+/**
+ * 保存先が新しくなっていたら、画面に入れる。入れたものを返す（'other'：別の端末で直した分　'news'：冒険の結果　''：なし）。
+ * 自分で直していなければ丸ごと入れ替える。直していれば、冒険から帰った分（持ち物・お金・成長ポイント・記録）だけを取り込み、書きかけは残す。
+ */
+async function catchUp(list) {
   const saved = state.ch?.id && list.find((c) => c.id === state.ch.id);
-  if (!saved || !hasNews(state.ch, saved)) return false;
+  if (!saved || replaced.has(`${saved.id} ${saved.updatedAt}`)) return '';
+  state.base ??= structuredClone(saved);
+  if (isMoved(saved) && !isEdited(state.base)) {
+    await loadCharacter(saved, { base: saved, keep: true });
+    return 'other';
+  }
+  if (!hasNews(state.ch, saved)) return '';
   const first = !isPlayed();
+  state.base = takeNews(state.base, saved);
   state.ch = normalize(takeNews(state.ch, saved));
   if (first) foldBasics();
   // 冒険の前に考えてもらった配分は、もう当てはまらない
@@ -706,7 +779,18 @@ function catchUp(list) {
   renderFate();
   renderProposal();
   commit();
-  return true;
+  return 'news';
+}
+
+/** 自分でも別の端末でも直していたとき、どちらを残すかを選んでもらう。こちらを保存してよければ true。 */
+async function mayOverwrite(saved) {
+  const pick = await askChoice({
+    title: `「${nameOf(saved)}」は、別の端末で変更されています`,
+    body: [`別の端末で変わった所：${changesOf(normalize(structuredClone(saved)), state.base).join('、')}`, `こちらで直した所：${changesOf(state.ch, state.base).join('、')}`, '選ばなかったほうの直しは、残りません。'],
+    options: [{ id: 'mine', label: 'こちらで上書きする' }, { id: 'open', label: '保存されているほうを開く' }],
+  });
+  if (pick === 'open') { await loadCharacter(saved, { base: saved, keep: true }); setStatus(`保存されている「${nameOf(saved)}」を開きました。`); }
+  return pick === 'mine';
 }
 
 function syncJson() {
@@ -753,9 +837,10 @@ async function prepare() {
   wire();
   const draft = readDraft();
   if (!draft?.ch) { await openFirst(); return; }
-  await loadCharacter(draft.ch);
+  const { chose = false, byHand = false } = draft;
+  await loadCharacter(draft.ch, { base: draft.base, chose, byHand });
   if (state.ch.id && library && !dirty()) { await loadCharacter(savedOne()); return; }
-  if (isBlank()) { if (library?.length) await openFirst(); else await openBlank({ start: {} }); return; }
+  if (isBlank()) { if (library?.length) await openFirst(); else await openBlank({ worldId: chose ? state.ch.worldId : null, start: {}, chose }); return; }
   // 見本を開いたままにしていた人は、見本ではなく自分の人か「はじめ方」から始める
   if (draft.isSample && textOf(state.ch) === await readSample().then(textOf, () => '')) await openFirst();
 }
@@ -778,6 +863,7 @@ function wire() {
   $('#btn-new').addEventListener('click', askNew);
   $('#btn-library').addEventListener('click', () => toggleLibrary());
   $('#btn-library-close').addEventListener('click', () => toggleLibrary(false));
+  $('#btn-remove').addEventListener('click', () => askRemove(savedOne(), $('#btn-remove')));
   wireSave();
   wireGuide();
   $('#btn-copy').addEventListener('click', async () => {
@@ -820,10 +906,11 @@ function watchLibrary() {
     ? 'あなたのアカウントに保存しています。ほかの参加者からは見えません。'
     : 'この端末のブラウザにだけ保存しています。別の端末からは開けません。';
   store.characters.watch(
-    (list) => {
+    async (list) => {
       state.library = list;
       state.libraryReady = true;
-      if (catchUp(list)) setStatus(`「${nameOf(state.ch)}」の冒険の結果を取り込みました。`);
+      const got = state.saving ? '' : await catchUp(list); // 保存の途中なら、保存のほうで確かめている
+      if (got) setStatus(got === 'news' ? `「${nameOf(state.ch)}」の冒険の結果を取り込みました。` : `「${nameOf(state.ch)}」は別の端末で直してあったので、新しいほうに入れ替えました。`);
       renderSave();
       renderLibrary();
     },
@@ -855,20 +942,39 @@ async function refreshWorlds() {
 export async function showCreate() {
   await booted;
   if (!state.ch) return;
+  if (state.table && !state.table.open()) leaveTable();
   await refreshWorlds();
+  countScenarios();
+  refreshTrips();
   renderLibrary();
-  // まだ何も書いていなければ、ほかの画面で選んだ世界に合わせる
+  // まだ世界を決めておらず、何も書いていなければ、ほかの画面で選んだ世界に合わせる。引いた運命や、AIの仕事は残す
   const want = chosenWorld();
-  if (isBlank() && want && want !== state.ch.worldId && state.worldList.some((w) => w.id === want)) await openBlank({ worldId: want, start: state.start });
+  if (!state.chose && isBlank() && !aiBusy() && !state.fate.draw && want && want !== state.ch.worldId && state.worldList.some((w) => w.id === want)) await applyWorld(want);
 }
 
-/** この世界で遊ぶ人を、新しく作り始める。 */
-export async function createFor(world) {
+/** 卓に加わる人を作るのをやめる（戻った、卓を離れた）。 */
+function leaveTable() {
+  state.table = null;
+  $('#back-table')?.remove();
+}
+/** いま開いている人が、来たときの卓の世界の人か。 */
+export const joining = () => (state.table && state.ch.worldId === state.table.worldId ? state.table : null);
+/** 卓に戻り、いま保存した人を選んだ状態にする。 */
+export function joinTable() {
+  const { back } = state.table;
+  leaveTable();
+  back(state.ch.id);
+}
+
+/** この世界で遊ぶ人を、新しく作り始める。table は、卓から来たとき { title, open(), back(id) }。 */
+export async function createFor(world, table = null) {
   await booted;
   await refreshWorlds();
+  state.table = table && { ...table, worldId: world.id };
+  renderSummary();
   if (!(await leaveSheet('新しく作る'))) return;
   // 卓の世界なら、そこで起きている異変に関わる人として作り始める
-  await openBlank({ worldId: world.id, incident: world.activeIncidents?.[0]?.id ?? '', start: { world: world.title } });
+  await openBlank({ worldId: world.id, incident: world.activeIncidents?.[0]?.id ?? '', start: { world: world.title }, chose: true });
   chooseWorld(world.id);
   showTop();
 }
@@ -878,10 +984,8 @@ export async function startCreate(how) {
   await booted;
   if (!(await leaveSheet('新しく作る'))) return;
   toggleLibrary(false);
-  await openBlank();
-  if (how === 'gacha') { await toggleFate(true); return; }
-  showTop();
-  $('#f-name').focus({ preventScroll: true });
+  await openBlank({ byHand: how === 'blank' });
+  if (how === 'gacha') await toggleFate(true); else showNameFields();
 }
 
 /** 開いている登録票に、保存していない変更があれば { id, name }。なければ null。id が null なら、まだ一度も保存していない人。 */
@@ -903,7 +1007,7 @@ export async function openCharacter(id, { tab = null } = {}) {
   const ch = list.find((c) => c.id === id);
   if (!ch) { setStatus('そのキャラクターは見つかりません。削除したのかもしれません。', true); return false; }
   state.library = list;
-  if (state.ch.id === id) catchUp(list); else {
+  if (state.ch.id === id) { await catchUp(list); lists.resetFilters?.(); } else {
     if (!(await leaveSheet(nextTo(ch, '開く')))) return false;
     await loadCharacter(ch, { chosen: true });
   }
@@ -914,7 +1018,7 @@ export async function openCharacter(id, { tab = null } = {}) {
   const to = tab ?? nextTab();
   goPanel({ tab: to });
   if (to === 'origin') showTop();
-  setStatus(left > 0 ? `「${nameOf(state.ch)}」を開きました。使えるポイントが${left}あります。技能や能力値に使って、保存してください。` : `「${nameOf(state.ch)}」を開きました。`);
+  setStatus(`「${nameOf(state.ch)}」を開きました。`);
   return true;
 }
 

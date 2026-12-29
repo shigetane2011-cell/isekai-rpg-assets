@@ -4,7 +4,7 @@ import { wide, focus, thumbImg, methodArt, CHEAT_ART } from '../art.mjs';
 import { fateOptions, fateList, drawFate, chooseFate, redrawFate, fitFate, describeFate, fateRecord, fateTotal, looksModern } from '../../engine/fate.mjs';
 import { traitCost } from '../../engine/points.mjs';
 
-export const blankFate = () => ({ open: false, seed: '', typeId: '', modern: null, draw: null, picked: [], fresh: null, unfolded: [] });
+export const blankFate = () => ({ open: false, seed: '', typeId: '', modern: null, draw: null, drawn: '', picked: [], fresh: null, unfolded: [] });
 
 const randomSeed = () => String(Math.floor(Math.random() * 1e8)).padStart(8, '0');
 /** 言葉を入れずに引いたときの番号か。 */
@@ -20,6 +20,7 @@ export function refitFate(f, env) {
   const allowed = env.world?.reincarnation?.allowedOrigins;
   if (f.typeId && allowed && !allowed.includes(f.typeId)) f.typeId = '';
   f.modern = null;
+  f.drawn = '';
   if (!f.draw) return;
   f.draw = fitFate(optsOf(f, env), f.draw);
   f.picked = f.picked.filter((id) => f.draw.cheats.includes(id));
@@ -33,7 +34,7 @@ export function fateResult(f, env) {
 }
 
 /**
- * f は blankFate() の状態、env は { template, data, rules, world }。
+ * f は blankFate() の状態、env は { template, data, rules, world, total }。total は、この人の持ち点の合計。
  *   render()：描き直す　drawn()：引いたあと、結果の頭を見せる　close()：閉じる　places：世界と異変を選ぶ欄
  *   actions(spent, special)：結果に付ける、使い道の帯。spent は選んだ合計、special は「転生技能」か「覚醒スキル」（引けない人は null）
  */
@@ -43,18 +44,17 @@ export function fatePanel(f, env, { render, drawn, close, places, actions }) {
   const seed = h('input', { id: 'fate-seed', value: f.seed, maxlength: 60, autocomplete: 'off', placeholder: '例：運命、猫、2026' });
   const draw = (word) => {
     const before = JSON.stringify(f.draw);
-    f.seed = word;
+    f.seed = f.drawn = word;
     f.draw = drawFate(opts, word || randomSeed());
     f.picked = [];
     f.fresh = 'all';
     render();
     drawn();
-    if (JSON.stringify(f.draw) === before) notify('同じ言葉なので、同じ結果です。変えたいときは、言葉を書き換えるか「おまかせで引く」を押してください。');
+    if (JSON.stringify(f.draw) === before) notify('同じ言葉なので、同じ結果です。変えたいときは、言葉を書き換えるか「もう一度引く」を押してください。');
   };
-  const random = h('button', { type: 'button', class: 'btn', id: 'fate-random', onclick: () => draw('') }, 'おまかせで引く');
-  const byWord = h('button', { type: 'button', class: 'btn', id: 'fate-draw', onclick: () => draw(seed.value.trim()) }, 'この言葉で引く');
-  // 引く前は、言葉を書いたかどうかで、次に押すほうを青くする
-  const mark = () => { random.classList.toggle('primary', !f.draw && !seed.value.trim()); byWord.classList.toggle('primary', !f.draw && !!seed.value.trim()); };
+  // 引くボタンは1つ。言葉があればその言葉で、なければおまかせで引く。引いたあとは、言葉を書き換えたときと、結果に手を入れたときだけ出す
+  const pull = h('button', { type: 'button', class: `btn${f.draw ? '' : ' primary'}`, id: 'fate-draw', onclick: () => draw(seed.value.trim()) });
+  const mark = () => { const word = seed.value.trim(); pull.textContent = word ? 'この言葉で引く' : 'おまかせで引く'; pull.hidden = !!f.draw && (!word || word === f.drawn); };
   mark();
   seed.addEventListener('input', () => { f.seed = seed.value; mark(); });
   seed.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); draw(seed.value.trim()); } });
@@ -63,6 +63,7 @@ export function fatePanel(f, env, { render, drawn, close, places, actions }) {
     data.origins.origins.filter((o) => !allowed || allowed.includes(o.id)).map((o) => h('option', { value: o.id, selected: f.typeId === o.id }, o.name)));
   type.addEventListener('change', () => {
     f.typeId = type.value;
+    f.drawn = '';
     if (f.draw) { f.draw = fitFate(optsOf(f, env), f.draw); f.picked = f.picked.filter((id) => f.draw.cheats.includes(id)); f.fresh = 'all'; }
     render();
   });
@@ -79,7 +80,7 @@ export function fatePanel(f, env, { render, drawn, close, places, actions }) {
         places,
         h('div', { class: 'field' }, h('label', { for: 'fate-type' }, '転生のしかた'), type)),
       h('label', { class: 'check', for: 'fate-modern' }, modern, '境遇を現代の言い方にする'),
-      h('div', { class: 'row-actions' }, random, byWord)),
+      h('div', { class: 'row-actions' }, pull)),
     f.draw ? h('div', { class: 'sec', id: 'fate-result' }, resultCards(f, env, opts, { render, again: () => draw('') })) : null,
     f.draw ? actions(sumOf(f, env), f.draw.cheats.length ? specialOf(env, describeFate(opts, f.draw)) : null) : null,
   ];
@@ -98,6 +99,7 @@ function resultCards(f, env, opts, { render, again }) {
   const deal = (axis) => (fresh === 'all' || fresh === axis ? ' deal' : '');
   const change = (next, axis) => {
     f.draw = next;
+    f.drawn = '';
     f.picked = f.picked.filter((id) => next.cheats.includes(id));
     f.fresh = axis;
     render();
@@ -153,9 +155,9 @@ function resultCards(f, env, opts, { render, again }) {
     h('div', { class: 'gacha-head' }, h('h2', {}, fateTitle(fate.seed)), h('button', { type: 'button', class: 'btn small', id: 'fate-again', onclick: again }, 'もう一度引く')),
     isNumber(fate.seed) || fate.changed.length ? h('p', { class: 'hint' }, [isNumber(fate.seed) ? `番号 ${fate.seed}（「好きな言葉」にこの番号を入れると、同じ結果になります）` : null, fate.changed.length ? `引いた結果から変えた要素：${fate.changed.map((a) => LABEL[a] ?? `${special}の候補`).join('、')}` : null].filter(Boolean).join('　')) : null,
     h('div', { class: 'gacha-rows fate-rows' }, ['method', 'race', 'job'].map(card)),
-    d.cheats.length ? h('div', { class: 'gacha-head' }, h('h3', {}, `持って行く${special}を選ぶ`),
+    d.cheats.length ? h('div', { class: 'gacha-head', id: 'fate-cheats' }, h('h3', {}, `持って行く${special}を選ぶ`),
       h('button', { type: 'button', class: 'btn small', id: 'cheat-redraw', onclick: () => change(redrawFate(opts, fate, 'cheats'), 'cheats') }, '候補の5つを引き直す')) : h('p', { class: 'hint' }, '現地人は転生していないので、転生技能は引けません。'),
-    d.cheats.length ? h('p', { class: 'hint' }, `選んだ分だけポイントを使います。合計${limit}ptまで。1つも選ばなくてもかまいません。`) : null,
+    d.cheats.length ? h('p', { class: 'hint' }, `持ち点は全部で${env.total}pt。ここで使った残りで、能力や技能を取ります（${limit}ptまで）。`) : null,
     d.cheats.length ? h('div', { class: 'cheats' }, d.cheats.map(cheat)) : null,
   ];
 }

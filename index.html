@@ -38,7 +38,7 @@
       <p id="hero-lead"></p>
     </div>
     <div class="toolbar create-only">
-      <button class="btn" id="btn-library" aria-expanded="false" aria-controls="library-sec">ほかの人を開く</button>
+      <button class="btn" id="btn-library" aria-expanded="false" aria-controls="library-sec" hidden>保存したキャラクター</button>
       <button class="btn" id="btn-new">新しく作る</button>
     </div>
   </div>
@@ -74,7 +74,8 @@
             <label for="f-world">世界</label>
             <select id="f-world"></select>
             <p class="hint" id="world-hint"></p>
-            <p class="hint empty-world" id="world-empty" hidden>この世界のシナリオは、まだありません。遊ぶには、「シナリオ」の画面で先に作ってください。</p>
+            <p class="hint" id="world-seen"></p>
+            <p class="hint" id="world-empty"></p>
           </div>
           <div class="field" id="incident-field" hidden>
             <label for="f-incident">関わる異変</label>
@@ -115,6 +116,7 @@
             <button class="btn small" id="btn-import">この内容を読み込む</button>
           </div>
         </details>
+        <button class="btn small" id="btn-remove" hidden>このキャラクターを削除</button>
       </div>
     </main>
 
@@ -138,7 +140,7 @@
 <div class="dock create-only">
   <button type="button" class="dock-sum" id="dock-sum">
     <span class="sr">集計を見る。</span>
-    <span>残り <strong id="dock-points" class="num">0</strong> pt</span>
+    <span>持ち点 残り<strong id="dock-points" class="num">0</strong> / <span id="dock-total" class="num"></span></span>
     <span class="standing" id="dock-issues"></span>
   </button>
   <div id="dock-save"></div>

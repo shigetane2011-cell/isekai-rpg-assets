@@ -2,11 +2,12 @@
 import { validateCharacter, checkAs, skillValue, skillDef } from '../../engine/points.mjs';
 import { ledger, coins } from '../../engine/gear.mjs';
 import { h, $, askChoice, bringTo } from '../dom.mjs';
-import { playWith } from '../session/main.mjs';
+import { playWith, resumeAdventure } from '../session/main.mjs';
 import { capSkills, originDefOf } from './suggest.mjs';
+import { state, commit, hold, goPanel, isPlayed, dirty, isBlank, setStatus, specialWord, fmtSigned, joining, joinTable, makeScenario } from './main.mjs';
+import { PLENTY, aiBusy, fillOrigin, suggest, hasOwnWork, waiting } from './propose.mjs';
 import { leftIssue, placeToCut } from './lists.mjs';
-import { state, commit, hold, goPanel, isPlayed, dirty, isBlank, setStatus, specialWord, fmtSigned } from './main.mjs';
-import { PLENTY, aiBusy, fillOrigin, suggest, hasOwnWork } from './propose.mjs';
+import { tripOf } from './library.mjs';
 
 // ---------- 点検 ----------
 
@@ -34,7 +35,6 @@ export function evaluate() {
   if (ch.pointsDebt) warn(`呪いが解けて消えた欠点の分のポイントを、あと${ch.pointsDebt}返します。次にもらう成長ポイントが、先にそこへ回ります`);
   if (!ch.name.trim()) warn('名前がまだです', { field: 'f-name' });
   if (!ch.origin?.type) warn('転生のしかたを選んでいません', { tab: 'origin' });
-  if (r.breakdown.unspent > 0) warn(`ポイントが${r.breakdown.unspent}残っています`, { tab: 'skills', skillTag: 'all', ownedOnly: false, skillQuery: '' });
   return { ...r, issues, errors: issues.filter((x) => x.level === 'error').map((x) => x.text) };
 }
 
@@ -81,18 +81,31 @@ export function goIssue({ go }) {
 
 // ---------- できあがりの具合 ----------
 
-/** いま片づけることを1つだけ言う。[表示の色, 文]。 */
+/** いま片づけることを1つだけ言う。[表示の色, 文, 直す欄（あれば）]。 */
 export function standing(r) {
   const left = r.breakdown.unspent;
+  if (state.ai.plan.busy) return ['busy', 'AIが使い道を決めています'];
+  if (state.ai.origin.busy) return ['busy', 'AIが名前と経緯を考えています'];
   if (r.errors.length) return ['bad', `直す所が${r.errors.length}件あります`];
-  if (!state.ch.name.trim()) return ['warn', '名前がまだです'];
-  if (left >= PLENTY && !isPlayed()) return ['warn', `${left}pt残っています`];
+  if (!state.ch.name.trim()) return ['warn', '名前がまだです', { field: 'f-name' }];
+  if (left >= PLENTY && !isPlayed()) return ['warn', 'まだポイントを使えます', { tab: 'attrs' }];
   if (dirty()) return ['warn', '保存していません'];
-  return ['good', '出発できます'];
+  return ['good', onward(r).standing];
 }
 
-/** 冒険に出る。名前や能力がまだなら、先に決めるかを聞く。 */
-export async function depart() {
+/** 保存した人で、次にすること { label, run, text, standing }。直す所が残っていて進めないときは null。 */
+export function onward(r) {
+  const trip = tripOf(state.ch);
+  const table = joining();
+  if (trip && !table) return { label: '続きをする', run: () => resumeAdventure(trip), standing: `冒険の途中（『${trip.title}』）`, text: `『${trip.title}』の途中です。ここで直した分は、次の冒険から効きます。` };
+  if (r.errors.length) return null;
+  if (table) return { label: '卓に戻って加わる', run: depart, standing: '卓に加われます', text: `この人で「${table.title}」に加われます。` };
+  if (state.noScenario) return { label: 'この世界のシナリオを作る', run: makeScenario, standing: 'あとはシナリオだけです', text: 'この世界のシナリオができれば、この人で冒険に出られます。' };
+  return { label: '冒険に出る', run: depart, standing: '出発できます', text: 'この人で冒険に出られます。' };
+}
+
+/** 冒険に出る（卓から来ていれば、卓に戻る）。名前や能力がまだなら、先に決めるかを聞く。 */
+async function depart() {
   const r = evaluate();
   const left = r.breakdown.unspent;
   const named = !!state.ch.name.trim();
@@ -100,10 +113,10 @@ export async function depart() {
     const ai = state.gm?.available !== false && !aiBusy();
     const pick = await askChoice({
       title: named ? `${left}pt残っています` : '名前がまだです',
-      body: named ? 'このままでも出発できますが、使っていないポイントの分だけ、できることが少なくなります。' : 'このままでも出発できますが、物語の中で名前を呼んでもらえません。',
+      body: named ? `このままでも${joining() ? '加われ' : '出発でき'}ますが、使っていないポイントの分だけ、できることが少なくなります。` : `このままでも${joining() ? '加われ' : '出発でき'}ますが、物語の中で名前を呼んでもらえません。`,
       options: [
         named ? { id: 'fix', label: ai ? (hasOwnWork() ? `残りの${left}ptを使ってもらう` : '能力と持ち物を決めてもらう') : '自分で使う', primary: true } : { id: 'fix', label: ai ? '名前と経緯を考えてもらう' : '名前を書く', primary: true },
-        { id: 'go', label: 'このまま冒険に出る' }],
+        { id: 'go', label: joining() ? 'このまま卓に戻る' : 'このまま冒険に出る' }],
     });
     if (pick === 'fix') {
       if (!ai) { if (named) goPanel({ tab: 'attrs' }); else goIssue({ go: { field: 'f-name' } }); return; }
@@ -113,12 +126,20 @@ export async function depart() {
     }
     if (pick !== 'go') return;
   }
-  await playWith({ characterId: state.ch.id });
+  if (joining()) joinTable(); else await playWith({ characterId: state.ch.id });
 }
 
 // ---------- 保存と出発のボタン ----------
 
-const inSight = new Set(); // 画面に見えている案内（はじめ方、手順の札）
+/** 登録票の下の端。狭い画面では、下の帯の上まで。 */
+export const floorOf = () => { const dock = $('.dock').getBoundingClientRect(); return dock.height ? dock.top : innerHeight; };
+
+/** 札や案の青いボタンが、上と下の帯に隠れずに見えているか。見えていれば、保存の行のほうは白にして、青を1つに絞る。 */
+function guided() {
+  const top = $('.bar').getBoundingClientRect().bottom;
+  const floor = floorOf();
+  return [...document.querySelectorAll(':is(#start, #steps, #proposal) .btn.primary')].some((el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= top && r.bottom <= floor; });
+}
 
 /** 保存の行は1つだけ作り、広い画面では集計のいちばん上、狭い画面では下の帯へ移す。 */
 export function wireSave() {
@@ -126,14 +147,19 @@ export function wireSave() {
   const place = () => $(narrow.matches ? '#dock-save' : '#save-home').append($('#save-row'));
   narrow.addEventListener('change', place);
   place();
-  $('#btn-depart').addEventListener('click', depart);
+  $('#btn-depart').addEventListener('click', () => onward(evaluate())?.run());
   $('#dock-sum').addEventListener('click', () => bringTo($('#summary')));
-  // 手順の札が見えている間は、そちらに青いボタンがあるので、保存は白にする
-  const watch = new IntersectionObserver((list) => {
-    for (const x of list) if (x.isIntersecting) inSight.add(x.target); else inSight.delete(x.target);
-    renderSave();
-  }, { rootMargin: '-90px 0px -70px 0px' }); // 上と下の帯に隠れた分は、見えていないと数える
-  for (const id of ['#start', '#steps']) watch.observe($(id));
+  // 画面を送ると、札の青いボタンが見えたり隠れたりする
+  let asked = 0;
+  const look = () => { asked ||= requestAnimationFrame(() => { asked = 0; if (!$('#view-create').hidden && state.ch) paintSave(); }); };
+  for (const type of ['scroll', 'resize']) addEventListener(type, look, { passive: true });
+}
+
+/** 保存の行のボタンのうち、いま押してほしいほうを青くする。 */
+function paintSave() {
+  const calm = aiBusy() || guided();
+  $('#btn-save').classList.toggle('primary', !!dirty() && !calm);
+  $('#btn-depart').classList.toggle('primary', !calm);
 }
 
 export function renderSave(r = null) {
@@ -141,16 +167,18 @@ export function renderSave(r = null) {
   r ??= evaluate();
   const unsaved = dirty();
   const saved = !!state.ch.id && !unsaved;
-  const guided = aiBusy() || [...inSight].some((el) => el.querySelector('.btn.primary'));
   const btn = $('#btn-save');
   btn.textContent = state.saving ? '保存しています…' : saved ? '保存済み' : '保存する';
   btn.disabled = state.saving || saved || isBlank();
-  btn.classList.toggle('primary', !!unsaved && !guided);
   const go = $('#btn-depart');
-  go.hidden = !saved || !!r.errors.length;
-  go.classList.toggle('primary', !guided);
-  const [kind, text] = standing(r);
-  for (const el of [$('#sum-standing'), $('#dock-issues')]) { el.textContent = text; el.className = `standing ${kind}`; }
+  const next = saved ? onward(r) : null;
+  go.hidden = !next;
+  if (next) go.textContent = next.label;
+  paintSave();
+  const [kind, text, place] = standing(r);
+  for (const el of [$('#sum-standing'), $('#dock-issues')]) el.className = `standing ${kind}`;
+  hold(() => $('#sum-standing').replaceChildren(place ? h('button', { type: 'button', class: 'text-link', id: 'btn-standing', onclick: () => goIssue({ go: place }) }, text) : text));
+  $('#dock-issues').textContent = text;
   $('#save-note').textContent = saved && state.savedAt ? `保存しました ${state.savedAt}` : '';
 }
 
@@ -168,11 +196,12 @@ export function renderSummary() {
   const type = originDefOf(state.data, ch.origin);
 
   $('#sum-name').textContent = ch.name || '名前なし';
-  $('#sum-who').textContent = [type?.name, state.world?.title].filter(Boolean).join('／');
+  $('#sum-who').textContent = [joining() ? `「${joining().title}」に加わる人` : '', type?.name, state.world?.title].filter(Boolean).join('／');
 
   const known = Object.entries(r.skillValues).filter(([id, v]) => v !== null && ch.skills[id] > 0).sort((x, y) => y[1] - x[1]);
   const top = known.slice(0, 6).map(([id, v]) => h('li', {}, h('span', {}, skillDef(rules, ch, id)?.name ?? id), h('span', { class: 'num' }, v)));
-  const issues = r.issues.map((x) => h('li', { class: x.level }, x.go ? h('button', { type: 'button', onclick: () => goIssue(x) }, x.text) : x.text));
+  const head = standing(r)[1]; // 頭に出ていることは、下で繰り返さない
+  const issues = r.issues.filter((x) => x.text !== head).map((x) => h('li', { class: x.level }, x.go ? h('button', { type: 'button', onclick: () => goIssue(x) }, x.text) : x.text));
   const overCap = !played && Object.values(r.skillValues).some((v) => v !== null && v > c.skillValueCap);
 
   // 内訳の行は、押すとその欄へ移る
@@ -183,11 +212,13 @@ export function renderSummary() {
     commit({ panel: false });
   });
   const at = ch.attributes;
+  const spare = !played && b.unspent > 0 && hasOwnWork() && !r.errors.length && state.gm?.available !== false; // 手で決めたあとの余りは、ここからでもAIに任せられる
   hold(() => $('#summary-body').replaceChildren(
     h('div', { class: 'sec' },
       h('div', { class: 'meter' },
         h('div', { class: 'big' }, h('span', {}, '残りポイント'), h('strong', { class: over ? 'over num' : 'num' }, b.unspent)),
         h('div', { class: 'bar' }, h('span', { class: over ? 'over' : '', style: `width:${pct}%` }))),
+      state.ai.plan.busy && state.ai.plan.from === 'sum' ? waiting('btn-stop-sum') : spare ? h('button', { type: 'button', class: 'btn small', id: 'btn-use-ai', disabled: aiBusy(), onclick: () => suggest({ rest: true, from: 'sum' }) }, `残りの${b.unspent}ptをAIに使ってもらう`) : null,
       h('details', { class: 'split', open: state.splitOpen, ontoggle: (e) => { state.splitOpen = e.target.open; } },
         h('summary', {}, '内訳', h('span', { class: 'meta' }, played ? `使用 ${b.spent} / ${b.total}` : `欠点 ${b.disadvantages} / ${c.disadvantageLimit}　${specialWord()} ${b.reincarnation} / ${c.reincarnationLimit}`)),
         h('table', { class: 'bd' }, h('tbody', {},
@@ -211,6 +242,8 @@ export function renderSummary() {
   ));
 
   $('#dock-points').textContent = b.unspent;
+  $('#dock-total').textContent = b.total;
+  $('#btn-remove').hidden = !state.library.some((x) => x.id === ch.id);
   $('#dock-points').classList.toggle('over', over);
   // 直す所のある欄は、タブに印を付ける
   const alerts = new Set(r.issues.filter((x) => x.level === 'error' && !x.text.startsWith('ポイントが')).map((x) => x.go?.tab));
