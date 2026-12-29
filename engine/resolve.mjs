@@ -25,9 +25,10 @@ const BOOSTABLE = ['no_roll', 'check', 'contest', 'attack', 'spell', 'move'];
 /** 賭けや商売で、1回に張れる銀貨の枚数。商売が育てば、張れる額も育つ（持っている分の半分まで）。 */
 export const stakeMax = (pc) => Math.min(pc.money ?? 0, Math.max(100, Math.floor((pc.money ?? 0) / 2)));
 /** 描写の中で動くお金の、1回の上限（銀貨の枚数）。earned は、判定に成功した番か。払うほうは、本人が払うと決めたときの分もあるので、持っている分の半分まで。 */
-export const moneyRoom = (pc, earned) => ({ in: earned ? Math.max(50, Math.floor((pc.money ?? 0) / 4)) : 20, out: Math.max(100, Math.floor((pc.money ?? 0) / 2)), back: 100 });
-/** 預けた・貸した自分のお金が返ったときの書き方。もうけではないので、受け取る上限とは別に数える。 */
-const BACK = /返(?:して|っ|す|し|却|金|済)|払い?戻|戻っ|戻し|預か|預け/;
+export const moneyRoom = (pc, earned) => ({ in: earned ? Math.max(50, Math.floor((pc.money ?? 0) / 4)) : 20, out: Math.max(100, Math.floor((pc.money ?? 0) / 2)) });
+/** 預けた・貸した自分のお金が返ったときの書き方。もうけではないので、受け取る上限とは別に、この枚数か、ふだんの上限の多いほうまで受け取れる。 */
+const BACK = /(?:預けた|貸した|立て替えた)(?:お?金|銀貨|分|代金)[^、。]*[返戻]|(?:預かり金|預り金|預け金|貸し金|保証金|敷金)[^、。]*[返戻]/;
+const BACK_MAX = 100;
 /** 判定に勝って、描写の中で手に入れられる品の、いちばん高い値段（銀貨の枚数）。 */
 const PRIZE_MAX = 150;
 /** 呪いを解こうとする判定の修正。 */
@@ -2135,14 +2136,21 @@ function settledFor(v, why, cash, names) {
 /** 「2日目の朝」のような、いまの時刻。 */
 export const clockOf = (s) => `${(s.day ?? 1) > 1 ? `${s.day}日目の` : ''}${s.time || '不明'}`;
 
-/** ai-gm.md 5章の表に従って、AIの提案した効果を検証して適用する。passed は、この行動で通った場所のid（そこで見つけた手がかりと、そこにいる人の変化も受け付ける）。secret は卓で仲間に隠れてした行動か、earned は判定に成功した行動か（お金を多めに受け取れる）。 */
-export function applyNarrationEffects(rules, s, effects, passed = [], { secret = false, earned = false } = {}) {
+/** 名前の一部が重なる場所。「ハルネの村」と「辺境の村ハルネ」のような書きちがいを見分ける。 */
+const akin = (s, name) => {
+  const parts = (x) => x.split(/[の・（(]/).filter((y) => y.length > 1);
+  return s.scenario.locations.find((l) => parts(l.name).some((x) => name.includes(x)) || parts(name).some((x) => l.name.includes(x)));
+};
+
+/** ai-gm.md 5章の表に従って、AIの提案した効果を検証して適用する。slept は、この行動の中で夜を明かしたか（通った場所の変化も、見ていない間のこととみなす）。passed は、この行動で通った場所のid（そこで見つけた手がかりと、そこにいる人の変化も受け付ける）。secret は卓で仲間に隠れてした行動か、earned は判定に成功した行動か（お金を多めに受け取れる）。 */
+export function applyNarrationEffects(rules, s, effects, passed = [], { secret = false, earned = false, slept = false } = {}) {
   const applied = [];
   const dropped = [];
   const found = [...s.scenario.locations.filter((l) => l.id === s.location || passed.includes(l.id)).flatMap((l) => l.clues ?? []).filter((c) => findable(s, c)), ...cluesHere(s), ...cluesToldOf(s)];
   const flagDefs = new Map((s.scenario.flags ?? []).map((f) => [f.id, f]));
   const present = new Map([...passed.flatMap((id) => npcsAt(s, id)), ...presentNpcs(s)].map((n) => [n.id, n]));
   const moneyLeft = moneyRoom(s.pc, earned);
+  moneyLeft.back = Math.max(BACK_MAX, moneyLeft.in);
   let prize = earned ? 1 : 0; // 判定に勝って手に入れた、値の張る品は、1回に1つ
   /** 受け取るPC。to がなければ行動した本人。ゆかりの品と、取り上げられていた品は、to がなくても元の持ち主へ返す。 */
   const owner = (e) => {
@@ -2165,7 +2173,7 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
     const e = stock && !stock.made ? { giveItem: stock.id, to: x.to, bought: true } : x;
     if (IMPROV_KEYS.some((k) => k in e)) {
       if (s.clash) { drop('対決の最中は使えない'); continue; }
-      const r = applyImprov(rules, s, e, turn, { to: taker(e), calm: !hasHostile(s), busy: hasHostile(s), secret, passed });
+      const r = applyImprov(rules, s, e, turn, { to: taker(e), calm: !hasHostile(s), busy: hasHostile(s), secret, passed: slept ? [] : passed });
       if (r.why) drop(r.why); else applied.push({ ...r.applied, ...(r.applied.giveItem || 'held' in r.applied ? to(e) : {}) });
       if (r.applied?.npcComes) for (const n of presentNpcs(s)) present.set(n.id, n);
       continue;
@@ -2285,15 +2293,27 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
       const rt = s.npcs[id];
       const at = e.to && !e.dead ? placeTo(s, { to: e.to }) : null; // 行き先が書いてあれば、そこへ移っただけ
       const went = !e.dead && typeof e.to === 'string' ? e.to.trim().slice(0, 30) : ''; // 作っていない場所の名前なら、控えに残すだけ
-      if (!present.has(id) && !(went && rt?.status === 'active')) { drop('この場にいないNPC'); continue; } // 離れた所にいる人も、居場所だけは動かせる
-      if (at && at === s.location && !present.has(id)) { rt.location = at; delete rt.unseen; rejoin(s, id); applied.push({ npcComes: id }); for (const n of presentNpcs(s)) present.set(n.id, n); continue; } // 一行のいる所へ来た
+      const far = !present.has(id);
+      if (far && !(went && ['active', 'gone'].includes(rt?.status))) { drop('この場にいないNPC'); continue; } // 離れた所にいる人も、居場所だけは動かせる
+      if (far && !at) {
+        if (npcDef(s, id).stays) { drop('その場所を離れない相手'); continue; }
+        const like = akin(s, went);
+        if (like) { drop(`「${like.name}」のことなら、その名前かidで書く。別の場所なら、まぎれない名前にする`); continue; }
+      }
+      if (far && at && rt.status === 'gone') { rt.status = 'active'; delete rt.left; delete rt.went; } // よそへ行っていた人が、戻った
+      if (far && at === s.location) { // 一行のいる所へ来た
+        rt.location = at; delete rt.unseen; if (rt.follows === false) delete rt.follows;
+        applied.push({ npcComes: id });
+        for (const n of presentNpcs(s)) present.set(n.id, n);
+        continue;
+      }
       if (e.dead && !earned && neededFoe(s, id)) { drop('手ごわい相手は、判定に勝たなければ倒せない'); continue; }
       if (rt.follows || !bound(s, id)) delete rt.follows; // 話の中で連れになった人は、ここで別れる。シナリオに同行の条件がある人は、また会えばついてくる
       if (e.dead) Object.assign(rt, { status: 'defeated', dead: true, hp: 0 });
       else if (at) rt.location = at;
       else Object.assign(rt, { status: 'gone', left: clockOf(s), ...(went ? { went } : {}) });
-      if (present.has(id)) delete rt.unseen; else rt.unseen = true; // 一行の見ていない所で動いた
-      applied.push({ npcLeaves: id, ...(e.dead ? { dead: true } : at ? { to: at } : {}), ...(present.has(id) ? {} : { afar: true }) });
+      if (far) rt.unseen = true; else delete rt.unseen; // 一行の見ていない所で動いた
+      applied.push({ npcLeaves: id, ...(e.dead ? { dead: true } : at ? { to: at } : {}), ...(far ? { afar: true } : {}) });
     } else if ('money' in e) {
       const why = typeof e.for === 'string' ? e.for.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
       const lane = e.money < 0 ? 'out' : BACK.test(why) ? 'back' : 'in';

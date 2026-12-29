@@ -274,8 +274,8 @@ export function install(s, made) {
 function bring(s, id, where) {
   const def = s.scenario.npcs.find((n) => n.id === id);
   const { went: _w, left: _l, unseen: _u, ...old } = s.npcs[id] ?? { hp: hpOf(def), attitude: def.attitude ?? 'neutral' };
+  if (old.follows === false) delete old.follows; // 待っている印は消す。来ただけでは、話の中で連れになった人も連れに戻さない（別れた相手が、自分の用事で来ることもある）
   s.npcs[id] = { ...old, location: where, status: 'active' };
-  rejoin(s, id); // 待たせていた人も、来たなら、また一緒に動く
 }
 
 /** 配下か、シナリオに書いてある同行の条件がそろっている人か。印がなくても、ついて歩く。 */

@@ -217,7 +217,8 @@ async function tell({ rules, data, gm, s, log, text, adj, res, gmTexts, old = 0,
 /** 描写の効果を検証して適用し、それで起きた出来事を次の描写へ回す。 */
 function settle(rules, s, res, effects, adj) {
   const earned = (res.steps ?? [{ adj, res }]).some(won);
-  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects, res.moved ? [res.from, ...(res.steps ?? []).map((x) => x.res.moved)] : [], { secret: isParty(s) && adj.visibility === 'actor', earned })
+  const slept = (res.steps ?? [{ adj, res }]).some((x) => x.adj.rest?.kind === 'night' && x.res.outcome === 'success');
+  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects, res.moved ? [res.from, ...(res.steps ?? []).map((x) => x.res.moved)] : [], { secret: isParty(s) && adj.visibility === 'actor', earned, slept })
     : { applied: [], dropped: effects.map((x) => ({ effect: x, why: res.rewound ? '時が巻き戻った' : 'PCが倒れている' })) };
   const last = res.steps?.at(-1).res ?? res; // 結論と判定の記録は、段ごとの結果から作る
   const after = { ...last, moved: null, defeated: eff.applied.filter((x) => x.dead).map((x) => x.npcLeaves), tamed: [] };
