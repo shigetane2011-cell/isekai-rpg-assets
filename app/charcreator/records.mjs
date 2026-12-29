@@ -11,7 +11,7 @@ export function recordsPanel({ ch, world, ui, commit, renderPanel, twoStep, note
   const rows = list.map((r, i) => {
     const editing = ui.recordEdit?.sid === r.sid ? ui.recordEdit : null;
     const del = h('button', { type: 'button', class: 'btn small', id: `rec-del-${i}` }, '消す');
-    del.addEventListener('click', () => twoStep(`rec-del-${r.sid}`, del, '消す', '本当に消す', () => { dropRecord(ch, r.sid); commit(); note('記録を消しました。「保存」を押すと確定します。'); }));
+    del.addEventListener('click', () => twoStep(`rec-del-${r.sid}`, del, '消す', '本当に消す', () => { dropRecord(ch, r.sid); commit(); note('記録を消しました。「保存する」を押すと確定します。'); }));
     return h('details', { class: 'chron-item', open: i === 0 || !!editing },
       h('summary', {}, recordTitle(r)),
       editing ? recordEditor(editing.draft, 'rec') : recordView(r),
@@ -21,7 +21,7 @@ export function recordsPanel({ ch, world, ui, commit, renderPanel, twoStep, note
             ch.chronicle = ch.chronicle.map((x) => (x.sid === r.sid ? { ...applyDraft(r, editing.draft), edited: new Date().toISOString() } : x));
             ui.recordEdit = null;
             commit();
-            note('記録を手直ししました。「保存」を押すと、次の冒険のGMに伝わります。');
+            note('記録を手直ししました。「保存する」を押すと、次の冒険のGMに伝わります。');
           } }, '手直しを終える'),
           h('button', { type: 'button', class: 'btn small', onclick: () => { ui.recordEdit = null; renderPanel(); } }, 'やめる')]
           : [h('button', { type: 'button', class: 'btn small', id: `rec-edit-${i}`, onclick: () => { ui.recordEdit = { sid: r.sid, draft: draftOf(r) }; renderPanel(); } }, '手直しする'), del]));

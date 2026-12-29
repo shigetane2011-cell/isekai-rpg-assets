@@ -123,7 +123,7 @@
     {
       "id": "other",
       "name": "その他",
-      "description": "上のどれにも当てはまらない経緯。自由に書く。",
+      "description": "ほかのどれにも当てはまらない経緯。自由に書く。",
       "examples": "夢の中だけこの世界にいる／何度も死に戻っている",
       "reincarnated": true,
       "specialSkills": true,

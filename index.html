@@ -38,68 +38,66 @@
       <p id="hero-lead"></p>
     </div>
     <div class="toolbar create-only">
-      <button class="btn primary" id="btn-save">保存</button>
-      <button class="btn" id="btn-fate" aria-expanded="false" aria-controls="fate-sec">転生ガチャ</button>
-      <button class="btn" id="btn-library" aria-expanded="false" aria-controls="library-sec">保存済み</button>
-      <button class="btn" id="btn-new">新規作成</button>
-      <span class="chip" id="storage-chip">保存先を確認中…</span>
+      <button class="btn" id="btn-library" aria-expanded="false" aria-controls="library-sec">ほかの人を開く</button>
+      <button class="btn" id="btn-new">新しく作る</button>
     </div>
   </div>
 </header>
 
 <div class="wrap">
   <div id="view-create" hidden>
-  <section class="sheet" id="library-sec" hidden>
+  <section class="sheet" id="library-sec" aria-label="保存したキャラクター" hidden>
     <div class="sec">
-      <h2>保存済みのキャラクター</h2>
+      <div class="gacha-head">
+        <h2>保存したキャラクター</h2>
+        <button class="btn small" id="btn-library-close">閉じる</button>
+      </div>
       <div class="library" id="library"><p class="empty">読み込み中…</p></div>
+      <p class="hint" id="storage-note"></p>
     </div>
   </section>
 
   <section class="sheet" id="fate-sec" aria-label="転生ガチャ" hidden></section>
 
+  <div id="sheet-top">
   <p class="status" id="status" role="status" aria-live="polite"></p>
+  <section class="sheet" id="start" aria-label="はじめ方" hidden></section>
 
-  <div class="layout">
+  <div class="layout" id="sheet">
     <main class="sheet">
-      <div class="sec">
-        <div class="notice" id="sample-notice" hidden>
-          <span>見本のキャラクター「ユウト」を表示しています。自分のキャラクターは、転生ガチャか「新規作成」で作れます。</span>
-          <span class="row-actions"><button class="btn small primary" id="btn-fate-2">転生ガチャで作る</button>
-          <button class="btn small" id="btn-dismiss-sample">見本のまま続ける</button></span>
+      <section id="steps" aria-label="作る手順" hidden></section>
+      <div id="proposal"></div>
+      <details id="basics" open>
+        <summary id="basics-line" hidden>世界・名前・人物像</summary>
+        <div class="sec">
+          <div class="field">
+            <label for="f-world">世界</label>
+            <select id="f-world"></select>
+            <p class="hint" id="world-hint"></p>
+            <p class="hint empty-world" id="world-empty" hidden>この世界のシナリオは、まだありません。遊ぶには、「シナリオ」の画面で先に作ってください。</p>
+          </div>
+          <div class="field" id="incident-field" hidden>
+            <label for="f-incident">関わる異変</label>
+            <select id="f-incident"></select>
+            <p class="hint" id="incident-hint"></p>
+          </div>
+          <div class="field">
+            <label for="f-name">名前</label>
+            <input id="f-name" autocomplete="off" maxlength="40" placeholder="例：ユウト">
+          </div>
+          <div class="field">
+            <label for="f-concept">人物像</label>
+            <textarea id="f-concept" maxlength="800" placeholder="例：臆病だが薬草には目がない。困っている人を見ると放っておけない。"></textarea>
+          </div>
         </div>
-        <div class="field">
-          <label for="f-world">世界</label>
-          <select id="f-world"></select>
-          <p class="hint" id="world-hint"></p>
-        </div>
-        <div class="field" id="incident-field" hidden>
-          <label for="f-incident">関わる異変</label>
-          <select id="f-incident"></select>
-          <p class="hint" id="incident-hint"></p>
-        </div>
-        <div class="field">
-          <label for="f-name">名前</label>
-          <input id="f-name" autocomplete="off" maxlength="40" placeholder="例：ユウト">
-        </div>
-        <div class="field">
-          <label for="f-concept">人物像</label>
-          <textarea id="f-concept" maxlength="800" placeholder="例：臆病だが薬草には目がない。困っている人を見ると放っておけない。"></textarea>
-        </div>
-        <div class="row-actions">
-          <button class="btn primary" id="btn-suggest">人物像と経緯から配分案を作る</button>
-          <button class="btn" id="btn-stop" hidden>中止</button>
-        </div>
-        <p class="hint" id="ai-hint">AIが設定に合うポイント配分を考えて、登録票に反映します。気に入らなければ、元の配分に戻せます。</p>
-        <div id="proposal"></div>
-      </div>
+      </details>
 
-      <nav class="tabs" role="tablist" aria-label="記入欄">
+      <nav class="tabs" id="tabs" role="tablist" aria-label="記入欄">
         <button class="tab" role="tab" id="tab-origin" data-tab="origin" aria-selected="true">経緯</button>
         <button class="tab" role="tab" id="tab-attrs" data-tab="attrs" aria-selected="false">能力値</button>
         <button class="tab" role="tab" id="tab-skills" data-tab="skills" aria-selected="false">技能<span class="badge" id="badge-skills"></span></button>
         <button class="tab" role="tab" id="tab-traits" data-tab="traits" aria-selected="false">特徴・欠点<span class="badge" id="badge-traits"></span></button>
-        <button class="tab" role="tab" id="tab-reinc" data-tab="reinc" aria-selected="false">転生技能<span class="badge" id="badge-reinc"></span></button>
+        <button class="tab" role="tab" id="tab-reinc" data-tab="reinc" aria-selected="false"><span id="tab-reinc-name">転生技能</span><span class="badge" id="badge-reinc"></span></button>
         <button class="tab" role="tab" id="tab-gear" data-tab="gear" aria-selected="false">持ち物</button>
         <button class="tab" role="tab" id="tab-records" data-tab="records" aria-selected="false" hidden>冒険の記録<span class="badge" id="badge-records"></span></button>
       </nav>
@@ -107,7 +105,7 @@
 
       <div class="sec">
         <details class="json">
-          <summary>JSONで書き出し・読み込み（ルール v<span id="rules-version">0.1.0</span>）</summary>
+          <summary>書き出し・読み込み（JSON、ルール v<span id="rules-version">0.1.0</span>）</summary>
           <div class="field" style="margin-top:10px">
             <label for="f-json">キャラクターのJSON</label>
             <textarea id="f-json" spellcheck="false"></textarea>
@@ -120,7 +118,16 @@
       </div>
     </main>
 
-    <aside class="window summary" id="summary" aria-label="集計"></aside>
+    <aside class="window summary" id="summary" aria-label="集計">
+      <div class="summary-head">
+        <h2 id="sum-name"></h2>
+        <p class="who-line" id="sum-who"></p>
+        <p class="standing" id="sum-standing"></p>
+        <div id="save-home"></div>
+      </div>
+      <div class="summary-body" id="summary-body"></div>
+    </aside>
+  </div>
   </div>
   </div>
   <div id="view-world" hidden></div>
@@ -129,9 +136,18 @@
 </div>
 
 <div class="dock create-only">
-  <span>残り <strong id="dock-points" class="num">0</strong> pt</span>
-  <span id="dock-issues"></span>
-  <a class="btn small" href="#summary">集計を見る</a>
+  <button type="button" class="dock-sum" id="dock-sum">
+    <span class="sr">集計を見る。</span>
+    <span>残り <strong id="dock-points" class="num">0</strong> pt</span>
+    <span class="standing" id="dock-issues"></span>
+  </button>
+  <div id="dock-save"></div>
+  <!-- 保存の行。広い画面では、集計のいちばん上へ移す -->
+  <div class="save-row" id="save-row">
+    <button type="button" class="btn" id="btn-save" disabled>保存する</button>
+    <button type="button" class="btn" id="btn-depart" hidden>冒険に出る</button>
+    <span class="save-note" id="save-note"></span>
+  </div>
 </div>
 
 <script type="module" src="app/shell.mjs"></script>

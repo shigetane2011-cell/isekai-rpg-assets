@@ -1,24 +1,29 @@
 // 転生者登録票（キャラクター作成画面）。
 // 数値はすべて engine/points.mjs で計算し、保存とAI呼び出しは app/adapters を通す。
-import { validateCharacter, checkAs, skillValue, skillDef, buildRules, hasPastLife, canTakeSpecial, detailText } from '../../engine/points.mjs';
-import { ledger, coins, kitsFor, takeKit, isAutoGear } from '../../engine/gear.mjs';
+import { checkAs, buildRules, hasPastLife, canTakeSpecial, pointBreakdown } from '../../engine/points.mjs';
+import { takeKit, isAutoGear } from '../../engine/gear.mjs';
 import { hasNews, takeNews } from '../../engine/chronicle.mjs';
 import { draftOf } from '../chronicle.mjs';
-import { gearPanel, gearLine } from './gear.mjs';
+import { gearPanel } from './gear.mjs';
 import { panelAttrs, hasTrait, panelSkills, addTrait, removeTrait, panelTraits, panelReinc } from './lists.mjs';
 import { recordsPanel } from './records.mjs';
 import { worldExtension } from '../../engine/validate.mjs';
 import { incidentsOf, withIncidents } from '../../engine/incident.mjs';
-import { listWorlds, getWorld, characterGacha } from '../catalog.mjs';
-import { blankFate, fatePanel, fateResult, refitFate } from './fate.mjs';
+import { listWorlds, getWorld, listScenarios, characterGacha } from '../catalog.mjs';
+import { blankFate, fatePanel, fateResult, fateTitle, refitFate } from './fate.mjs';
 import { looksModern } from '../../engine/fate.mjs';
 import { setBackdrop } from '../hero.mjs';
 import { thumbImg, ORIGIN_ART, MODERN_ORIGIN_ART, PAGE_ART } from '../art.mjs';
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
-import { createGm, readyGm } from '../adapters/gm.mjs';
-import { h, $, armTwice, ensureSeen, waitLine } from '../dom.mjs';
-import { buildSuggestPrompt, sanitizeProposal, capSkills, ORIGIN_FIELDS, blankOrigin, fateLines, getField, setField, buildOriginPrompt, mergeOrigin, allowedOrigins, originDefOf, fieldLabel } from './suggest.mjs';
+import { createGm } from '../adapters/gm.mjs';
+import { chosenWorld, chooseWorld } from '../place.mjs';
+import { h, $, armTwice, askChoice, askLeave, bringTo, notify } from '../dom.mjs';
+import { ORIGIN_FIELDS, blankOrigin, getField, setField, allowedOrigins, originDefOf, fieldLabel } from './suggest.mjs';
+import { blankAi, aiBusy, stopAi, fillOrigin, renderProposal, waiting } from './propose.mjs';
+import { evaluate, renderSummary, renderSave, wireSave } from './summary.mjs';
+import { renderGuide, wireGuide } from './guide.mjs';
+import { renderLibrary, toggleLibrary, markOpened } from './library.mjs';
 
 const DEFAULT_WORLD = 'astra';
 
@@ -34,11 +39,15 @@ export const state = {
   store: null,
   gm: null,
   ch: null,
-  isSample: false,
+  isSample: false, // 見本を、まだ書き換えずに見ている
+  sampleText: '',
+  start: null, // 「はじめ方」を出しているとき { world: 名前を添える世界 }
+  step: null, // 手順の札を自分で開いたとき { now, saved, open }
+  points: false, // ほかの画面から、ポイントを使いに来た
   tab: 'origin',
   world: null,
   worldList: [],
-  originAi: { busy: false, ctl: null, message: '', isError: false },
+  noScenario: false, // いまの世界に、遊べるシナリオがまだない
   skillTag: 'all',
   skillQuery: '',
   ownedOnly: false,
@@ -54,7 +63,10 @@ export const state = {
   fate: blankFate(),
   fateTemplate: null,
   library: [],
-  ai: { busy: false, ctl: null, result: null, error: null },
+  libraryReady: false,
+  saving: false,
+  savedAt: '',
+  ai: blankAi(),
 };
 
 // ---------- キャラクターの雛形と補助 ----------
@@ -103,24 +115,51 @@ function normalize(ch) {
 }
 
 /** 選んだ異変を重ねた世界。決めていなければ土台のまま。AIへの依頼と転生ガチャに使う。 */
-const sceneWorld = () => withIncidents(state.world, state.ch?.incident ? [state.ch.incident] : []);
+export const sceneWorld = () => withIncidents(state.world, state.ch?.incident ? [state.ch.incident] : []);
 /** その世界にない異変は、決めていないことにする。 */
 function keepIncident() {
   if (!incidentsOf(state.world).some((x) => x.id === state.ch.incident)) state.ch.incident = '';
 }
 
-/** 世界を切り替え、その世界のルール（追加・制限）で作り直す。 */
-async function applyWorld(id) {
+/** 世界と、その世界のルール（追加・制限）を読む。見つからなければ、はじめの世界に置き換える。 */
+async function useWorld(id) {
   let world = await getWorld(id).catch(() => null);
   state.lostWorld = world ? null : id; // なくなっていて、自動で置き換えた世界
-  if (!world) {
-    world = await getWorld(DEFAULT_WORLD);
-    if (id !== DEFAULT_WORLD) setStatus(`選んでいた世界が見つからないので、「${world.title}」に変えました。`, true);
-  }
+  world ??= await getWorld(DEFAULT_WORLD);
   state.world = world;
   state.rules = buildRules(state.data, worldExtension(world));
-  state.ch.worldId = world.id;
+  // 作り込んだあとで行き止まりにならないように、遊べるシナリオがない世界は先に知らせる
+  state.noScenario = false;
+  if (world.source !== 'shared') {
+    listScenarios(world.id).then((list) => { if (state.world === world && !list.length) { state.noScenario = true; renderWorldField(); } }, () => {});
+  }
+}
+
+const sayLostWorld = () => { if (state.lostWorld && state.lostWorld !== DEFAULT_WORLD) setStatus(`選んでいた世界が見つからないので、「${state.world.title}」に変えました。`, true); };
+
+/** いまの登録票の世界を切り替える。 */
+async function applyWorld(id) {
+  const { ch } = state;
+  const blank = isBlank();
+  await useWorld(id);
+  if (state.ch !== ch) return;
+  ch.worldId = state.world.id;
+  if (blank) ch.pointsTotal = blankCharacter().pointsTotal; // 世界ごとの初期ポイントに合わせる
   keepIncident();
+  renderWorldField();
+  if (state.fateTemplate) { refitFate(state.fate, fateEnv()); renderFate(); }
+  commit();
+  sayLostWorld();
+}
+
+/** 世界の欄で選んだとき。ほかの画面でも、この世界を初めの世界にする。 */
+async function pickWorld(id) {
+  await applyWorld(id);
+  chooseWorld(state.world.id);
+}
+
+function pickIncident(id) {
+  state.ch.incident = id;
   renderWorldField();
   if (state.fateTemplate) { refitFate(state.fate, fateEnv()); renderFate(); }
   commit();
@@ -136,40 +175,54 @@ function paintBackdrop() {
 
 const fateEnv = () => ({ template: state.fateTemplate, data: state.data, rules: state.rules, world: sceneWorld() });
 
+/** ガチャの間は、登録票と手順の札をしまって、引くことだけに集中できるようにする。 */
 function renderFate() {
   const sec = $('#fate-sec');
   const f = state.fate;
   sec.hidden = !f.open;
+  $('#sheet').hidden = f.open;
+  document.body.classList.toggle('drawing', f.open);
   paintBackdrop();
-  $('#btn-fate').setAttribute('aria-expanded', String(f.open));
   if (!f.open || !state.fateTemplate) return;
-  const focused = document.activeElement?.closest('#fate-sec') ? document.activeElement.id : '';
-  // 書きかけの登録票を消すときだけ、もう一度確かめる
-  const safe = state.isSample || isPristine(state.ch);
-  const make = h('button', { type: 'button', class: 'btn primary', id: 'fate-new' }, 'この運命で新しく作る');
-  make.addEventListener('click', () => { if (safe) applyFate(true); else twoStep('fate-new', make, 'この運命で新しく作る', '今の登録票を消して作る', () => applyFate(true)); });
-  const actions = h('div', { class: 'row-actions fate-go' }, make,
-    safe || isPlayed() ? null : h('button', { type: 'button', class: 'btn', id: 'fate-merge', onclick: () => applyFate(false) }, '今の登録票に写す'),
-    h('span', { class: 'hint' }, safe ? '白紙の登録票に、引いた運命と選んだチートを写します。' : isPlayed() ? 'いま開いているキャラクターはもう冒険に出ているので、運命は写せません。新しい人として作ります。' : '「写す」は、書いてある欄をそのまま残します。保存していない登録票は、新しく作ると消えます。'));
-  sec.replaceChildren(...fatePanel(f, fateEnv(), { render: renderFate, actions }).filter(Boolean));
-  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+  const incidents = incidentsOf(state.world);
+  hold(() => sec.replaceChildren(...fatePanel(f, fateEnv(), {
+    render: renderFate,
+    drawn: () => bringTo($('#fate-result')),
+    close: () => { f.open = false; renderFate(); renderGuide(true); showTop(); },
+    places: [
+      h('div', { class: 'field' }, h('label', { for: 'fate-world' }, '世界'), h('select', { id: 'fate-world', onchange: (e) => pickWorld(e.target.value) }, worldOptions())),
+      incidents.length ? h('div', { class: 'field' }, h('label', { for: 'fate-incident' }, '関わる異変'), h('select', { id: 'fate-incident', onchange: (e) => pickIncident(e.target.value) }, incidentOptions(incidents))) : null,
+    ],
+    actions: fateActions,
+  }).filter(Boolean)));
 }
 
-async function toggleFate(open = !state.fate.open) {
+/** 引いた運命の使い道。作りかけの人から引きに来たのなら「写す」を、白紙からなら「新しく作る」を青くする。 */
+function fateActions(spent, special) {
+  const blank = isBlank() || state.isSample;
+  const canMerge = !blank && !isPlayed();
+  return h('div', { class: 'fate-bar' },
+    h('p', {}, special ? [`選んだ${special} `, h('b', { class: 'num' }, spent), ` / ${state.data.core.creation.reincarnationLimit}pt`] : ''),
+    h('div', { class: 'row-actions' },
+      canMerge ? h('button', { type: 'button', class: 'btn primary', id: 'fate-merge', onclick: () => applyFate(false) }, 'いまの登録票に写す') : null,
+      h('button', { type: 'button', class: `btn${canMerge ? '' : ' primary'}`, id: 'fate-new', onclick: () => applyFate(true) }, blank ? 'この運命で作る' : 'この運命で新しく作る')));
+}
+
+export async function toggleFate(open = !state.fate.open) {
+  try { state.fateTemplate ??= await characterGacha(); } catch { setStatus('転生ガチャを読み込めませんでした。少し待ってから、もう一度押してください。', true); return; }
   state.fate.open = open;
-  try { state.fateTemplate ??= await characterGacha(); } catch { state.fate.open = false; setStatus('転生ガチャの抽選表を読み込めませんでした。', true); }
+  if (open) { setStatus(''); toggleLibrary(false); }
   renderFate();
-  if (state.fate.open) { $('#fate-sec').scrollIntoView({ block: 'start' }); $('#fate-seed')?.focus({ preventScroll: true }); }
+  renderGuide(true);
+  if (open) { bringTo($('#fate-sec')); $('#fate-seed')?.focus({ preventScroll: true }); }
 }
 
-/** まだ何も書かれていない登録票か。 */
-const isPristine = (ch) => !ch.name.trim() && !ch.concept.trim() && !ch.traits.length && !ch.reincarnation.length && !Object.keys(ch.skills).length && !ch.origin?.type;
-
-/** 引いた運命を登録票に写す。書いてある欄は変えず、前に写した運命の分だけを入れ替える。 */
-function applyFate(fresh) {
+/** 引いた運命を登録票に写す。書いてある欄は変えず、前に写した運命の分だけを入れ替える。fresh なら、新しい人に写す。 */
+async function applyFate(fresh) {
   if (!fresh && isPlayed()) return;
+  if (fresh && !(await leaveSheet('新しく作る'))) return;
   const r = fateResult(state.fate, fateEnv());
-  if (fresh) loadCharacter(blankCharacter());
+  if (fresh && !isBlank()) await loadCharacter({ ...blankCharacter(), incident: state.ch.incident });
   const ch = state.ch;
   const og = ch.origin;
   const old = og.fate;
@@ -190,10 +243,10 @@ function applyFate(fresh) {
   if (kit) { takeKit(state.rules, ch, kit); ch.kit = kit.id; }
   state.tab = 'origin';
   state.fate.open = false;
+  state.start = null;
   renderFate();
   commit();
-  setStatus(`「${r.method.name}／${r.race.name}／${r.job.name}」の運命を登録票に写しました。${added.length ? `必要な「${added.join('、')}」も加えました。` : ''}${state.gm?.available ? '次は「名前と経緯をAIに考えてもらう」、その次は「配分案を作る」。' : ''}`);
-  $('#status').scrollIntoView({ block: 'start' });
+  showTop(`「${r.method.name}／${r.race.name}／${r.job.name}」の運命を登録票に写しました。${added.length ? `必要な「${added.join('、')}」も加えました。` : ''}`);
 }
 
 function clearFate() {
@@ -201,40 +254,21 @@ function clearFate() {
   commit();
 }
 
+const worldOptions = () => state.worldList.map((w) => h('option', { value: w.id, selected: w.id === state.ch.worldId }, `${w.title}${{ mine: '（自作）', shared: '（卓の世界）' }[w.source] ?? ''}`));
+const incidentOptions = (list) => [h('option', { value: '' }, '決めない（どの異変のシナリオでも）'), ...list.map((x) => h('option', { value: x.id, selected: x.id === state.ch.incident }, x.name))];
+
 function renderWorldField() {
   paintBackdrop();
-  const sel = $('#f-world');
-  if (!sel) return;
-  sel.replaceChildren(...state.worldList.map((w) => h('option', { value: w.id, selected: w.id === state.ch.worldId }, `${w.title}${{ mine: '（自作）', shared: '（卓の世界）' }[w.source] ?? ''}`)));
+  $('#f-world').replaceChildren(...worldOptions());
   const w = state.world;
-  const re = w?.reincarnation ?? {};
+  const re = w.reincarnation ?? {};
   const types = allowedOrigins(state.data, w).map((o) => o.name).join('・');
-  $('#world-hint').textContent = w ? `${w.genre}。${re.arrivals === false ? '転生者の来ない世界。' : re.fromWorlds ? `${String(re.fromWorlds).startsWith('転生者') ? '' : '転生者は'}${re.fromWorlds}` : ''} 選べる型：${types}` : '';
+  $('#world-hint').textContent = `${w.genre}。${re.arrivals === false ? '転生者の来ない世界。' : re.fromWorlds ? `${String(re.fromWorlds).startsWith('転生者') ? '' : '転生者は'}${re.fromWorlds}` : ''}選べる転生のしかた：${types}`;
+  $('#world-empty').hidden = !state.noScenario;
   const list = incidentsOf(w);
   $('#incident-field').hidden = !list.length;
-  $('#f-incident').replaceChildren(h('option', { value: '' }, '決めない（どの異変のシナリオでも）'), ...list.map((x) => h('option', { value: x.id, selected: x.id === state.ch.incident }, x.name)));
-  $('#incident-hint').textContent = list.find((x) => x.id === state.ch.incident)?.summary ?? 'この世界で起こる出来事です。選ぶと、転生ガチャとAIの案がそれに合わせた内容になります。別の異変のシナリオでも使えます。';
-}
-
-function evaluate() {
-  const ch = state.ch;
-  ch.money = ledger(state.rules, ch).money;
-  const result = validateCharacter(state.rules, ch, checkAs(ch));
-  if (ch.money < 0) result.errors.push(`持ち物の代金が、所持金より${coins(state.world, -ch.money)}多くなっています`);
-  for (const e of ch.equipment) {
-    const def = state.rules.equipment.get(e.id);
-    if (def?.minSt && e.equipped && ch.attributes.st < def.minSt) {
-      result.warnings.push(def.kind === 'armor' ? `${def.name}は筋力${def.minSt}以上が必要です（現在${ch.attributes.st}）` : `${def.name}を扱うには筋力が${def.minSt - ch.attributes.st}足りないので、命中が下がります`);
-    }
-    if (def?.skill && e.equipped && skillValue(state.rules, ch, def.skill) === null) {
-      result.warnings.push(`${def.name}は、技能「${skillDef(state.rules, ch, def.skill)?.name}」を習得しないと扱えません`);
-    }
-  }
-  if (ch.pointsDebt) result.warnings.push(`呪いが解けて消えた欠点の分のポイントを、あと${ch.pointsDebt}返します。次にもらう成長ポイントが、先にそこへ回ります`);
-  if (!ch.name.trim()) result.warnings.push('名前が未記入です');
-  if (!ch.origin?.type) result.warnings.push('転生の経緯（転生の型）が未選択です');
-  result.ok = result.errors.length === 0;
-  return result;
+  $('#f-incident').replaceChildren(...incidentOptions(list));
+  $('#incident-hint').textContent = list.find((x) => x.id === state.ch.incident)?.summary ?? 'この世界で起こる出来事です。選ぶと、転生ガチャとAIの考える内容がそれに合ったものになります。別の異変のシナリオでも使えます。';
 }
 
 let draftTimer = null;
@@ -247,117 +281,85 @@ function saveDraft() {
 
 /** 状態を変えたら必ずこれを呼ぶ。集計と現在のタブを描き直す。 */
 export function commit({ panel = true } = {}) {
+  if (state.isSample && textOf(state.ch) !== state.sampleText) state.isSample = false; // 書き換えた見本は、もう自分の人
   saveDraft();
-  renderSummary();
-  if (panel) renderPanel();
-  renderBadges();
+  hold(() => {
+    setStatus(''); // 前に押したことの知らせは、次に何かを変えたら消す
+    renderSummary();
+    renderGuide();
+    if (panel) renderPanel();
+    renderBadges();
+  });
   syncJson();
 }
 
-function setStatus(text, isError = false) {
+/** 知らせを出す。画面を下へ送っていて見えないときは、画面の下にも出し、読んでいる所は動かさない。 */
+export function setStatus(text, isError = false) {
   const el = $('#status');
+  const top = () => $('#sheet').getBoundingClientRect().top;
+  const was = top();
   el.textContent = text;
   el.classList.toggle('error', isError);
-  // 画面を下へ送っていると上の欄は見えないので、そのときは画面の下にも出す
-  if (!$('#view-create').hidden) ensureSeen(el, isError);
+  if ($('#view-create').hidden) return;
+  const bar = $('.bar').getBoundingClientRect().bottom;
+  const away = top() < bar || el.getBoundingClientRect().top < bar - 4;
+  if (away && !holding && top() !== was) scrollBy({ top: top() - was, behavior: 'instant' });
+  notify(text && away ? text : '', isError);
+}
+
+/** 登録票の頭を見せて、そこに知らせを出す。 */
+export function showTop(text = '') {
+  $('#sheet-top').scrollIntoView({ block: 'start', behavior: 'instant' });
+  if (text) setStatus(text);
 }
 
 /** 押すと「本当に〜」に変わり、もう一度押すと実行するボタン。 */
 const twoStep = (key, btn, label, confirmLabel, action) => armTwice(btn, confirmLabel, action);
 
-// ---------- 集計欄 ----------
+// ---------- 描き直し ----------
 
-function renderSummary() {
-  const r = evaluate();
-  const b = r.breakdown;
-  const d = r.derived;
-  const c = state.data.core.creation;
-  const pct = Math.min(100, Math.round((b.spent / Math.max(1, b.total)) * 100));
-  const over = b.unspent < 0;
+let holding = false;
+const PARTS = '#start, #steps, #proposal, #panel, #summary-body, #fate-sec, #library';
 
-  const top = Object.entries(r.skillValues)
-    .filter(([, v]) => v !== null)
-    .sort((a, b2) => b2[1] - a[1])
-    .slice(0, 6)
-    .map(([id, v]) => h('li', {}, h('span', {}, skillDef(state.rules, state.ch, id)?.name ?? id), h('span', { class: 'num' }, v)));
+/** 描き直しても、触っていた部品にフォーカスを戻し、見ていた所が動かないようにする。 */
+export function hold(draw) {
+  if (holding) { draw(); return; }
+  holding = true;
+  try {
+    const at = document.activeElement;
+    const part = at?.closest(PARTS);
+    const mark = part && { id: at.id, name: at.getAttribute('aria-label') ?? at.textContent, tag: at.tagName, from: at.selectionStart, to: at.selectionEnd };
+    // 位置の目印：触っている部品。なければ、読んでいるタブの中身
+    const panel = $('#panel');
+    const top = (el) => el.getBoundingClientRect().top;
+    const shown = (el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > 0 && r.top < innerHeight; };
+    const anchor = at?.closest('#view-create') && shown(at) ? at : shown(panel) && top(panel) < 200 ? panel : null;
+    const was = anchor && top(anchor);
+    draw();
+    let now = anchor;
+    if (part && !at.isConnected) {
+      now = findAgain(part, mark);
+      now?.focus({ preventScroll: true });
+      if (now && mark.from !== null && mark.from !== undefined) try { now.setSelectionRange(mark.from, mark.to); } catch { /* 選べない種類の欄 */ }
+    }
+    if (now?.isConnected && shown(now)) { const gap = top(now) - was; if (Math.abs(gap) > 1) scrollBy({ top: gap, behavior: 'instant' }); }
+  } finally { holding = false; }
+}
 
-  const issues = [
-    ...r.errors.map((e) => h('li', { class: 'error' }, e)),
-    ...r.warnings.map((w) => h('li', { class: 'warn' }, w)),
-  ];
-  if (!issues.length) issues.push(h('li', { class: 'ok' }, '作成ルール上の問題はありません'));
-
-  const overCap = isPlayed() ? [] : Object.entries(r.skillValues).filter(([, v]) => v !== null && v > c.skillValueCap);
-  const row = (label, n, note) => h('tr', {}, h('td', {}, label, note ? h('span', { class: 'meta' }, ` ${note}`) : null), h('td', { class: 'n' }, n));
-  const aside = $('#summary');
-  const at = state.ch.attributes;
-  const type = originDefOf(state.data, state.ch.origin);
-  const played = isPlayed();
-  aside.replaceChildren(
-    h('div', { class: 'sec' },
-      h('h2', {}, state.ch.name || '名前なし'),
-      h('p', { class: 'who-line' }, [type?.name, state.world?.title].filter(Boolean).join(' ／ ')),
-      h('div', { class: 'meter' },
-        h('div', { class: 'big' }, h('span', {}, '残りポイント'), h('strong', { class: over ? 'over num' : 'num' }, b.unspent)),
-        h('div', { class: 'bar' }, h('span', { class: over ? 'over' : '', style: `width:${pct}%` })),
-        h('div', { class: 'points-total' },
-          h('label', { for: 'f-total' }, played ? '成長を含むポイント' : '初期ポイント'),
-          h('input', { id: 'f-total', type: 'number', min: 50, max: 500, step: 5, value: state.ch.pointsTotal, class: 'num' }),
-        ),
-      ),
-      h('ul', { class: 'issues', 'aria-label': '確認事項' }, issues),
-      overCap.length ? h('button', { class: 'btn small', type: 'button', id: 'btn-cap', onclick: fixOverCap }, `上限を超えた技能を${c.skillValueCap}以内に下げる`) : null,
-    ),
-    h('div', { class: 'sec' },
-      h('dl', { class: 'stats main-stats' }, [['筋力', at.st], ['敏捷', at.dx], ['知力', at.iq], ['体力', at.ht]].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', { class: 'num' }, v)))),
-      h('dl', { class: 'stats' }, [['HP', d.hp], ['MP', d.mp], ['意志', d.will], ['知覚', d.per], ['速度', d.speed], ['回避', d.dodge], ['ダメージ', fmtSigned(d.str_bonus), '近くの武器で与えるダメージに足す数'], ['印象', fmtSigned(d.reaction), '人づきあいの判定（説得・交渉・威圧など）に足す数']]
-        .map(([k, v, title]) => h('div', title ? { title } : {}, h('dt', {}, k), h('dd', { class: 'num' }, v)))),
-    ),
-    h('div', { class: 'sec' },
-      h('h3', {}, '得意な技能'),
-      top.length ? h('ul', { class: 'top-skills' }, top) : h('p', { class: 'hint' }, 'まだ技能を取っていません'),
-    ),
-    h('div', { class: 'sec' },
-      h('h3', {}, 'ポイントの内訳'),
-      h('table', { class: 'bd' },
-        h('tbody', {},
-          row('能力値', b.attrs),
-          row('派生値', b.derived),
-          row('技能', b.skills),
-          row('有利な特徴', b.advantages),
-          row('欠点', b.disadvantages, `（上限 ${c.disadvantageLimit}）`),
-          row('転生技能', b.reincarnation, `（上限 ${c.reincarnationLimit}）`),
-          h('tr', { class: 'total' }, h('td', {}, '使用 ／ 合計'), h('td', { class: 'n' }, `${b.spent} / ${b.total}`)),
-        ),
-      ),
-    ),
-  );
-  $('#f-total').addEventListener('change', (e) => {
-    const v = Math.max(50, Math.min(500, Math.round(Number(e.target.value) || c.startingPoints)));
-    state.ch.pointsTotal = v;
-    commit({ panel: false });
-  });
-
-  $('#dock-points').textContent = b.unspent;
-  $('#dock-points').style.color = over ? 'var(--bad)' : '';
-  $('#dock-issues').textContent = r.errors.length ? `問題 ${r.errors.length}件` : '問題なし';
+/** 描き直す前に触っていた部品を探す。idがなければ、同じ名前の部品。押せなくなっていたら、そのすぐ隣。 */
+function findAgain(part, { id, name, tag }) {
+  const el = (id && document.getElementById(id)) || [...part.querySelectorAll(tag)].find((x) => (x.getAttribute('aria-label') ?? x.textContent) === name);
+  return el?.disabled ? [...el.parentElement.children].find((x) => x.matches('button, input, select') && !x.disabled) ?? null : el ?? null;
 }
 
 export const fmtSigned = (v) => (v > 0 ? `+${v}` : String(v));
-
-function fixOverCap() {
-  const adjusted = capSkills(state.rules, state.ch, state.data.core.creation.skillValueCap);
-  commit();
-  if (adjusted.length) {
-    setStatus(`下げた技能：${adjusted.map((a) => `${skillDef(state.rules, state.ch, a.id)?.name ?? a.id} ${a.from}→${a.to}pt`).join('、')}。浮いたポイントは他に使えます。`);
-  }
-}
 
 function renderBadges() {
   const ch = state.ch;
   const n = Object.values(ch.skills).filter((p) => p > 0).length;
   $('#badge-skills').textContent = n ? n : '';
   $('#badge-traits').textContent = ch.traits.length ? ch.traits.length : '';
+  $('#tab-reinc-name').textContent = specialWord();
   $('#badge-reinc').textContent = ch.reincarnation.length ? ch.reincarnation.length : '';
   $('#badge-records').textContent = ch.chronicle?.length || '';
   $('#tab-records').hidden = !ch.chronicle?.length;
@@ -365,12 +367,49 @@ function renderBadges() {
 
 // ---------- タブ ----------
 
+/** いまのタブの中身を描き直す。 */
 export function renderPanel() {
   if (state.tab === 'records' && !state.ch.chronicle?.length) state.tab = 'origin';
-  for (const t of document.querySelectorAll('.tab')) t.setAttribute('aria-selected', String(t.dataset.tab === state.tab));
+  for (const t of tabs()) {
+    t.setAttribute('aria-selected', String(t.dataset.tab === state.tab));
+    t.tabIndex = t.dataset.tab === state.tab ? 0 : -1;
+  }
   $('#panel').setAttribute('aria-labelledby', `tab-${state.tab}`);
   const fn = { origin: panelOrigin, attrs: panelAttrs, skills: panelSkills, traits: panelTraits, reinc: panelReinc, gear: panelGear, records: panelRecords }[state.tab];
-  $('#panel').replaceChildren(...fn().filter((n) => n !== null && n !== undefined && n !== false));
+  hold(() => $('#panel').replaceChildren(...[pointsBand(), ...fn()].filter((n) => n !== null && n !== undefined && n !== false)));
+}
+
+const tabs = () => [...document.querySelectorAll('#tabs .tab')];
+
+/** タブを選ぶ。下へ送って読んでいたら、選んだ中身の頭を見せる。 */
+function pickTab(tab) {
+  if ($('#panel').getBoundingClientRect().top < $('#tabs').getBoundingClientRect().bottom - 1) { goPanel({ tab }); return; }
+  state.tab = tab;
+  renderPanel();
+}
+
+/** 左右の矢印でタブを移る。 */
+function moveTab(ev) {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+  if (!step) return;
+  const list = tabs().filter((t) => !t.hidden);
+  const next = list[(list.indexOf(ev.target) + step + list.length) % list.length];
+  ev.preventDefault();
+  pickTab(next.dataset.tab);
+  next.focus({ preventScroll: true });
+}
+
+/** 開いた人に、はじめに見せる欄。使えるポイントがあれば使う所、冒険から帰った人なら冒険の記録。 */
+export const nextTab = () => (pointBreakdown(state.rules, state.ch).unspent > 0 ? 'skills' : state.ch.chronicle?.length ? 'records' : 'origin');
+
+/** 使えるポイントの帯。冒険でもらったポイントや、使いに来たポイントの行き先を示す。 */
+function pointsBand() {
+  const left = pointBreakdown(state.rules, state.ch).unspent;
+  if (left <= 0 || !(isPlayed() || state.points)) return null;
+  const to = (label, tab) => h('button', { type: 'button', class: 'btn small', disabled: state.tab === tab, onclick: () => goPanel({ tab }) }, label);
+  return h('div', { class: 'points-band' },
+    h('p', {}, '使えるポイント ', h('b', { class: 'num' }, left)),
+    h('div', { class: 'row-actions' }, to('能力値', 'attrs'), to('技能', 'skills'), to('特徴・欠点', 'traits')));
 }
 
 /** ほかのタブの中身へ移る。移った先の先頭が見える位置まで動かす。 */
@@ -402,7 +441,7 @@ function panelOrigin() {
     radio.addEventListener('change', () => { og.type = o.id; commit(); });
     return h('label', { class: `origin-card${og.type === o.id ? ' selected' : ''}`, for: `ot-${o.id}` },
       thumbImg((modern && MODERN_ORIGIN_ART[o.id]) || ORIGIN_ART[o.id]),
-      h('span', { class: 'origin-name' }, radio, o.name, likely.includes(o.id) ? h('span', { class: 'pill good' }, 'この異変でよくある型') : null),
+      h('span', { class: 'origin-name' }, radio, o.name, likely.includes(o.id) ? h('span', { class: 'pill good' }, 'この異変でよくある') : null),
       h('span', { class: 'origin-desc' }, o.description),
       h('span', { class: 'origin-ex' }, (modern && o.modernExamples) || o.examples));
   });
@@ -417,13 +456,13 @@ function panelOrigin() {
       const def = state.rules.traits.get(id) ?? state.rules.reincarnation.get(id);
       const owned = hasTrait(id);
       const tab = state.rules.reincarnation.has(id) ? 'reinc' : 'traits';
-      return h('button', { type: 'button', class: `filter${owned ? ' owned-chip' : ''}`, title: owned ? '取得済み' : `${tab === 'reinc' ? '転生技能' : '特徴・欠点'}のタブで取れます`,
+      return h('button', { type: 'button', class: `filter${owned ? ' owned-chip' : ''}`, title: owned ? '取得済み' : `${tab === 'reinc' ? specialWord() : '特徴・欠点'}のタブで取れます`,
         onclick: () => goPanel(tab === 'traits' ? { tab, traitKind: def.kind, traitGroup: 'all', traitQuery: def.name } : { tab, reincGroup: 'all', reincQuery: def.name }) }, `${owned ? '✓ ' : ''}${def?.name ?? id}`);
     });
     const skillChips = (fate?.skills ?? []).map((id) => state.rules.skills.get(id)).filter(Boolean).map((s) => h('button', { type: 'button', class: `filter${ch.skills[s.id] ? ' owned-chip' : ''}`, title: '技能のタブで取れます',
       onclick: () => goPanel({ tab: 'skills', skillTag: 'all', ownedOnly: false, skillQuery: s.name }) }, `${ch.skills[s.id] ? '✓ ' : ''}${s.name}`));
     suggestion = [
-      h('div', { class: 'filters' }, h('span', { class: 'hint' }, `${fate ? 'この運命' : 'この型'}によくある特徴（取るかは自由）：`), chips),
+      h('div', { class: 'filters' }, h('span', { class: 'hint' }, `${fate ? 'この運命' : `「${chosen.name}」の人`}によくある特徴（取るかは自由）：`), chips),
       skillChips.length ? h('div', { class: 'filters' }, h('span', { class: 'hint' }, `「${fate.job.name}」らしい技能：`), skillChips) : null,
     ];
   }
@@ -444,20 +483,22 @@ function panelOrigin() {
   const group = (title, paths, extra = []) => h('div', { class: 'origin-group' }, h('h3', {}, title), ...extra,
     ...ORIGIN_FIELDS.filter((f) => paths.includes(f.path.join('.'))).map(field));
 
-  const ai = state.originAi;
-  const aiBtn = h('button', { type: 'button', class: 'btn', id: 'btn-origin-ai', disabled: ai.busy, onclick: fillOrigin },
-    ai.busy ? '考えています…' : '空欄をAIに考えてもらう');
-  const aiStop = ai.busy ? h('button', { type: 'button', class: 'btn', onclick: () => ai.ctl?.abort() }, '中止') : null;
+  const ai = state.ai.origin;
+  const here = ai.from === 'panel';
+  const cheats = (fate?.cheats ?? []).map((id) => state.rules.reincarnation.get(id)?.name).filter(Boolean);
+  const line = (label, name, note) => h('li', {}, `${label}：${name}${note ? `（${note}）` : ''}`);
 
   return [
     fate ? h('div', { class: 'fate-note' },
-      h('div', {}, h('b', {}, `引いた運命「${fate.seed}」`), h('ul', { class: 'plain' }, fateLines(fate).map((l) => h('li', {}, l)))),
+      h('div', {}, h('b', {}, fateTitle(fate.seed)), h('ul', { class: 'plain' },
+        line('経緯', fate.method.name, fate.method.note), line('種族', fate.race.name, fate.race.note), line('境遇', fate.job.name, fate.job.note),
+        cheats.length ? line(specialWord(), cheats.join('、')) : null)),
       h('div', { class: 'row-actions' },
-        h('button', { type: 'button', class: 'btn small primary', id: 'btn-fate-ai', disabled: state.originAi.busy, onclick: fillOrigin }, state.originAi.busy ? '考えています…' : '名前と経緯をAIに考えてもらう'),
-        h('button', { type: 'button', class: 'btn small', onclick: clearFate }, '運命を外す'))) : null,
+        isPlayed() ? null : h('button', { type: 'button', class: 'btn small', id: 'btn-fate-re', onclick: () => toggleFate(true) }, '引き直す'),
+        h('button', { type: 'button', class: 'btn small', id: 'btn-fate-off', onclick: clearFate }, '運命を外す'))) : null,
     h('p', { class: 'hint' }, 'あなたがどうやってこの世界に来たのか。ポイントには影響しませんが、GMはこの経緯を物語のきっかけに使います。'),
-    h('h3', {}, '転生の型'),
-    h('div', { class: 'origin-types', role: 'radiogroup', 'aria-label': '転生の型' }, types),
+    h('h3', {}, '転生のしかた'),
+    h('div', { class: 'origin-types', role: 'radiogroup', 'aria-label': '転生のしかた' }, types),
     ...(suggestion ?? []),
     !canTakeSpecial(def) ? h('p', { class: 'reinc-banner' }, '現地人はこの世界の生まれなので、前世や転生の場面の欄はありません。転生技能は取れず、代わりに特徴「土地の者」（この世界の地理・法と慣習・礼儀作法・情報収集+2、住人への反応+1）が自動で付きます。') : null,
     awakened ? h('p', { class: 'reinc-banner' }, '覚醒者はこの世界の生まれで、前世はありません。代わりに、転生技能を「覚醒スキル」として取れます（「前世の知識」だけは取れません）。') : null,
@@ -468,42 +509,12 @@ function panelOrigin() {
       group('今の自分', ['present.race', 'present.appearance', 'present.age', 'present.standing']),
       group(pastLife ? '心残りと目的' : '心残りと目的（これまでの人生で）', ['regret', 'goal']),
     ),
-    h('div', { class: 'row-actions' }, aiBtn, aiStop),
-    ai.busy ? waitLine(ai.since) : h('p', { id: 'origin-note', class: `hint${ai.isError ? ' status error' : ''}` }, ai.message || (state.gm && !state.gm.available ? state.gm.reason
-      : '書いた欄はそのまま残し、空いている欄だけを人物像と経緯に合わせて埋めます。名前と人物像も、空いていれば考えます。')),
+    here && ai.busy ? waiting('btn-stop-panel') : h('div', { class: 'origin-ai' },
+      h('button', { type: 'button', class: 'btn', id: 'btn-origin-ai', disabled: aiBusy() || state.gm?.available === false, onclick: () => fillOrigin('panel') }, '空欄を考えてもらう'),
+      h('p', { id: 'origin-note', class: here && ai.isError ? 'status error' : 'hint' }, (here && ai.message) || (state.gm?.available === false ? state.gm.reason
+        : '書いてある欄はそのままで、空いている欄だけをAIが人物像と経緯に合わせて考えます。名前と人物像も、空いていれば考えます。'))),
   ];
 }
-
-async function fillOrigin() {
-  if (state.originAi.busy) return;
-  const ctl = new AbortController();
-  const ch = state.ch;
-  state.originAi = { busy: true, since: Date.now(), ctl, message: '', isError: false };
-  renderPanel();
-  let done;
-  try {
-    const gm = state.gm = await readyGm(ctl.signal);
-    const prompt = buildOriginPrompt(state.data, sceneWorld(), { name: ch.name, concept: $('#f-concept').value.trim(), origin: ch.origin });
-    const raw = await gm.json(prompt, { tier: 'default', signal: ctl.signal });
-    if (state.ch !== ch) return; // 待っている間に、別のキャラクターを開いた
-    const filled = mergeOrigin(state.data, state.world, ch.origin, raw);
-    for (const [key, id, label, max] of [['concept', '#f-concept', '人物像', 300], ['name', '#f-name', '名前', 40]]) {
-      if (ch[key].trim() || typeof raw?.[key] !== 'string' || !raw[key].trim()) continue;
-      ch[key] = $(id).value = raw[key].trim().slice(0, max);
-      filled.unshift(label);
-    }
-    done = { isError: false, message: filled.length ? `埋めた欄：${filled.join('、')}。自由に書き換えてください。` : '埋める欄がありませんでした。書き直したい欄は、空にしてから押してください。' };
-  } catch (e) {
-    if (state.ch !== ch) return;
-    done = { isError: !ctl.signal.aborted, message: aiErrorText(e) };
-  }
-  state.originAi = { busy: false, ctl: null, ...done };
-  commit();
-  ensureSeen($('#origin-note'), done.isError, done.message);
-}
-
-/** AIに頼んで失敗したときの文。code があるのは app/adapters/gm.mjs からのもので、そのまま出せる。 */
-const aiErrorText = (e) => (typeof e?.code === 'string' && e.message ? e.message : '返ってきた内容を読み取れませんでした。もう一度押してください。');
 
 /** 冒険に出たあとのキャラクターか。作成時の上限が外れ、作成時だけの項目は動かせなくなる。 */
 export const isPlayed = () => checkAs(state.ch).phase === 'play';
@@ -516,249 +527,182 @@ const panelCtx = () => ({
 const panelGear = () => gearPanel(panelCtx());
 const panelRecords = () => recordsPanel(panelCtx());
 
+/** 転生技能の呼び名。転生していない覚醒者では「覚醒スキル」。 */
+export function specialWord() {
+  const def = originDefOf(state.data, state.ch.origin);
+  return def && canTakeSpecial(def) && !hasPastLife(def) ? '覚醒スキル' : '転生技能';
+}
+
 /** 引いた境遇に決めてある初期セット。 */
-const jobKit = () => state.ch.origin?.fate?.kit ?? null;
+export const jobKit = () => state.ch.origin?.fate?.kit ?? null;
 
-// ---------- AIの配分案 ----------
+// ---------- 保存していないもの ----------
 
-/** ガチャで選んだ転生技能。AIの配分案でも外さない。 */
-const keptCheats = () => state.ch.reincarnation.filter((e) => state.ch.origin?.fate?.cheats?.includes(e.id) && state.rules.reincarnation.has(e.id));
+export const nameOf = (ch) => ch.name?.trim() || '名前なし';
+/** 離れる前の窓に書く、これからすること（「ミレイを開く」）。 */
+export const nextTo = (ch, verb) => (ch.name?.trim() ? `${ch.name.trim()}を${verb}` : verb);
 
-/** 配分案で入れ替わる項目。反映する前の値を取っておき、戻せるようにする。 */
-const ALLOCATION = ['attributes', 'derivedBought', 'skills', 'traits', 'reincarnation', 'customSkills', 'equipment', 'autoGear', 'kit'];
-const allocationOf = (ch) => structuredClone(Object.fromEntries(ALLOCATION.map((k) => [k, ch[k]])));
+/** 比べるための文。空の欄はないのと同じにし、計算で決まる所持金と保存した時刻は数えない。 */
+const plain = (x) => (Array.isArray(x) ? x.map(plain) : x && typeof x === 'object'
+  ? Object.fromEntries(Object.keys(x).filter((k) => x[k] !== undefined && x[k] !== '' && !(Array.isArray(x[k]) && !x[k].length) && k !== 'updatedAt' && k !== 'money').sort().map((k) => [k, plain(x[k])])) : x);
+const textOf = (ch) => JSON.stringify(plain({ worldId: DEFAULT_WORLD, ...normalize(structuredClone(ch)) }));
 
-/** 配分案を頼み、できたらそのまま登録票に反映する。fixFrom は、ルールに合わなかった案を直してもらうとき。 */
-async function suggest({ fixFrom = null } = {}) {
-  if (state.ai.busy || isPlayed()) return;
-  const concept = $('#f-concept').value.trim();
-  if (!concept && !state.ch.origin?.type) {
-    state.ai = { busy: false, ctl: null, result: null, error: { code: 'empty', message: '「人物像」が空です。どんな人かを一言書くか、「経緯」のタブで転生の型を選んでから、もう一度押してください。' } };
-    renderProposal();
-    $('#f-concept').focus();
-    ensureSeen($('#proposal'), true);
-    return;
-  }
-  const ctl = new AbortController();
-  const ch = state.ch;
-  // 同じ設定のまま押し直したら、前に見せた案を渡して違う案を頼む
-  const about = JSON.stringify([ch.worldId, ch.incident, concept, ch.origin]);
-  const { shown } = state.ai;
-  const another = !fixFrom && shown?.about === about ? shown.raw : null;
-  state.ai = { busy: true, since: Date.now(), ctl, result: null, error: null, shown };
-  renderProposal();
-  let next;
-  try {
-    const gm = state.gm = await readyGm(ctl.signal);
-    const prompt = buildSuggestPrompt(state.data, state.rules, sceneWorld(), {
-      name: ch.name,
-      concept,
-      origin: ch.origin,
-      pointsTotal: ch.pointsTotal,
-      keep: keptCheats(),
-      kits: isAutoGear(ch),
-      previous: fixFrom?.raw ?? null,
-      errors: fixFrom?.errors ?? null,
-      another,
-    });
-    const raw = await gm.json(prompt, { tier: 'default', signal: ctl.signal });
-    if (state.ch !== ch) return; // 待っている間に、別のキャラクターを開いた
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('配分案の形になっていない');
-    const s = sanitizeProposal(state.rules, state.data, raw, { ...ch }, keptCheats());
-    // 持ち物を自分で選んでいなければ、案の人物に合う初期セットを持たせる
-    if (isAutoGear(ch)) {
-      const kit = state.rules.kits?.find((k) => k.id === s.kit) ?? kitsFor(state.rules, s.character, jobKit())[0]?.kit;
-      if (kit) { takeKit(state.rules, s.character, kit); s.character.kit = kit.id; }
-    }
-    s.character.money = ledger(state.rules, s.character).money;
-    const v = validateCharacter(state.rules, s.character, { phase: 'creation' });
-    next = { result: { ...s, raw, validation: v, before: null, same: false }, error: null, shown: { about, raw } };
-  } catch (e) {
-    if (state.ch !== ch) return;
-    next = { result: null, error: { code: e?.code, message: aiErrorText(e), soft: ctl.signal.aborted } };
-  }
-  state.ai = { busy: false, ctl: null, shown, ...next };
-  // ルールに合う案は、そのまま登録票に入れる。合わない案は、直してもらうか選んでもらう
-  if (next.result && !next.result.validation.errors.length) applyProposal(); else renderProposal();
-  ensureSeen($('#proposal'), !!next.error || !next.result?.before, next.error?.message ?? (next.result.before ? '配分案を登録票に反映しました。' : '配分案に、作成ルールに合わないところがあります。まだ反映していません。'));
+/** まだ何も書いていない、新しい登録票か（世界と異変を選んだだけなら、書いたうちに入れない）。 */
+export function isBlank(ch = state.ch) {
+  if (ch.id) return false;
+  const bare = (x) => textOf({ ...x, name: x.name?.trim(), concept: x.concept?.trim(), worldId: '', incident: '', rulesVersion: '' });
+  return bare(ch) === bare(blankCharacter());
 }
 
-function renderProposal() {
-  const box = $('#proposal');
-  const ai = state.ai;
-  $('#btn-stop').hidden = !ai.busy;
-  $('#btn-suggest').disabled = ai.busy || isPlayed();
-  $('#ai-hint').textContent = isPlayed() ? '冒険に出たキャラクターは、配分を作り直せません。もらった成長ポイントを、下の欄で技能や能力値に使ってください。' : state.gm && !state.gm.available ? `${state.gm.reason}手動での作成はそのままできます。`
-    : 'AIが設定に合うポイント配分と持ち物を考えて、登録票に反映します。気に入らなければ、元に戻せます。';
-  if (ai.busy) { box.replaceChildren(waitLine(ai.since, '配分を考えています…')); return; }
-  if (ai.error) {
-    box.replaceChildren(h('p', { class: ai.error.soft ? 'hint' : 'status error' }, ai.error.message));
-    return;
-  }
-  const r = ai.result;
-  if (!r) { box.replaceChildren(); return; }
-  const v = r.validation;
-  const b = v.breakdown;
-  const skills = Object.entries(r.character.skills)
-    .map(([id, p]) => `${skillDef(state.rules, r.character, id)?.name ?? id} ${skillValue(state.rules, r.character, id) ?? '—'}（${p}pt）`);
-  const names = (list, map) => list.map((e) => {
-    const def = map.get(e.id);
-    const opt = def.options?.find((o) => o.id === e.option)?.label;
-    return `${def.name}${e.level !== undefined && def.costPerLevel ? ` Lv${e.level}` : ''}${opt ? `（${opt}）` : ''}${e.detail ? `：${detailText(state.rules, def, e)}` : ''}`;
-  });
-  const a = r.character.attributes;
-  // 反映する前の配分にあって、案にはないもの
-  const was = r.before;
-  const gone = !was ? [] : [
-    ...Object.keys(was.skills).filter((id) => was.skills[id] > 0 && !r.character.skills[id]).map((id) => skillDef(state.rules, was, id)?.name),
-    ...['traits', 'reincarnation'].flatMap((k) => was[k].filter((e) => !r.character[k].some((x) => x.id === e.id)).map((e) => state.rules[k].get(e.id)?.name)),
+const savedOne = () => (state.ch.id ? state.library.find((c) => c.id === state.ch.id) : null);
+
+/** 開いている登録票に、保存していないものがあるか。'new'：まだ一度も保存していない人　'edit'：保存した人の手直し　''：ない。 */
+export function dirty() {
+  const { ch } = state;
+  if (!ch || state.isSample) return '';
+  const saved = savedOne();
+  if (saved) return isEdited(saved) ? 'edit' : '';
+  return isBlank(ch) || (ch.id && !state.libraryReady) ? '' : 'new';
+}
+
+/** 開いている登録票に、まだ保存していない手直しがあるか。saved は保存先のもの（冒険から戻った分は、手直しに数えない）。 */
+function isEdited(saved) {
+  const edit = state.recordEdit && state.ch.chronicle?.find((r) => r.sid === state.recordEdit.sid);
+  if (edit && JSON.stringify(state.recordEdit.draft) !== JSON.stringify(draftOf(edit))) return true; // 冒険の記録を書き直している途中
+  // なくなった世界や異変を、アプリが自動で置き換えた分も、手直しに数えない
+  const moved = state.lostWorld && (saved.worldId ?? DEFAULT_WORLD) === state.lostWorld;
+  const same = moved ? { worldId: state.ch.worldId, incident: state.ch.incident } : state.ch.incident || incidentsOf(state.world).some((x) => x.id === saved.incident) ? {} : { incident: state.ch.incident };
+  return textOf(takeNews(state.ch, saved)) !== textOf(takeNews({ ...saved, ...same }, saved));
+}
+
+/** 保存せずに離れると消えるもの。新しい人は書いたもの全部、保存した人は手直しした分。 */
+function lostOf() {
+  const { ch } = state;
+  const saved = savedOne();
+  const old = normalize(structuredClone(saved ?? blankCharacter()));
+  const differ = (a, b) => JSON.stringify(plain({ x: a })) !== JSON.stringify(plain({ x: b }));
+  const count = (now, was) => now.filter((x) => !was.some((y) => !differ(x, y))).length + (saved ? was.filter((x) => !now.some((y) => y.id === x.id)).length : 0);
+  const skills = (c) => Object.entries(c.skills).filter(([, p]) => p > 0).map(([id, p]) => ({ id, p }));
+  const kind = (c, k) => c.traits.filter((e) => state.rules.traits.get(e.id)?.kind === k);
+  const fields = ORIGIN_FIELDS.filter((f) => differ(getField(ch.origin, f.path), getField(old.origin, f.path))).length;
+  const numbers = [['技能', count(skills(ch), skills(old)), '個'], ['特徴', count(kind(ch, 'advantage'), kind(old, 'advantage')), 'つ'], ['欠点', count(kind(ch, 'disadvantage'), kind(old, 'disadvantage')), 'つ'],
+    [specialWord(), count(ch.reincarnation, old.reincarnation), 'つ']].filter(([, n]) => n).map(([label, n, unit]) => `${label}${n}${unit}`);
+  const attrs = state.data.core.attributes.filter((a) => ch.attributes[a.id] !== old.attributes[a.id]).map((a) => `${a.name}${saved ? `${old.attributes[a.id]}→` : ''}${ch.attributes[a.id]}`);
+  const list = [
+    [differ(ch.name.trim(), old.name.trim()) && '名前', differ(ch.concept.trim(), old.concept.trim()) && '人物像'].filter(Boolean).join('と'),
+    saved && ch.worldId !== old.worldId ? `世界（「${state.world.title}」に変えた）` : '',
+    fields || differ(ch.origin.type, old.origin.type) || differ(ch.origin.fate, old.origin.fate) ? `経緯${fields ? `の${fields}つの欄` : ''}` : '',
+    attrs.length ? `能力値（${attrs.join('、')}）` : '',
+    numbers.join('、'),
+    differ(ch.equipment, old.equipment) ? '持ち物' : '',
+    state.recordEdit || differ(ch.chronicle, old.chronicle) ? '冒険の記録の手直し' : '',
   ].filter(Boolean);
-  box.replaceChildren(h('div', { class: 'proposal' },
-    h('b', {}, `${r.before ? '配分案を登録票に反映しました' : '配分案（まだ反映していません）'}（使用 ${b.spent} / ${b.total}pt）`),
-    r.same ? h('p', {}, 'いまの配分と同じ案になりました。「人物像」に得意なことや苦手なことを書き足すと、変わりやすくなります。') : null,
-    r.rationale ? h('p', { class: 'rationale' }, r.rationale) : null,
-    h('ul', {},
-      h('li', {}, `能力値：${['st', 'dx', 'iq', 'ht'].map((k) => `${ATTR_NAME[k]}${was && was.attributes[k] !== a[k] ? `${was.attributes[k]}→` : ''}${a[k]}`).join(' ')}`),
-      h('li', {}, `技能：${skills.join('、') || 'なし'}`),
-      h('li', {}, `特徴・欠点：${names(r.character.traits, state.rules.traits).join('、') || 'なし'}`),
-      h('li', {}, `転生技能：${names(r.character.reincarnation, state.rules.reincarnation).join('、') || 'なし'}`),
-      h('li', {}, `持ち物：${gearLine(state.rules, r.character)}${isAutoGear(r.character) && r.character.kit ? `（初期セット「${state.rules.kits.find((k) => k.id === r.character.kit)?.name ?? ''}」、残り${coins(state.world, ledger(state.rules, r.character).money)}）` : ''}`),
-      gone.length ? h('li', {}, `外したもの：${gone.join('、')}`) : null,
-    ),
-    v.errors.length ? h('ul', { class: 'issues' }, v.errors.map((e) => h('li', { class: 'error' }, e))) : h('p', { class: 'hint' }, '作成ルール上の問題はありません。'),
-    r.dropped.length ? h('p', { class: 'hint' }, `案から除いたもの：${r.dropped.join('、')}`) : null,
-    r.adjusted?.length ? h('p', { class: 'hint' }, `技能値の上限（${state.data.core.creation.skillValueCap}）を超えていたため下げたもの：${r.adjusted.map((a) => `${skillDef(state.rules, r.character, a.id)?.name ?? a.id} ${a.from}→${a.to}pt（技能値${a.value}）`).join('、')}`) : null,
-    h('div', { class: 'row-actions' },
-      v.errors.length ? h('button', { class: 'btn primary', type: 'button', onclick: () => suggest({ fixFrom: { raw: r.raw, errors: v.errors } }) }, '問題を直してもらう') : null,
-      r.before ? (r.same ? null : h('button', { class: 'btn', type: 'button', id: 'btn-undo', onclick: undoProposal }, '反映する前に戻す'))
-        : h('button', { class: `btn${v.errors.length ? '' : ' primary'}`, type: 'button', id: 'btn-apply', onclick: applyProposal }, v.errors.length ? 'このまま反映する' : 'この案を反映する'),
-      h('button', { class: 'btn', type: 'button', onclick: () => suggest() }, '別の案'),
-      h('button', { class: 'btn', type: 'button', onclick: () => { state.ai.result = null; renderProposal(); } }, '閉じる'),
-    ),
-  ));
+  return saved && list.length ? [`${list.join('、')}の手直し`.replace('の手直しの手直し', 'の手直し')] : list;
 }
 
-function applyProposal() {
-  if (isPlayed()) return;
-  const r = state.ai.result;
-  const before = allocationOf(state.ch);
-  const after = allocationOf(r.character);
-  Object.assign(state.ch, after);
-  r.before = before;
-  r.same = sameAllocation(before, after);
-  renderProposal();
-  commit();
+/** いまの登録票を離れてよいか。保存していないものがあれば、消えるものを見せて選んでもらう。next はこれからすること。 */
+export async function leaveSheet(next) {
+  if (!dirty()) return true;
+  return askLeave({ name: state.ch.name.trim() ? `「${nameOf(state.ch)}」` : '名前のない登録票', lost: lostOf(), next, save });
 }
 
-function undoProposal() {
-  if (isPlayed()) return;
-  const r = state.ai.result;
-  Object.assign(state.ch, structuredClone(r.before));
-  r.before = null;
-  renderProposal();
-  commit();
-}
+// ---------- 開く・保存する ----------
 
-/** 並び順の違いは気にせず、同じ配分か。 */
-function sameAllocation(x, y) {
-  const key = (o) => JSON.stringify([o.attributes, o.derivedBought, o.skills].map((m) => Object.entries(m).filter(([, v]) => v).sort(([p], [q]) => p.localeCompare(q)))
-    .concat([o.traits, o.reincarnation].map((l) => l.map((e) => `${e.id}/${e.level ?? ''}/${e.option ?? ''}`).sort())));
-  return key(x) === key(y);
-}
-
-// ---------- 保存・読み込み ----------
-
-function renderLibrary() {
-  const box = $('#library');
-  if (!state.library.length) {
-    box.replaceChildren(h('p', { class: 'empty' }, 'まだ保存したキャラクターはありません。「保存」を押すとここに並びます。'));
-    return;
-  }
-  box.replaceChildren(...state.library.map((ch) => {
-    const del = h('button', { class: 'btn small', type: 'button' }, '削除');
-    del.addEventListener('click', () => twoStep(`del-${ch.id}`, del, '削除', '本当に削除', async () => {
-      try {
-        await state.store.characters.remove(ch.id);
-        if (state.ch.id === ch.id) state.ch.id = null;
-        setStatus(`「${ch.name || '名前なし'}」を削除しました。`);
-      } catch (e) { setStatus(`削除できませんでした：${e.message ?? e.code}`, true); }
-    }));
-    const when = ch.updatedAt ? new Date(ch.updatedAt).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' }) : '';
-    return h('div', { class: 'lib-item' },
-      h('div', { class: 'who' }, h('b', {}, ch.name || '名前なし'), h('span', {}, `${(ch.concept || '').slice(0, 40)} ／ ${when}`)),
-      h('div', { class: 'row-actions' },
-        h('button', { class: 'btn small', type: 'button', onclick: () => loadCharacter(ch) }, '開く'),
-        del),
-    );
-  }));
-}
-
-function loadCharacter(ch, { sample = false } = {}) {
-  // 前のキャラクターについてAIに頼んだものは、ここで止める
-  for (const x of [state.ai, state.originAi]) x.ctl?.abort();
-  state.originAi = { busy: false, ctl: null, message: '', isError: false };
+let loads = 0;
+/** 登録票に人を開く。chosen は、その人を自分で選んで開いたとき（世界の選択もその人に合わせる）。 */
+export async function loadCharacter(ch, { sample = false, start = null, chosen = false } = {}) {
+  const mine = ++loads;
+  stopAi(); // 前のキャラクターについてAIに頼んだものは、ここで止める
+  const worldId = ch.worldId ?? DEFAULT_WORLD;
+  if (state.world?.id !== worldId || state.lostWorld) await useWorld(worldId);
+  if (mine !== loads) return; // 世界を読んでいる間に、別の人を開いた
   state.ch = normalize(structuredClone(ch));
-  state.ch.worldId ??= DEFAULT_WORLD;
-  if (state.world?.id !== state.ch.worldId) applyWorld(state.ch.worldId); else { keepIncident(); renderWorldField(); }
-  state.isSample = sample;
+  state.ch.worldId = state.world.id;
+  keepIncident();
+  Object.assign(state, { isSample: sample, sampleText: sample ? textOf(state.ch) : '', start, step: null, points: false, tab: 'origin', savedAt: '', recordEdit: null, gearGroup: '', gearQuery: '', allKits: false, ai: blankAi() });
+  state.fate = blankFate();
   $('#f-name').value = state.ch.name;
   $('#f-concept').value = state.ch.concept;
-  $('#sample-notice').hidden = !sample;
-  Object.assign(state, { recordEdit: null, gearGroup: '', gearQuery: '', allKits: false });
-  state.ai = { busy: false, ctl: null, result: null, error: null };
+  foldBasics();
+  renderWorldField();
+  renderFate();
   renderProposal();
   commit();
-  renderFate();
-  if (!sample) setStatus(`「${state.ch.name || '名前なし'}」を開きました。`);
+  renderGuide(true);
+  if (chosen) chooseWorld(state.world.id);
+  if (state.ch.id) markOpened(state.ch.id);
+  sayLostWorld();
 }
 
-async function save() {
-  const btn = $('#btn-save');
-  btn.disabled = true;
+/** 冒険に出た人は、世界・名前・人物像を1行に畳んで、伸ばす欄を近くに置く。 */
+function foldBasics() {
+  $('#basics-line').hidden = !isPlayed();
+  $('#basics').open = !isPlayed();
+}
+
+/** 白紙の登録票を開く。世界は、選んでいる世界（なければ、はじめの世界）。 */
+export async function openBlank({ worldId = null, incident = '', start = null } = {}) {
+  await useWorld(worldId ?? chosenWorld() ?? DEFAULT_WORLD);
+  state.lostWorld = null; // 選んでいた世界がなくなっていても、白紙なら知らせるほどのことはない
+  await loadCharacter({ ...blankCharacter(), incident }, { start });
+}
+
+/** 見本のキャラクターを開く。 */
+export async function openSample() {
+  let sample;
+  try { sample = await readSample(); } catch { setStatus('見本を読み込めませんでした。少し待ってから、もう一度押してください。', true); return; }
+  await loadCharacter(sample, { sample: true });
+  showTop();
+}
+const readSample = async () => ({ ...(await (await fetch(SAMPLE_URL)).json()), id: null });
+
+/** 保存した中でいちばん新しい人を開く。だれもいなければ「はじめ方」を出す。 */
+export async function openFirst() {
+  if (state.library.length) await loadCharacter(state.library[0]); else await openBlank({ start: {} });
+}
+
+export async function save() {
+  if (state.saving) return false;
+  state.saving = true;
+  renderSave();
   try {
-    state.store ??= await createStore();
-    const wasSample = state.isSample;
-    if (wasSample) state.ch.id = null;
-    else if (state.ch.id) catchUp(await state.store.characters.list());
-    const toSave = structuredClone(state.ch);
-    const saved = await state.store.characters.save(toSave);
-    state.ch.id = saved.id;
+    if (state.ch.id) catchUp(await state.store.characters.list());
+    const { ch } = state;
+    const saved = await state.store.characters.save(structuredClone(ch));
+    ch.id = saved.id;
+    // 一覧が届くのを待たずに、保存したことを画面に出す
+    state.library = [{ ...structuredClone(ch), updatedAt: saved.updatedAt ?? new Date().toISOString() }, ...state.library.filter((c) => c.id !== saved.id)];
     state.isSample = false;
-    $('#sample-notice').hidden = true;
-    saveDraft();
-    const errs = evaluate().errors.length;
+    state.start = null;
+    state.savedAt = new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+    state.step = { now: 3, saved: true, open: 3 }; // 保存した人の紹介と「冒険に出る」を、そのまま見せておく
+    markOpened(saved.id);
+    commit();
+    renderGuide(true);
+    renderLibrary();
+    const { errors } = evaluate();
     const where = state.store.kind === 'account' ? 'あなたのアカウントに' : 'この端末に';
-    setStatus(`${where}保存しました。${errs ? `作成ルール上の問題が ${errs}件 残っています。` : ''}`);
+    setStatus(errors.length ? `${where}保存しました。直す所が${errors.length}件あるので、まだ冒険には出られません：${errors.join('。')}` : `${where}保存しました。`, !!errors.length);
     return true;
   } catch (e) {
     setStatus(`保存できませんでした：${e.message ?? e.code ?? e}`, true);
     return false;
   } finally {
-    btn.disabled = false;
+    state.saving = false;
+    renderGuide(true);
   }
 }
 
 /** 開いているキャラクターが冒険から帰っていたら、持ち物・お金・成長ポイント・記録を取り込む。書きかけの欄は残す。 */
-/** 開いている登録票に、まだ保存していない手直しがあるか。saved は保存先のもの（冒険から戻った分は、手直しに数えない）。 */
-function isEdited(saved) {
-  if (!saved) return false;
-  const edit = state.recordEdit && state.ch.chronicle?.find((r) => r.sid === state.recordEdit.sid);
-  if (edit && JSON.stringify(state.recordEdit.draft) !== JSON.stringify(draftOf(edit))) return true; // 冒険の記録を書き直している途中
-  // 空の列は、ないのと同じ。なくなった世界や異変を、アプリが自動で置き換えた分も、手直しに数えない
-  const plain = (x) => (Array.isArray(x) ? x.map(plain) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).filter((k) => x[k] !== undefined && !(Array.isArray(x[k]) && !x[k].length) && k !== 'updatedAt').sort().map((k) => [k, plain(x[k])])) : x);
-  const text = (ch) => JSON.stringify(plain({ worldId: DEFAULT_WORLD, ...normalize(structuredClone(takeNews(ch, saved))) }));
-  const moved = state.lostWorld && (saved.worldId ?? DEFAULT_WORLD) === state.lostWorld;
-  const same = moved ? { worldId: state.ch.worldId, incident: state.ch.incident } : state.ch.incident || incidentsOf(state.world).some((x) => x.id === saved.incident) ? {} : { incident: state.ch.incident };
-  return text(state.ch) !== text({ ...saved, ...same });
-}
-
 function catchUp(list) {
   const saved = state.ch?.id && list.find((c) => c.id === state.ch.id);
   if (!saved || !hasNews(state.ch, saved)) return false;
+  const first = !isPlayed();
   state.ch = normalize(takeNews(state.ch, saved));
-  // 冒険の前に作った配分案は、もう当てはまらない
-  state.ai.ctl?.abort();
-  state.ai = { busy: false, ctl: null, result: null, error: null };
+  if (first) foldBasics();
+  // 冒険の前に考えてもらった配分は、もう当てはまらない
+  stopAi();
+  state.ai = blankAi();
   renderFate();
   renderProposal();
   commit();
@@ -778,114 +722,119 @@ function readDraft() {
 
 /** 準備ができるまでは押しても動かないので、薄くして、読み込み中だと分かるようにする。 */
 function setLoading(on) {
-  for (const el of [$('#view-create'), $('.toolbar.create-only')]) { el.inert = on; el.classList.toggle('loading', on); }
+  for (const el of [$('#view-create'), $('.toolbar.create-only'), $('.dock')]) { el.inert = on; el.classList.toggle('loading', on); }
   setStatus(on ? '登録票を読み込んでいます…' : '');
 }
 
 async function boot() {
   setLoading(true);
-  let first;
-  try { first = await prepare(); } catch (e) {
+  try { await prepare(); } catch (e) {
     setLoading(false);
     setStatus(`登録票を読み込めませんでした。ページを読み込み直してください。（${e.message ?? e}）`, true);
     return;
   }
   setLoading(false);
-  wire();
-  loadCharacter(first.ch, { sample: first.sample });
+  watchLibrary();
   // AIの準備は待たない。押されたときに readyGm が待つ
-  createGm().then((gm) => { state.gm = gm; renderProposal(); });
-  await connect();
+  createGm().then((gm) => { state.gm = gm; renderGuide(true); if (state.tab === 'origin') renderPanel(); });
 }
 
-/** ルールと世界を読み、はじめに開くキャラクターを返す。 */
+/** ルールと世界と保存先を読み、書きかけか、保存した人か、「はじめ方」を開く。 */
 async function prepare() {
   const { data, rules } = await loadRules();
   state.data = data;
   state.rules = rules;
   $('#rules-version').textContent = state.data.core.rulesVersion;
-  state.worldList = await listWorlds({ shared: true }).catch(() => []);
-  state.world = await getWorld(DEFAULT_WORLD);
-  state.rules = buildRules(state.data, worldExtension(state.world));
+  state.store = await createStore();
+  const [worlds, library] = await Promise.all([listWorlds({ shared: true }).catch(() => []), state.store.characters.list().catch(() => null)]);
+  state.worldList = worlds;
+  state.library = library ?? [];
+  state.libraryReady = !!library;
+  wire();
   const draft = readDraft();
-  if (draft?.ch) return { ch: draft.ch, sample: !!draft.isSample };
-  try {
-    const sample = await (await fetch(SAMPLE_URL)).json();
-    return { ch: { ...sample, id: null }, sample: true };
-  } catch {
-    return { ch: blankCharacter(), sample: false };
-  }
+  if (!draft?.ch) { await openFirst(); return; }
+  await loadCharacter(draft.ch);
+  if (state.ch.id && library && !dirty()) { await loadCharacter(savedOne()); return; }
+  if (isBlank()) { if (library?.length) await openFirst(); else await openBlank({ start: {} }); return; }
+  // 見本を開いたままにしていた人は、見本ではなく自分の人か「はじめ方」から始める
+  if (draft.isSample && textOf(state.ch) === await readSample().then(textOf, () => '')) await openFirst();
 }
 
 /** 欄とボタンに処理を付ける。 */
 function wire() {
-  $('#f-world').addEventListener('change', (e) => applyWorld(e.target.value));
-  $('#f-incident').addEventListener('change', (e) => {
-    state.ch.incident = e.target.value;
-    renderWorldField();
-    if (state.fateTemplate) { refitFate(state.fate, fateEnv()); renderFate(); }
-    commit();
-  });
+  $('#f-world').addEventListener('change', (e) => pickWorld(e.target.value));
+  $('#f-incident').addEventListener('change', (e) => pickIncident(e.target.value));
   $('#f-name').addEventListener('input', (e) => { state.ch.name = e.target.value; commit({ panel: false }); });
   $('#f-concept').addEventListener('input', (e) => {
     state.ch.concept = e.target.value;
-    if (state.ai.error?.code === 'empty') { state.ai.error = null; renderProposal(); }
-    saveDraft();
-    syncJson();
+    if (state.ai.plan.error?.code === 'empty') { state.ai.plan.error = null; renderProposal(); }
+    commit({ panel: false });
   });
-  for (const t of document.querySelectorAll('.tab')) t.addEventListener('click', () => { state.tab = t.dataset.tab; renderPanel(); });
-  $('#btn-suggest').addEventListener('click', () => suggest());
-  $('#btn-stop').addEventListener('click', () => state.ai.ctl?.abort());
+  for (const t of tabs()) t.addEventListener('click', () => pickTab(t.dataset.tab));
+  $('#tabs').addEventListener('keydown', moveTab);
+  // 貼り付いたタブの高さ。中身の頭や、欄の絞り込みを、その下にそろえるのに使う
+  new ResizeObserver(() => document.documentElement.style.setProperty('--tabs-h', `${$('#tabs').offsetHeight}px`)).observe($('#tabs'));
   $('#btn-save').addEventListener('click', save);
-  $('#btn-dismiss-sample').addEventListener('click', () => { state.isSample = false; $('#sample-notice').hidden = true; saveDraft(); renderFate(); });
-  $('#btn-fate').addEventListener('click', () => toggleFate());
-  $('#btn-fate-2').addEventListener('click', () => toggleFate(true));
-  const newBtn = $('#btn-new');
-  newBtn.addEventListener('click', () => twoStep('new', newBtn, '新規作成', '白紙にする', () => {
-    state.tab = 'origin';
-    loadCharacter(blankCharacter());
-    setStatus('白紙のキャラクターを作りました。');
-  }));
-  const libBtn = $('#btn-library');
-  libBtn.addEventListener('click', () => {
-    const sec = $('#library-sec');
-    sec.hidden = !sec.hidden;
-    libBtn.setAttribute('aria-expanded', String(!sec.hidden));
-  });
+  $('#btn-new').addEventListener('click', askNew);
+  $('#btn-library').addEventListener('click', () => toggleLibrary());
+  $('#btn-library-close').addEventListener('click', () => toggleLibrary(false));
+  wireSave();
+  wireGuide();
   $('#btn-copy').addEventListener('click', async () => {
     const ta = $('#f-json');
     ta.value = JSON.stringify(state.ch, null, 2);
-    try { await navigator.clipboard.writeText(ta.value); setStatus('JSONをコピーしました。'); } catch { ta.select(); setStatus('選択した状態にしました。コピーしてください。'); }
+    try { await navigator.clipboard.writeText(ta.value); setStatus('コピーしました。'); } catch { ta.select(); setStatus('選択した状態にしました。コピーしてください。'); }
   });
-  $('#btn-import').addEventListener('click', () => {
-    try {
-      const obj = JSON.parse($('#f-json').value);
-      if (!obj?.attributes) throw new Error('キャラクターのJSONではありません');
-      loadCharacter(obj);
-    } catch (e) { setStatus(`読み込めませんでした：${e instanceof SyntaxError ? 'JSONの形になっていません。書き出した文を、欠けなく貼り付けてください。' : e.message}`, true); }
-  });
+  $('#btn-import').addEventListener('click', readIn);
 }
 
-/** 保存先につなぐ（なくても画面は使える）。 */
-async function connect() {
-  const store = await createStore();
-  state.store = store;
-  const chip = $('#storage-chip');
-  chip.className = `chip ${store.kind}`;
-  chip.textContent = store.kind === 'account' ? '保存先：あなたのアカウント' : '保存先：この端末のみ';
-  chip.title = store.kind === 'account'
-    ? 'claude.ai のあなた専用の領域に保存します。他の参加者からは見えません。'
-    : 'このブラウザにだけ保存します。別の端末からは開けません。';
+/** 書き出した文から、キャラクターを読み込む。 */
+async function readIn() {
+  let ch;
+  try {
+    ch = JSON.parse($('#f-json').value);
+    if (!ch?.attributes) throw new Error('キャラクターの内容ではありません');
+  } catch (e) {
+    setStatus(`読み込めませんでした：${e instanceof SyntaxError ? '書き出した文を、欠けなく貼り付けてください。' : e.message}`, true);
+    return;
+  }
+  if (!(await leaveSheet(nextTo(ch, '読み込む')))) return;
+  await loadCharacter(ch);
+  showTop(`「${nameOf(state.ch)}」を読み込みました。`);
+}
+
+/** 新しく作る。作り方を選んでから、書きかけがあれば確かめる。 */
+async function askNew() {
+  const how = await askChoice({
+    title: '新しいキャラクターを作る',
+    body: 'ガチャなら、生まれと力を引いてから作れます。白紙なら、すべて自分で決められます。',
+    options: [{ id: 'gacha', label: '転生ガチャで作る', primary: true }, { id: 'blank', label: '白紙から作る' }],
+  });
+  if (how) await startCreate(how);
+}
+
+/** 保存先の一覧を見張る。保存や、冒険から戻った分が届いたら、画面に入れる。 */
+function watchLibrary() {
+  const { store } = state;
+  $('#storage-note').textContent = store.kind === 'account'
+    ? 'あなたのアカウントに保存しています。ほかの参加者からは見えません。'
+    : 'この端末のブラウザにだけ保存しています。別の端末からは開けません。';
   store.characters.watch(
-    (list) => { state.library = list; if (catchUp(list)) setStatus(`「${state.ch.name || '名前なし'}」の冒険の結果を取り込みました。`); renderLibrary(); $('#btn-library').textContent = `保存済み（${list.length}）`; },
+    (list) => {
+      state.library = list;
+      state.libraryReady = true;
+      if (catchUp(list)) setStatus(`「${nameOf(state.ch)}」の冒険の結果を取り込みました。`);
+      renderSave();
+      renderLibrary();
+    },
     (st) => {
-      if (st.error) setStatus('保存済みの一覧を読み込めませんでした。', true);
+      if (st.error) setStatus('保存したキャラクターの一覧を読み込めませんでした。', true);
       else if (st.stale && !state.library.length) $('#library').replaceChildren(h('p', { class: 'empty' }, '保存先にまだつながりません。しばらくすると表示されます。'));
     },
   );
 }
 
-/** 世界の一覧を読み直す。選んでいる世界が工房で手直しされていたら中身も入れ替え、消されていたら知らせる。 */
+/** 世界の一覧を読み直す。選んでいる世界が手直しされていたら中身も入れ替え、消されていたら知らせる。 */
 async function refreshWorlds() {
   let list;
   try { list = await listWorlds({ shared: true, strict: true }); } catch {
@@ -900,61 +849,73 @@ async function refreshWorlds() {
   else await applyWorld(state.ch.worldId);
 }
 
-/** 登録票の画面を開いたとき。工房で保存した世界が、ページを読み直さなくても選べるようにする。 */
+// ---------- ほかの画面との受け渡し ----------
+
+/** 登録票の画面を開いたとき。ほかの画面で保存した世界が、ページを読み直さなくても選べるようにする。 */
 export async function showCreate() {
   await booted;
-  if (state.ch) await refreshWorlds();
+  if (!state.ch) return;
+  await refreshWorlds();
+  renderLibrary();
+  // まだ何も書いていなければ、ほかの画面で選んだ世界に合わせる
+  const want = chosenWorld();
+  if (isBlank() && want && want !== state.ch.worldId && state.worldList.some((w) => w.id === want)) await openBlank({ worldId: want, start: state.start });
 }
 
-/** 冒険の画面から「この世界のキャラクターを作る」で来たとき。書きかけがあれば、世界は切り替えずに案内だけする。 */
+/** この世界で遊ぶ人を、新しく作り始める。 */
 export async function createFor(world) {
   await booted;
   await refreshWorlds();
-  if (state.isSample || isPristine(state.ch)) {
-    // 卓の世界なら、そこで起きている異変に関わる人として作り始める
-    loadCharacter({ ...blankCharacter(), worldId: world.id, incident: world.activeIncidents?.[0]?.id ?? '' });
-    setStatus(`「${world.title}」のキャラクターを白紙から作ります。`);
-  } else {
-    renderWorldField();
-    setStatus(`「${world.title}」で遊ぶには、「世界」の欄でこの世界を選んで保存してください。`);
-  }
+  if (!(await leaveSheet('新しく作る'))) return;
+  // 卓の世界なら、そこで起きている異変に関わる人として作り始める
+  await openBlank({ worldId: world.id, incident: world.activeIncidents?.[0]?.id ?? '', start: { world: world.title } });
+  chooseWorld(world.id);
+  showTop();
 }
 
-/** 冒険の画面の入口から、新しい人を作り始める。how は 'gacha'（転生ガチャ）か 'blank'（白紙）。 */
+/** 新しい人を作り始める。how は 'gacha'（転生ガチャ）か 'blank'（白紙）。 */
 export async function startCreate(how) {
   await booted;
-  if (how === 'gacha') await toggleFate(true); else loadCharacter(blankCharacter());
+  if (!(await leaveSheet('新しく作る'))) return;
+  toggleLibrary(false);
+  await openBlank();
+  if (how === 'gacha') { await toggleFate(true); return; }
+  showTop();
+  $('#f-name').focus({ preventScroll: true });
 }
 
 /** 開いている登録票に、保存していない変更があれば { id, name }。なければ null。id が null なら、まだ一度も保存していない人。 */
 export function unsavedSheet() {
-  if (!state.ch || state.isSample) return null;
-  const name = state.ch.name || '名前なし';
-  if (!state.ch.id) return isPristine(state.ch) ? null : { id: null, name };
-  return isEdited(state.library.find((c) => c.id === state.ch.id)) ? { id: state.ch.id, name } : null;
+  const kind = dirty();
+  return kind ? { id: kind === 'edit' ? state.ch.id : null, name: nameOf(state.ch) } : null;
 }
+
 /** 開いている登録票を保存する。できたら保存したキャラクターのid、できなければ null。 */
 export async function saveSheet() {
   await booted;
   return (await save()) ? state.ch.id : null;
 }
 
-/** 冒険の画面から、そのキャラクターの登録票を開く。 */
-export async function openCharacter(id) {
+/** そのキャラクターの登録票を開く。tab は見せたい欄（省くと、nextTab で決める）。開けたら true。 */
+export async function openCharacter(id, { tab = null } = {}) {
   await booted;
-  const list = (await state.store?.characters.list().catch(() => [])) ?? [];
+  const list = await state.store.characters.list().catch(() => state.library);
   const ch = list.find((c) => c.id === id);
-  if (!ch) { setStatus('キャラクターが見つかりません。「保存済み」の一覧から開いてください。', true); return; }
-  const same = state.ch?.id === ch.id;
-  // 保存していない新しいキャラクターや、保存していない手直しを、断りなく消さない
-  if (!same && (state.ch?.id ? isEdited(list.find((c) => c.id === state.ch.id)) : !state.isSample && !isPristine(state.ch))) {
-    setStatus(`${state.ch.id ? `「${state.ch.name || '名前なし'}」に、保存していない手直しがあります` : '書きかけのキャラクターがあります'}。先に「保存」してから、「保存済み」の一覧で「${ch.name || '名前なし'}」を開いてください。`, true);
-    return;
+  if (!ch) { setStatus('そのキャラクターは見つかりません。削除したのかもしれません。', true); return false; }
+  state.library = list;
+  if (state.ch.id === id) catchUp(list); else {
+    if (!(await leaveSheet(nextTo(ch, '開く')))) return false;
+    await loadCharacter(ch, { chosen: true });
   }
-  if (same) catchUp([ch]); else loadCharacter(ch);
-  const left = evaluate().breakdown.unspent;
-  if (left > 0 || ch.chronicle?.length) goPanel({ tab: left > 0 ? 'skills' : 'records' });
-  setStatus(left > 0 ? `「${ch.name || '名前なし'}」を開きました。使えるポイントが${left}あります。技能や能力値に使って、保存してください。` : `「${ch.name || '名前なし'}」を開きました。`);
+  if (state.fate.open) await toggleFate(false);
+  toggleLibrary(false);
+  const left = pointBreakdown(state.rules, state.ch).unspent;
+  state.points = left > 0;
+  const to = tab ?? nextTab();
+  goPanel({ tab: to });
+  if (to === 'origin') showTop();
+  setStatus(left > 0 ? `「${nameOf(state.ch)}」を開きました。使えるポイントが${left}あります。技能や能力値に使って、保存してください。` : `「${nameOf(state.ch)}」を開きました。`);
+  return true;
 }
 
 const booted = boot();

@@ -1,18 +1,103 @@
 /* 登録票（キャラクター） */
 /* ---------- 登録票 ---------- */
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
-.summary { position: sticky; top: calc(var(--bar-h) + 18px); max-height: calc(100vh - var(--bar-h) - 36px); overflow-y: auto; scrollbar-width: thin; }
-#library-sec { margin-bottom: 28px; }
+:is(#library-sec, #fate-sec, #start) { margin-bottom: 28px; }
 #status:not(:empty) { margin-bottom: 18px; }
-.proposal { background: var(--accent-soft); border-radius: 12px; padding: 20px; display: grid; gap: 12px; }
-.proposal ul:not(.issues) { padding-left: 1.2em; font-size: 15px; }
-.tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--line); overflow-x: auto; scrollbar-width: none; }
-.tab { flex: none; border: 0; background: none; padding: 12px 16px; min-height: 48px; cursor: pointer; color: var(--muted); font-weight: 700; margin-bottom: -2px; border-bottom: 4px solid transparent; }
+body[data-view="create"] .hero-in { min-height: clamp(150px, 19vh, 190px); }
+body[data-view="create"] .hero h1 { font-size: clamp(30px, 4vw, 42px); }
+#start { background: var(--paper); }
+
+/* 集計：名前と保存は動かさず、その下だけを送る */
+.summary { position: sticky; top: calc(var(--bar-h) + 18px); max-height: calc(100vh - var(--bar-h) - 36px); display: flex; flex-direction: column; padding-inline: 0; }
+.summary-head { padding: 0 24px 16px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
+.summary-head h2 { font: 700 26px/1.25 var(--font-display); overflow-wrap: anywhere; }
+.summary-head .who-line { margin-top: -4px; }
+.summary-body { padding: 18px 24px 0; overflow-y: auto; scrollbar-width: thin; }
+.standing { font-weight: 700; }
+.standing.good { color: #8be3bb; }
+.standing.warn { color: #ffdd94; }
+.standing.bad { color: #ffb0bb; }
+.save-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.save-row .btn { white-space: nowrap; }
+.save-row .btn:not(.primary) { background: rgb(160 190 255 / .14); border-color: rgb(160 190 255 / .5); color: #fff; }
+.save-row .btn.primary { background: #9fc0ff; border-color: #9fc0ff; color: #141a44; }
+.save-row .btn:disabled { opacity: .65; }
+.save-note { font-size: 13px; color: #b3c0ea; }
+.save-note:empty { display: none; }
+#save-home .btn { flex: 1; }
+#save-home .save-note { flex: 1 0 100%; }
+.split summary { cursor: pointer; font-weight: 700; font-size: 14px; }
+.split summary .meta { margin-left: 8px; white-space: nowrap; }
+.split .bd { margin: 8px 0 12px; }
+.split .bd small { font-size: 13px; color: var(--muted); }
+.split .text-link { color: inherit; text-decoration-color: var(--muted); }
+.dock-sum { border: 0; background: none; padding: 2px 0; text-align: left; cursor: pointer; display: grid; line-height: 1.35; }
+.dock-sum strong.over { color: #ff8e9e; }
+body.drawing .dock { display: none; }
+
+/* 手順の札 */
+#steps { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 26px; overflow: hidden; }
+.steps-head { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--paper); }
+.steps-head li { display: grid; }
+.step { border: 0; background: none; min-height: 52px; padding: 8px 14px; cursor: pointer; display: flex; align-items: center; gap: 10px; text-align: left; font-weight: 700; font-size: 15px; line-height: 1.4; color: var(--muted); border-bottom: 3px solid transparent; }
+.step:hover { color: var(--ink); }
+.step.now, .step.open { color: var(--ink); }
+.step.open { background: var(--ground); border-bottom-color: var(--accent); }
+.step:focus-visible { outline-offset: -4px; border-radius: 10px; }
+.step-no { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 600 15px/1 var(--font-num); background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.step.now .step-no { background: var(--accent); color: var(--accent-ink); }
+.step.done .step-no { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); }
+.step-body { padding: 20px; display: grid; gap: 14px; }
+.step-body .hint .text-link { font-size: inherit; }
+.step-fate { background: var(--gold-soft); border-radius: 8px; padding: 9px 14px; font-size: 15px; }
+.waiting-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.waiting-row .hint { font-size: 15px; color: var(--ink); }
+
+/* できた人の紹介 */
+.intro { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 4px 18px; align-items: start; }
+.intro:not(:has(> .thumb)) { grid-template-columns: minmax(0, 1fr); }
+.intro .thumb { border-radius: 10px; aspect-ratio: 4 / 3; }
+.intro.full { grid-template-columns: 190px minmax(0, 1fr); }
+.intro.full:not(:has(> .thumb)) { grid-template-columns: minmax(0, 1fr); }
+.intro-text { display: grid; gap: 6px; }
+.intro-name { font: 700 26px/1.3 var(--font-display); }
+.intro-concept { font: 500 16px/1.8 var(--font-read); }
+.intro-list { display: grid; gap: 6px; margin-top: 6px; font-size: 15px; }
+.intro-list > div { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 10px; }
+.intro-list dt { color: var(--muted); font-size: 14px; }
+
+.proposal { background: var(--accent-soft); border-radius: 12px; padding: 20px; display: grid; gap: 12px; margin-bottom: 26px; scroll-margin-top: calc(var(--bar-h) + 12px); }
+#proposal > :is(.hint, .status) { margin-bottom: 22px; }
+.proposal-title { font-size: 17px; }
+.proposal details { display: grid; gap: 8px; }
+.proposal summary { cursor: pointer; font-weight: 700; }
+.proposal ul:not(.issues) { margin: 6px 0; padding-left: 1.2em; font-size: 15px; }
+#basics > .sec { padding-top: 0; }
+#basics-line { cursor: pointer; font-weight: 700; padding: 4px 0 18px; }
+.empty-world { color: var(--warn); font-weight: 700; }
+
+/* 記入欄のタブ。送っても、画面の帯のすぐ下に残す */
+.tabs { position: sticky; top: var(--bar-h); z-index: 10; display: flex; flex-wrap: wrap; gap: 0 4px; border-bottom: 2px solid var(--line); background: var(--ground); margin-inline: -34px; padding-inline: 34px; }
+.tab { flex: none; border: 0; background: none; padding: 12px 15px; min-height: 48px; cursor: pointer; color: var(--muted); font-weight: 700; margin-bottom: -2px; border-bottom: 4px solid transparent; }
 .tab:hover { color: var(--ink); }
 .tab[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
 .tab:focus-visible { outline-offset: -3px; }
 .tab .badge { font: 600 15px/1 var(--font-num); margin-left: 5px; }
-.panel { padding-block: 24px 32px; display: grid; gap: 18px; }
+.tab.alert::after { content: "●" / "（直す所があります）"; color: var(--bad); font-size: 11px; margin-left: 5px; vertical-align: 2px; }
+.panel { padding-block: 24px 32px; display: grid; gap: 18px; scroll-margin-top: calc(var(--tabs-h, 50px) - 12px); }
+.points-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; background: var(--accent-soft); border-radius: 10px; padding: 12px 18px; font-weight: 700; }
+.points-band b { font-size: 28px; line-height: 1; margin-left: 4px; }
+.origin-ai { display: grid; gap: 8px; justify-items: start; }
+
+/* 保存したキャラクターの一覧 */
+#library .lib-item { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 6px 18px; padding: 14px 0; }
+#library .lib-item:not(:has(> .thumb)) .who { grid-column: 1 / 3; }
+#library .thumb { border-radius: 8px; }
+#library .who { display: grid; gap: 4px; }
+#library .who b { font: 700 19px/1.4 var(--font-display); }
+#library .lib-concept { font-size: 14px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.pills { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+#library .lib-item.here { background: var(--accent-soft); border-radius: 10px; margin-inline: -14px; padding-inline: 14px; border-bottom-color: transparent; }
 .origin-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
 .origin-ex { font-size: 13px; line-height: 1.55; color: var(--muted); }
 .origin-grid { columns: 290px 2; column-gap: 32px; }
@@ -20,16 +105,16 @@
 .origin-group .field textarea { min-height: 84px; }
 
 /* ---------- 転生ガチャ ---------- */
-#fate-sec { background: var(--paper); margin-bottom: 28px; scroll-margin-top: calc(var(--bar-h) + 12px); }
+#fate-sec { background: var(--paper); }
+#fate-sec .gacha-form { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+#fate-sec .field.wide { grid-column: 1 / -1; }
 #fate-sec :is(input:not([type="checkbox"]), select) { background: var(--ground); }
 .gacha-form #fate-seed { font: 700 24px/1.3 var(--font-display); min-height: 60px; }
-.gacha-form #fate-type { min-height: 60px; }
 #fate-sec .gacha-row { background-color: var(--ground); }
 #fate-sec .gacha-row.card-type { background-color: var(--dusk); }
 .fate-rows .gacha-row:not(.card-type) { grid-column: span 3; min-height: 180px; }
 .card-type .pill { background: rgb(26 14 46 / .72); color: #fff; }
 #fate-sec h3 { font: 700 22px/1.4 var(--font-display); }
-.cheat-sum b { font-size: 28px; line-height: 1; color: var(--gold); }
 .cheats { display: grid; grid-template-columns: repeat(auto-fit, minmax(208px, 1fr)); gap: 14px; }
 .cheat { display: flex; flex-direction: column; gap: 6px; background: var(--ground); border-radius: 14px; padding: 16px; cursor: pointer; outline: 3px solid transparent; outline-offset: 2px; font-size: 14px; line-height: 1.65; }
 .cheat .thumb { width: calc(100% + 32px); max-width: none; margin: -16px -16px 6px; aspect-ratio: 16 / 9; border-radius: 14px 14px 0 0; }
@@ -45,9 +130,17 @@
 .cheat-name input { width: 20px; height: 20px; margin: 0; accent-color: var(--gold); flex: none; }
 .cheat-note { color: var(--muted); font-size: 13px; line-height: 1.55; }
 .cheat-price { color: var(--bad); font-size: 13px; line-height: 1.6; }
-.fate-go { padding-top: 6px; }
+.cheat-effect { line-height: 1.7; }
+.cheat-need, .cheat-no { font-size: 13px; font-weight: 700; line-height: 1.6; }
+.cheat-no { color: var(--warn); }
+.cheat-more { display: none; justify-self: start; font-size: 14px; }
+/* 引いた運命の使い道。結果を見ている間、画面の下に残す */
+.fate-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin: 0 -34px -30px; padding: 14px 34px; border-radius: 0 0 14px 14px; background: #1b2154; color: #edf2ff; }
+.fate-bar b { font-size: 28px; line-height: 1; color: #ffb98a; }
+.fate-bar .btn:not(.primary) { background: rgb(160 190 255 / .14); border-color: rgb(160 190 255 / .5); color: #fff; }
+.fate-bar .btn.primary { background: #9fc0ff; border-color: #9fc0ff; color: #141a44; }
 .fate-note { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 12px 24px; background: var(--gold-soft); border-radius: 12px; padding: 16px 20px; }
-.fate-note > div { flex: 1 1 320px; display: grid; gap: 4px; }
+.fate-note > :first-child { flex: 1 1 320px; display: grid; gap: 4px; }
 .fate-note b { font: 700 19px/1.4 var(--font-display); }
 .fate-choice { display: grid; gap: 12px; background: var(--gold-soft); border-radius: 12px; padding: 18px 20px; }
 .fate-choice p { font: 700 20px/1.4 var(--font-display); }
@@ -59,10 +152,59 @@
 @media (max-width: 960px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .summary { position: static; max-height: none; }
+  #save-home { display: none; }
+  .summary-body { overflow: visible; }
+  .dock .save-row { flex-wrap: nowrap; justify-content: flex-end; }
+  .dock .save-note { display: none; }
 }
 @media (max-width: 640px) {
+  :is(#library-sec, #fate-sec, #start) { margin-bottom: 14px; }
+  body[data-view="create"] .hero-in { min-height: 132px; padding-block: 16px; gap: 12px; }
+  .summary { padding-inline: 0; }
+  .summary-head, .summary-body { padding-inline: 20px; }
+  .step { flex-direction: column; justify-content: center; gap: 4px; padding: 8px 4px; font-size: 14px; text-align: center; }
+  .step-body { padding: 16px 14px; }
+  .step-body .row-actions .btn { width: 100%; }
+  .intro { grid-template-columns: 84px minmax(0, 1fr); gap: 4px 12px; }
+  .intro.full { grid-template-columns: minmax(0, 1fr); }
+  .intro.full .thumb { aspect-ratio: 16 / 7; }
+  .intro-name { font-size: 23px; }
+  .intro-list > div { grid-template-columns: 6em minmax(0, 1fr); }
+  .proposal { padding: 16px 14px; }
+  .tabs { margin-inline: -16px; padding-inline: 8px; gap: 0; }
+  .tab { padding: 6px 9px; min-height: 40px; font-size: 14px; border-bottom-width: 3px; margin-bottom: 0; }
+  .tab .badge { font-size: 13px; margin-left: 3px; }
+  #library-sec h2 { font-size: 21px; }
+  .dock { padding-inline: 12px; gap: 8px; }
+  .dock .btn { padding-inline: 13px; font-size: 14px; }
+  #library .lib-item { grid-template-columns: 76px minmax(0, 1fr); gap: 8px 12px; }
+  #library .lib-item .row-actions { grid-column: 1 / -1; justify-content: flex-end; }
   .origin-types { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .origin-card { grid-column: span 1; }
   .origin-ex { display: none; }
-  .fate-rows .gacha-row:not(.card-type) { grid-column: 1 / -1; min-height: 0; }
+
+  /* ガチャの結果は、絵の大きな札をやめて細い札に並べ、1画面で見渡せるようにする */
+  .gacha-form #fate-seed { font-size: 20px; min-height: 48px; }
+  .fate-rows { gap: 8px; }
+  .fate-rows .gacha-row, .fate-rows .gacha-row:not(.card-type) { grid-column: 1 / -1; min-height: 0; padding: 11px 14px; gap: 1px; }
+  .fate-rows .gacha-name, .fate-rows .card-type .gacha-name { font-size: 20px; }
+  .fate-rows .gacha-note { font-size: 14px; line-height: 1.5; }
+  .fate-rows .gacha-tools { padding-top: 7px; }
+  .cheats { gap: 8px; }
+  .cheat { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; padding: 10px 14px; border-radius: 10px; }
+  .cheat .thumb, .cheat-top .gacha-label { display: none; }
+  .cheat-top { grid-column: 2; grid-row: 1; }
+  .cheat-cost { font-size: 22px; }
+  .cheat-name { grid-column: 1; grid-row: 1; font-size: 18px; }
+  .cheat-note { grid-column: 1; padding-left: 29px; }
+  .cheat-more { display: inline; grid-column: 2; align-self: center; }
+  .cheat:not(.unfolded) > :is(.cheat-effect, .cheat-price, .cheat-need) { display: none; }
+  .cheat > :is(.cheat-effect, .cheat-price, .cheat-need, .cheat-no) { grid-column: 1 / -1; padding-left: 29px; }
+  .fate-bar { margin: 0 -16px -22px; padding: 10px 14px; gap: 6px 12px; }
+  .fate-bar .row-actions { flex: 1; justify-content: flex-end; gap: 8px; }
+  .fate-bar .btn { padding-inline: 12px; font-size: 14px; }
+  /* 使い道が2つあるときは、合計を1行にして、その下に並べる */
+  .fate-bar:has(#fate-merge) :is(p, .row-actions) { flex: 1 1 100%; }
+  .fate-bar:has(#fate-merge) b { font-size: 20px; }
+  .fate-bar:has(#fate-merge) .btn { flex: 1 1 auto; padding-inline: 8px; }
 }
