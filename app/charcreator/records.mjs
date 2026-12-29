@@ -3,6 +3,19 @@ import { h } from '../dom.mjs';
 import { recordTitle, recordView, recordEditor, draftOf, applyDraft } from '../chronicle.mjs';
 import { pastOf, dropRecord } from '../../engine/chronicle.mjs';
 
+/** 書き直している途中の記録に、まだ登録票へ写していない文があるか。 */
+export const isRewritten = (ch, edit) => {
+  const r = edit && ch.chronicle?.find((x) => x.sid === edit.sid);
+  return !!r && JSON.stringify(edit.draft) !== JSON.stringify(draftOf(r));
+};
+
+/** 手直しを終える。書き直した文を登録票の記録に写し、欄を閉じる。 */
+export function finishEdit(ch, ui) {
+  const edit = ui.recordEdit;
+  ui.recordEdit = null;
+  if (isRewritten(ch, edit)) ch.chronicle = ch.chronicle.map((r) => (r.sid === edit.sid ? { ...applyDraft(r, edit.draft), edited: new Date().toISOString() } : r));
+}
+
 export function recordsPanel({ ch, world, ui, commit, renderPanel, twoStep, note }) {
   const list = [...(ch.chronicle ?? [])].reverse();
   const past = pastOf(ch, { worldId: world?.id });
@@ -18,8 +31,7 @@ export function recordsPanel({ ch, world, ui, commit, renderPanel, twoStep, note
       h('div', { class: 'row-actions' },
         editing ? [
           h('button', { type: 'button', class: 'btn small primary', id: 'rec-done', onclick: () => {
-            ch.chronicle = ch.chronicle.map((x) => (x.sid === r.sid ? { ...applyDraft(r, editing.draft), edited: new Date().toISOString() } : x));
-            ui.recordEdit = null;
+            finishEdit(ch, ui);
             commit();
             note('記録を手直ししました。「保存する」を押すと、次の冒険のGMに伝わります。');
           } }, '手直しを終える'),

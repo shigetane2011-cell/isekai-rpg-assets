@@ -137,6 +137,21 @@ export async function playWith({ characterId = null, scenarioId = null, sample =
   bringTo($('#new-adventure'));
 }
 
+/** 登録票から、その人の途中の冒険の続きへ。x は { id, table }。 */
+export async function resumeAdventure(x) {
+  await go('play');
+  if (!st.ready || (st.table?.sid ?? st.sid) === x.id) return; // もう開いていれば、そのまま見せる
+  if (st.busy || st.live) { notify('いまの行動の結果が出てから、もう一度押してください。'); return; }
+  if (await openLobby()) await lobbyAct.open(x);
+}
+
+/** 登録票で、キャラクターと一緒にその冒険も消すとき。開いたままなら、一覧に戻しておく。 */
+export async function removeAdventure(store, id) {
+  await store.sessions.remove(id);
+  dropDraft(id);
+  if (st.sid === id) await openLobby();
+}
+
 /** 開いている冒険と書きかけの行動文を引き継ぐ（ページの新しい版が届いたとき）。 */
 export const playState = () => (st.table || st.sid ? { sid: st.table?.sid ?? st.sid, table: !!st.table, act: $('#act')?.value ?? '' } : null);
 export function restorePlay(saved) {
@@ -427,7 +442,20 @@ const tableCtx = () => ({
   pickJoin: (id) => { st.joinPick = id; render(); },
   join: (ch) => { st.table.join(ch, st.characters); window.scrollTo({ top: 0, behavior: 'instant' }); },
   homing: !!st.table?.leftPid && !!st.home && ['idle', 'busy'].includes(st.home.home.phase), // 抜けた人の持ち物を、登録票へ戻している最中か
-  createFor: async (world) => { backToTable(st.table.card?.title, () => go('play')); await go('create'); createFor(world); },
+  createFor: async (world) => {
+    const { sid } = st.table;
+    const title = st.table.card?.title ?? '卓';
+    // 登録票で保存した人（id）を選んだ状態で、この卓に戻る
+    const back = async (id = null) => {
+      await go('play');
+      if (st.table?.sid !== sid) await enterTable(sid);
+      if (id) { st.joinPick = id; await loadCharacters(); }
+      render();
+    };
+    backToTable(title, back);
+    await go('create');
+    createFor(world, { title, open: () => st.table?.sid === sid && !st.table.mySeat, back });
+  },
   submit: submitToTable,
   resolve: (id) => { st.sentAt = Date.now(); st.table.resolve(id); },
   pass: (id) => { st.sentAt = Date.now(); st.table.pass(id); },

@@ -14,7 +14,7 @@ registerView('world', { show: showWorld });
 registerView('scenario', { show: showScenario });
 
 setHero('world', { art: PAGE_ART.world, title: '世界を作る', lead: '遊ぶ世界を作ります。ガチャで引くか、思いつきを書いてAIに下書きしてもらえます。' });
-setHero('create', { art: PAGE_ART.create, title: '転生者登録票', lead: '自分のキャラクターを作って保存します。' });
+setHero('create', { art: PAGE_ART.create, title: 'キャラクター', lead: '転生者登録票を書いて、保存します。' });
 setHero('scenario', { art: PAGE_ART.scenario, title: 'シナリオを作る', lead: '選んだ世界で遊ぶシナリオを作ります。' });
 
 function start(saved) {

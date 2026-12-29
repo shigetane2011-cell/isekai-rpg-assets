@@ -1,17 +1,17 @@
 // 登録票のいちばん上に出す案内：はじめ方、見本の説明、手順の札（1 名前と経緯 → 2 能力と持ち物 → 3 保存）、できた人の紹介。
 // 済んだかどうかは、押したかどうかではなく登録票の中身から決める。
-import { skillDef } from '../../engine/points.mjs';
+import { skillDef, hasPastLife, canTakeSpecial } from '../../engine/points.mjs';
 import { thumbImg, characterArt } from '../art.mjs';
 import { h, $, bringTo } from '../dom.mjs';
 import { playWith } from '../session/main.mjs';
 import { gearLine } from './gear.mjs';
 import { originDefOf } from './suggest.mjs';
 import { state, hold, goPanel, isPlayed, dirty, isBlank, openBlank, openSample, toggleFate, save, specialWord, ATTR_NAME } from './main.mjs';
-import { evaluate, goIssue, depart, renderSave } from './summary.mjs';
-import { PLENTY, aiBusy, waiting, fillOrigin, suggest, makeAll, hasOwnWork, traitNames } from './propose.mjs';
+import { evaluate, goIssue, onward, renderSave, floorOf } from './summary.mjs';
+import { PLENTY, aiBusy, deciding, waiting, fillOrigin, canRetell, suggest, makeAll, hasOwnWork, traitNames } from './propose.mjs';
 
-const btn = (label, onclick, { id = null, primary = false, disabled = false } = {}) => h('button', { type: 'button', class: `btn${primary ? ' primary' : ''}`, id, disabled, onclick }, label);
-const link = (label, onclick) => h('button', { type: 'button', class: 'text-link', onclick }, label);
+const btn = (label, onclick, { id = null, primary = false, small = false, disabled = false } = {}) => h('button', { type: 'button', class: `btn${primary && !deciding() ? ' primary' : ''}${small ? ' small' : ''}`, id, disabled, onclick }, label);
+const link = (label, onclick, id = null) => h('button', { type: 'button', class: 'text-link', id, onclick }, label);
 
 // ---------- 描き直すきっかけ ----------
 
@@ -66,8 +66,15 @@ function drawStart() {
 
 const startGacha = async () => { if (state.isSample) await openBlank(); await toggleFate(true); };
 async function startBlank() {
-  if (state.isSample) await openBlank(); else { state.start = null; renderGuide(true); }
-  bringTo($('#steps'));
+  if (state.isSample) await openBlank({ byHand: true }); else { state.start = null; state.byHand = true; renderGuide(true); }
+  showNameFields();
+}
+
+/** 白紙から書く人に、手順の札と、名前と人物像の欄を見せる。両方が入らない画面では、欄が下の帯に隠れない所まで送る。 */
+export function showNameFields() {
+  const top = $('#steps').getBoundingClientRect().top - $('.bar').getBoundingClientRect().bottom - 12;
+  const hidden = $('#f-concept').getBoundingClientRect().bottom - floorOf() + 16;
+  scrollBy({ top: Math.max(top, hidden), behavior: 'instant' });
   $('#f-name').focus({ preventScroll: true });
 }
 
@@ -92,21 +99,22 @@ function drawSteps() {
   // 番が進んだら、自分で開いていた札は閉じて、いまの番を見せる
   if (state.step?.now !== now || (state.step.saved && !saved)) state.step = null;
   const all = now === 3 && saved;
-  const open = aiBusy() ? now : state.step?.open ?? (all ? 0 : now);
+  const open = state.ai.origin.busy ? 1 : state.ai.plan.busy ? 2 : state.step?.open ?? (all ? 0 : now); // 頼んでいる間は、頼んだものの札で待つ
   const done = (n) => n < now || all;
+  const openStep = (n) => { state.step = { now, saved, open: n }; renderGuide(true); };
   box.replaceChildren(
     h('ol', { class: 'steps-head' }, STEPS.map(([n, name]) => h('li', {}, h('button', {
       type: 'button', id: `step-${n}`, class: `step${open === n ? ' open' : ''}${done(n) ? ' done' : ''}${n === now && !all ? ' now' : ''}`, 'aria-expanded': String(open === n), 'aria-current': n === now && !all ? 'step' : null,
-      onclick: () => { state.step = { now, saved, open: open === n && all ? 0 : n }; renderGuide(true); },
+      onclick: () => openStep(open === n && all ? 0 : n),
     }, h('span', { class: 'step-no' }, done(n) ? '✓' : n), h('span', {}, n === 3 && saved ? '保存済み' : name), done(n) && !(n === 3) ? h('span', { class: 'sr' }, '（済み）') : null)))),
-    open ? h('div', { class: 'step-body' }, [null, stepName, stepPower, stepSave][open](r, now)) : '',
+    open ? h('div', { class: 'step-body' }, [null, stepName, stepPower, stepSave][open](r, now, openStep)) : '',
   );
 }
 
 const noAi = () => (state.gm && !state.gm.available ? state.gm.reason : null);
 
 /** 1 名前と経緯 */
-function stepName(r, now) {
+function stepName(r, now, openStep) {
   const og = state.ch.origin;
   const fate = og.fate;
   const cheats = (fate?.cheats ?? []).map((id) => state.rules.reincarnation.get(id)?.name).filter(Boolean);
@@ -117,6 +125,17 @@ function stepName(r, now) {
   const why = noAi();
   if (why) return [drawn, h('p', {}, why), byHand, fate ? null : h('div', { class: 'row-actions' }, btn('転生ガチャを引く', () => toggleFate(true), { id: 'btn-fate' }))];
   const again = now > 1;
+  const said = origin.from === 'steps' && origin.message ? h('p', { class: origin.isError ? 'status error' : 'hint' }, origin.message) : null;
+  // 白紙から自分で書く人には、書く欄と次の手順をすすめ、AIは思いつかないときの助けに回す
+  if (state.byHand && !again) return [
+    h('p', {}, '名前と人物像を書き、', link('「経緯」のタブ', () => goPanel({ tab: 'origin' })), 'で転生のしかたを選びます。'),
+    h('div', { class: 'row-actions' }, btn('次へ（能力と持ち物）', () => { openStep(2); bringTo($('#steps')); }, { id: 'btn-next', primary: true })),
+    said,
+    h('div', { class: 'row-actions step-ideas' }, h('span', { class: 'hint' }, '思いつかないときは'),
+      btn('名前と経緯を考えてもらう', () => fillOrigin('steps'), { id: 'btn-name-ai', small: true }),
+      btn('おまかせで最後まで作る', () => makeAll(), { id: 'btn-auto', small: true }),
+      fate ? null : btn('転生ガチャを引く', () => toggleFate(true), { id: 'btn-fate', small: true })),
+  ];
   return [
     drawn,
     h('p', {}, again ? '名前と転生のしかたは決まっています。ほかに空いている欄があれば、人物像と経緯に合わせてAIが考えます。' : 'AIが、名前と人物像、この世界に来るまでの経緯を考えます。書いてある欄はそのまま残します。'),
@@ -125,7 +144,7 @@ function stepName(r, now) {
       again ? null : btn('おまかせで最後まで作る', () => makeAll(), { id: 'btn-auto' }),
       fate ? null : btn('転生ガチャを引く', () => toggleFate(true), { id: 'btn-fate' })),
     again ? null : h('p', { class: 'hint' }, '「おまかせで最後まで作る」は、能力と持ち物まで続けて決めます。どれも、あとから書き換えられます。'),
-    origin.from === 'steps' && origin.message ? h('p', { class: origin.isError ? 'status error' : 'hint' }, origin.message) : null,
+    said,
     byHand,
   ];
 }
@@ -134,9 +153,10 @@ function stepName(r, now) {
 function stepPower(r, now) {
   const left = r.breakdown.unspent;
   const { origin } = state.ai;
-  const byHand = h('p', { class: 'hint' }, '自分で決めるときは、', [['「能力値」', 'attrs'], ['「技能」', 'skills'], ['「特徴・欠点」', 'traits'], ['「持ち物」', 'gear']].flatMap(([label, tab], i) => [i ? '、' : null, link(label, () => goPanel({ tab }))]), 'のタブへ。');
+  const special = canTakeSpecial(originDefOf(state.data, state.ch.origin)) ? [[`「${specialWord()}」`, 'reinc']] : [];
+  const byHand = h('p', { class: 'hint' }, '自分で決めるときは、', [['「能力値」', 'attrs'], ['「技能」', 'skills'], ['「特徴・欠点」', 'traits'], ...special, ['「持ち物」', 'gear']].flatMap(([label, tab], i) => [i ? '、' : null, link(label, () => goPanel({ tab }))]), 'のタブへ。');
   const who = state.ch.name.trim() ? intro(r) : null;
-  const filled = origin.from === 'steps' && origin.message && !origin.isError && !state.ai.plan.result ? h('p', { class: 'hint' }, origin.message) : null;
+  const filled = origin.from === 'steps' && origin.message && !state.ai.plan.result ? h('p', { class: origin.isError ? 'status error' : 'hint' }, origin.message) : null;
   if (aiBusy()) return [who, waiting()];
   const own = hasOwnWork();
   const errors = r.issues.filter((x) => x.level === 'error');
@@ -160,37 +180,51 @@ function stepPower(r, now) {
 /** 3 保存 */
 function stepSave(r, now) {
   const saved = !!state.ch.id && !dirty();
-  return [
-    intro(r, true),
-    saved ? h('p', {}, r.errors.length ? '保存してあります。冒険に出るには、直す所が残っています。' : 'この人で冒険に出られます。')
-      : h('p', {}, now < 3 ? '途中でも保存できます。続きは、いつでもここから書けます。' : '保存すると、「冒険」でこの人を選べるようになります。'),
-    h('div', { class: 'row-actions' },
-      saved ? (r.errors.length ? null : btn('冒険に出る', () => depart(), { id: 'btn-depart-3', primary: true }))
-        : btn('保存する', () => save(), { id: 'btn-save-3', primary: true, disabled: state.saving || isBlank() })),
-  ];
+  const next = onward(r);
+  return [intro(r, [
+    h('p', {}, !saved ? (now < 3 ? '途中でも保存できます。続きは、いつでもここから書けます。' : '保存すると、「冒険」でこの人を選べるようになります。')
+      : next ? next.text : '保存してあります。冒険に出るには、直す所が残っています。'),
+    !saved ? btn('保存する', () => save(), { id: 'btn-save-3', primary: true, disabled: state.saving || isBlank() })
+      : next ? btn(next.label, next.run, { id: 'btn-depart-3', primary: true }) : null,
+  ])];
 }
 
 // ---------- 人物紹介 ----------
 
-/** 名前と人となりの短い紹介。full なら、能力と持ち物も書く。 */
-function intro(r, full = false) {
+/** どんな人生を送って、何のためにここにいるのか。AIが考えた話も、ここで読める。 */
+function storyOf(og, type) {
+  const line = (...parts) => parts.map((x) => x?.trim().replace(/。$/, '')).filter(Boolean).join('。');
+  const { name, age, occupation, trigger } = og.past;
+  return [
+    ...(hasPastLife(type) ? [['前世', line([name, age, occupation].filter((x) => x?.trim()).join('、'), trigger)], ['言われたこと', og.encounter.words?.trim()]] : []),
+    ...(type?.id === 'awakened' ? [['覚醒', og.awakening?.trim()]] : []),
+    ['目的', og.goal?.trim()],
+  ];
+}
+
+/** 名前と人となりの短い紹介。next（次にすることの文とボタン）を渡すと、それを人物像のすぐ下に置き、能力と持ち物も書く。 */
+function intro(r, next = null) {
   const ch = state.ch;
   const og = ch.origin;
   const type = originDefOf(state.data, og);
   const attrs = ['st', 'dx', 'iq', 'ht'].map((k) => [ATTR_NAME[k], ch.attributes[k]]).filter(([, v]) => v > 10).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}${v}`);
   const skills = Object.entries(r.skillValues).filter(([id, v]) => v !== null && ch.skills[id] > 0).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, v]) => `${skillDef(state.rules, ch, id)?.name ?? id} ${v}`);
   const row = (k, v) => (v ? h('div', {}, h('dt', {}, k), h('dd', {}, v)) : null);
-  return h('div', { class: `intro-card${full ? ' full' : ''}` },
+  return h('div', { class: `intro-card${next ? ' full' : ''}` },
     thumbImg(characterArt(ch, state.world)),
     h('div', { class: 'intro-text' },
       h('p', { class: 'intro-name' }, ch.name.trim() || '名前がまだです'),
       h('p', { class: 'meta' }, [type?.name, og?.present?.race, og?.present?.standing, state.world?.title].filter(Boolean).join('／')),
       ch.concept.trim() ? h('p', { class: 'intro-concept' }, ch.concept.trim()) : null,
-      full ? h('dl', { class: 'intro-list' },
-        row('目的', og?.goal?.trim()),
-        row('能力', attrs.join('、') || 'どれもふつう'),
-        row('得意な技能', skills.join('、') || 'まだありません'),
-        row('特徴・欠点', traitNames(ch.traits, state.rules.traits).join('、')),
-        row(specialWord(), traitNames(ch.reincarnation, state.rules.reincarnation).join('、')),
-        row('持ち物', gearLine(state.rules, ch))) : null));
+      next ? h('div', { class: 'intro-next' }, next) : null),
+    h('div', { class: 'intro-more' },
+      h('dl', { class: 'intro-list' },
+        storyOf(og, type).map(([k, v]) => row(k, v)),
+        next ? [
+          row('能力', attrs.join('、') || 'どれもふつう'),
+          row('得意な技能', skills.join('、') || 'まだありません'),
+          row('特徴・欠点', traitNames(ch.traits, state.rules.traits).join('、')),
+          row(specialWord(), traitNames(ch.reincarnation, state.rules.reincarnation).join('、')),
+          row('持ち物', gearLine(state.rules, ch))] : null),
+      canRetell() && !aiBusy() && !noAi() && (!ch.id || dirty()) ? h('p', {}, link('名前と経緯を別の案にする', () => fillOrigin('steps', { again: true }), 'btn-retell')) : null));
 }
