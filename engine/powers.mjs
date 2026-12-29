@@ -2,6 +2,8 @@
 // 使った回数、残っている反動（印）、借りた技能は pc.state に置き、ここの関数だけが書き換える。
 // AIは「どの技能を使ったか」を答えるだけで、残り回数も代償もここで確かめる。ブラウザ・Node 両対応の純粋なES module。
 
+import { activeGear, isExpendable } from './gear.mjs';
+
 /** キャラクターが持つ特徴・転生技能のうち、指定の種類の効果を持つもの。 */
 export function ownedEffect(rules, pc, type) {
   const out = [];
@@ -16,6 +18,15 @@ export function ownedEffect(rules, pc, type) {
 export function checkBonus(rules, pc, target) {
   return ownedEffect(rules, pc, 'check').filter((x) => x.eff.target === target)
     .reduce((n, { def, entry, eff }) => n + eff.value * (eff.perLevel ? entry.level ?? def.minLevel ?? 1 : 1), 0);
+}
+
+/** 心身への働きかけや場所の危険に耐える判定への、特徴の修正。against（毒・魔法など）が1つでも重なる特徴を足す。 */
+export function resistBonus(rules, pc, kinds = []) {
+  if (!kinds.length) return 0;
+  const hit = (x) => x.against?.some((k) => kinds.includes(k));
+  const items = activeGear(rules, pc).filter(({ def }) => !isExpendable(def)).flatMap(({ def }) => def.bonus ?? []).filter(hit).map((b) => b.value);
+  return ownedEffect(rules, pc, 'situational').filter(({ eff }) => hit(eff))
+    .reduce((n, { def, entry, eff }) => n + eff.value * (eff.perLevel ? entry.level ?? def.minLevel ?? 1 : 1), 0) + Math.max(0, ...items);
 }
 
 /** 1つの冒険での残り回数。回数の決まりがなければ null。 */
@@ -91,7 +102,7 @@ export function passNight(rules, pc) {
 
 /** 印を1行の文にする。 */
 export function markLine(m) {
-  const NAME = { roll: '行動の判定', will: '意志' };
+  const NAME = { roll: '行動の判定', will: '意志', per: '知覚', str_bonus: '近接ダメージ', dodge: '回避', parry: '受け', block: '盾防御', dr: '防護点', reaction: '反応', aim: '次の射撃' };
   const mods = Object.entries(m.mods ?? {}).map(([k, v]) => `${NAME[k] ?? k}${v > 0 ? '+' : ''}${v}`).join('・');
   const span = m.until === 'night' ? '一晩たつまで' : m.until === 'session' ? 'この冒険が終わるまで' : `あと${m.left}回の行動`;
   return `${m.name}（${[mods, span].filter(Boolean).join('、')}）`;

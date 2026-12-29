@@ -33,10 +33,15 @@ export function adjLine(adj) {
   const parts = [];
   const foe = [adj.attack?.target, adj.check?.opponent?.npc, adj.spell?.target, adj.power?.target, ...(adj.power?.targets ?? [])].filter((id) => view.s.pcs?.[id]).map((id) => view.s.pcs[id].name || '名前なし');
   const name = (id) => view.rules.skills.get(id)?.name ?? ATTR[id] ?? id;
-  if (adj.check) parts.push(`${name(adj.check.skill)}で判定`, adj.check.modifier ? `修正 ${adj.check.modifier > 0 ? '+' : ''}${adj.check.modifier}` : '修正なし', adj.check.modifierReason);
-  if (adj.attack) parts.push(`${view.rules.equipment.get(adj.attack.weapon)?.name}で攻撃`, adj.attack.modifier ? `修正 ${adj.attack.modifier > 0 ? '+' : ''}${adj.attack.modifier}` : null, adj.attack.modifierReason);
-  if (adj.spell) parts.push(`${name(adj.spell.school)}（${view.rules.core.magic.scales.find((x) => x.id === adj.spell.scale)?.name}）`, adj.spell.modifierReason);
-  if (adj.kind === 'no_roll') parts.push('判定なし');
+  const used = (list) => (list ?? []).map((id) => id.split('#')[0]).map((id) => view.rules.traits.get(id)?.name ?? view.rules.reincarnation.get(id)?.name ?? view.rules.equipment.get(id)?.name).filter(Boolean).map((n) => `「${n}」`).join('');
+  if (adj.check) parts.push(`${name(adj.check.skill)}で判定`, adj.check.modifier ? `修正 ${adj.check.modifier > 0 ? '+' : ''}${adj.check.modifier}` : '修正なし', adj.check.modifierReason, used(adj.check.appliedTraits), adj.check.patient ? `${view.s.pcs?.[adj.check.patient]?.name ?? '自分'}の手当て` : null);
+  if (adj.attack) parts.push(`${view.rules.equipment.get(adj.attack.weapon)?.name}${adj.attack.thrown ? 'を投げる' : 'で攻撃'}`, adj.attack.modifier ? `修正 ${adj.attack.modifier > 0 ? '+' : ''}${adj.attack.modifier}` : null, adj.attack.modifierReason, used(adj.attack.appliedTraits));
+  if (adj.spell) parts.push(`${name(adj.spell.school)}（${view.rules.core.magic.scales.find((x) => x.id === adj.spell.scale)?.name}）`, adj.spell.modifierReason, used(adj.spell.appliedTraits));
+  if (adj.stance) parts.push(adj.stance === 'defend' ? '守りに徹する' : '狙いをつける');
+  if (adj.attack?.maneuver?.startsWith('all_out')) parts.push('捨て身の攻撃（直後は防げない）');
+  if (['vitals', 'head', 'limb'].includes(adj.attack?.location)) parts.push(`${view.rules.core.combat.hitLocations.find((x) => x.id === adj.attack.location).name}を狙う`);
+  if (adj.kind === 'no_roll' && !adj.stance) parts.push(adj.equip && (adj.equip.on.length || adj.equip.off.length) ? '身に着ける物を替える' : '判定なし');
+  if (adj.lift) parts.push('呪いを解こうとする（修正 −4）');
   if (adj.power) {
     const def = view.rules.reincarnation.get(adj.power.id);
     parts.unshift(`「${def?.name}」を使う`);
@@ -47,6 +52,7 @@ export function adjLine(adj) {
   if (adj.kind === 'move') parts.push('移動');
   if (adj.kind === 'rest') parts.push(adj.rest?.kind === 'night' ? '一晩休む' : '少し休む');
   if (adj.kind === 'use_item') parts.push(`${view.rules.equipment.get(adj.item?.id)?.name}を使う`);
+  if (adj.kind === 'trade') parts.push('売り買い', adj.trade.rate !== 1 ? `代金${Math.round(adj.trade.rate * 100)}%` : null, adj.trade.reason);
   return h('p', { class: 'adj' }, `GMの裁定：${parts.filter(Boolean).join('・')}`);
 }
 
@@ -70,6 +76,7 @@ export const bubble = (e) => h('p', { class: `you${e.who && e.pid !== view.me ? 
 
 function buildEntry(e) {
   if (e.type === 'intro') return h('article', { class: 'entry intro' }, paragraphs(e.narration));
+  if (e.type === 'recap') return h('article', { class: 'entry recap' }, h('h3', {}, `これまでの話（「${e.title}」のあと）`), paragraphs(e.narration));
   if (e.type === 'system') return h('article', { class: 'entry system' }, paragraphs(e.narration));
   if (e.type === 'ending') {
     return h('article', { class: 'entry ending' }, h('h3', {}, `結末：${e.title}`), paragraphs(e.narration));

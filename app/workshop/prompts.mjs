@@ -2,6 +2,11 @@
 import { worldBlock, PLAIN } from '../session/prompts.mjs';
 import { describeDraw } from '../../engine/gacha.mjs';
 
+/** 店で扱う品か、呼び出して使う品。特徴で持つ品（ゆかりの品・呪われた品）は、世界やシナリオには置けない。 */
+const equipList = (rules) => [...rules.equipment.values()].filter((e) => !e.signature).map((e) => `${e.id}(${e.name})`).join('、');
+/** 品物の効き目の書き方。notes に書いただけの数値は効かない。 */
+const EFFECT_SHAPE = '判定への効き目は "bonus":[{"skill":"技能id","value":1か2}]（いつも付く）か "bonus":[{"when":"どんな判定か","value":1〜3}]（場面に合えば付く。消耗品は必ずこちら）で書く。飲み食いして効く消耗品は "effect":{"heal":"1d6+2"} か {"mp":"1d6"}。notes にはどんな品かを一言だけ書き、数値は書かない';
+
 const ATTR = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
 
 function originList(data) {
@@ -53,7 +58,7 @@ ${wish ? `\n## 追加の希望\n<request>\n${wish}\n</request>` : ''}`;
 
 export function buildWorldPrompt(data, rules, backgrounds, { pitch, current = null, errors = [], gacha = null }) {
   const skillIds = [...rules.skills.values()].map((s) => `${s.id}(${s.name})`).join('、');
-  const equipIds = [...rules.equipment.values()].map((e) => `${e.id}(${e.name})`).join('、');
+  const equipIds = equipList(rules);
   const bgs = backgrounds.backgrounds.map((b) => `${b.id}(${b.label})`).join('、');
   const task = gacha ? gachaTask(gacha.template, gacha.draw, pitch) : current
     ? `次のワールドを、指示に従って手直しする。指示に関係ない部分は変えない。id は変えない。\n\n## 今のワールド\n${JSON.stringify(current)}\n\n## 指示\n<request>\n${pitch}\n</request>`
@@ -70,7 +75,7 @@ ${PLAIN}
 ${originList(data)}
 - 見慣れた日常（現代日本など）に非日常が入り込む世界なら、incidents（異変）に、起こりうる出来事を1〜4個に分けて書く。どれが起きているかはシナリオごとに選ばれるので、互いに頼らずに成り立つ内容にし、世界の本体にはふだんの暮らしだけを書く。origins は allowedOrigins の中から選ぶ。もとから魔法や魔物のある世界なら incidents は空の配列にする。手直しのときは、指示がない限り今の incidents を保つ。
 - backgrounds は場面の背景画像。次の中から、この世界に合うものを3〜8枚選ぶ。先頭は世界の表紙になるので、いちばん似合うものを置く：${bgs}
-- 既存の技能で足りない、この世界に固有の技能や装備があれば ruleExtensions に足してよい（それぞれ0〜4個。id は x_ で始める）。技能の形：{"id":"x_...","name":"","attr":"st|dx|iq|ht|will|per","difficulty":"easy|average|hard","default":true,"tags":["body|combat|melee|ranged|magic|knowledge|social|survival|craft|covert"],"description":""}（難技能は default:false）。装備の形：{"id":"x_...","name":"","kind":"gear|weapon|armor|consumable","price":数,"notes":""}（武器は "skill":"技能id","damage":"1d6+1","hands":1,"reach":["engaged"]、射撃武器は "ranged":true と reach に "near","mid"、鎧は "dr":数）。
+- 既存の技能で足りない、この世界に固有の技能や装備があれば ruleExtensions に足してよい（それぞれ0〜4個。id は x_ で始める）。技能の形：{"id":"x_...","name":"","attr":"st|dx|iq|ht|will|per","difficulty":"easy|average|hard","default":true,"tags":["body|combat|melee|ranged|magic|knowledge|social|survival|craft|covert"],"description":""}（難技能は default:false）。装備の形：{"id":"x_...","name":"","kind":"gear|weapon|armor|consumable","price":数,"notes":""}（武器は "skill":"技能id","damage":"1d6+1","hands":1,"reach":["engaged"]、射撃武器は "ranged":true と reach に "near","mid"、鎧は "dr":数）。${EFFECT_SHAPE}。
 - この世界にあり得ない既存の装備は ruleRestrictions.equipment に挙げて使えなくしてよい。
 - 既存の技能: ${skillIds}
 - 既存の装備: ${equipIds}
@@ -85,16 +90,16 @@ const SCENARIO_RULES = (rules, backgrounds) => `## シナリオの書き方
 ${PLAIN}
 - 導入（start.introduction）は、PCがいまどこにいて、まわりで誰が何をしているかを書く。gmText は描写の材料なので、起きることだけを書く。結末（endings）の text は、そのあと何がどうなったかを書いて終わる。
 - 1人でも遊べるようにする。戦闘だけでなく、交渉・隠密・知恵・技能で切り抜けられる道を必ず用意する。
-- 場所（locations）は各場所に public（PCに見える描写）と secret（GMだけが知ること）を書く。出口（exits）の condition でフラグによる通行条件を付けられる。通れない間は参加者の画面に出ない（隠し道になる）。閉じた門のように、通れなくても在ることが見て分かる出口だけ "hidden": false を付ける。手がかり（clues）の discover は {"skill":"技能id","modifier":数}、判定なしで分かるなら null。setsFlag で見つけたときにフラグを立てられる（道が開く、など）。危険（hazards）はその場所に初めて入ったときに1回だけ判定される。
+- 場所（locations）は各場所に public（PCに見える描写）と secret（GMだけが知ること）を書く。出口（exits）の condition でフラグによる通行条件を付けられる。通れない間は参加者の画面に出ない（隠し道になる）。閉じた門のように、通れなくても在ることが見て分かる出口だけ "hidden": false を付ける。手がかり（clues）の discover は {"skill":"技能id","modifier":数}、判定なしで分かるなら null。setsFlag で見つけたときにフラグを立てられる（道が開く、など）。危険（hazards）はその場所に初めて入ったときに1回だけ判定される。毒・病気・恐怖・心を操る力などに耐える危険には "kinds":["poison"|"disease"|"mind"|"fear"|"food"|"weather"|"cold"|"magic"] を書くと、それに強い特徴が効く。
 - NPC・魔物（npcs）は public / secret / motivation / knows / attitude（hostile / unfriendly / neutral / favorable / friendly）を持つ。戦う可能性があるものには statblock を書く：{"hp":数,"dr":数,"speed":数,"dodge":数,"will":数,"per":数,"ht":数,"attacks":[{"name":"","skill":命中の技能値（整数）,"damage":"1d6+1","reach":["engaged"]}],"skills":{"技能id":数},"tags":[]}。目安：一般人HP10・回避8、手強い敵HP15〜20・技能値12〜14、ボスHP20〜30・防護点2〜4。最初から襲ってくる敵は少なくし、威嚇（unfriendly）から始めて、PCの行動で敵対に変わる形を好む。助けた子どもや道案内のように、途中から一行について歩く人には "follow":条件 を書く（条件を満たしている間、一行と一緒に場所を移る）。
 - フラグ（flags）は {"id":"","type":"boolean","initial":false,"description":""}。物語の要所で、AIに勝手に変えさせたくないものは "eventOnly": true にする。
 - 出来事（events）は {"id":"","trigger":{"type":"enterLocation","location":"場所id"}|{"type":"flag","condition":条件}|{"type":"npcDefeated","npc":"npcid"},"once":true,"gmText":"GMへの説明（描写の材料）","effects":[効果]}。
 - 条件：{"flag":"id","eq":true}、{"all":[...]}、{"any":[...]}、{"not":条件}。効果：{"setFlag":"id","value":true}、{"giveItem":"アイテムid"}、{"spawnNpc":"npcid","at":"場所id"}、{"npcAttitude":"npcid","value":"態度"}、{"npcLeaves":"npcid"}（その場から去る）、{"damage":"1d6","to":"actor","armor":true}、{"money":数}。
 - 結末（endings）は2〜3個。{"id":"","title":"","condition":条件,"text":"プレイヤーに読ませる結末の文","rewards":{"money":数,"growthHint":1〜5}}。結末の条件には、物語の要所を通ったことを示すフラグを必ず含め、序盤にいきなり結末に達しないようにする。
-- シナリオだけの道具は ruleExtensions.equipment に足す（id は x_ で始める）。NPCの持ち物（inventory）は装備のid。
+- シナリオだけの道具は ruleExtensions.equipment に足す（id は x_ で始める）。${EFFECT_SHAPE}。話の鍵になるだけの品には、効き目を書かなくてよい。NPCの持ち物（inventory）は装備のid。
 - id はすべて英小文字・数字・_。場所の background は次の中から：${backgrounds.backgrounds.map((b) => `${b.id}(${b.label})`).join('、')}
 - 使える技能id（手がかり・危険・statblock.skills に使う。能力値 st / dx / iq / ht / will / per も可）：${[...rules.skills.values()].map((s) => `${s.id}(${s.name}・${ATTR[s.attr]})`).join('、')}
-- 使える装備id：${[...rules.equipment.values()].map((e) => `${e.id}(${e.name})`).join('、')}`;
+- 使える装備id：${equipList(rules)}`;
 
 /** この話で起きている異変と、その扱い。world は、異変を重ねた後の世界。 */
 function incidentNote(world, data) {

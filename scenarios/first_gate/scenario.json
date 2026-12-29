@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "id": "first_gate",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "title": "門の開いた朝",
   "worldId": "reiwa_tokyo",
   "incidents": [
@@ -331,6 +331,7 @@
         {
           "id": "dear_face",
           "text": "湖の上に、会いたい人が立っているのが見える",
+          "kinds": ["mind"],
           "check": {
             "skill": "will",
             "modifier": 1

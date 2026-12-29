@@ -1,6 +1,10 @@
 // 転生者登録票（キャラクター作成画面）。
 // 数値はすべて engine/points.mjs で計算し、保存とAI呼び出しは app/adapters を通す。
-import { validateCharacter, skillValue, derivedValues, skillDef, traitCost, buildRules, hasPastLife, canTakeSpecial, effectiveDifficulty, targetsOf, detailText } from '../../engine/points.mjs';
+import { validateCharacter, checkAs, skillValue, derivedValues, skillDef, traitCost, buildRules, hasPastLife, canTakeSpecial, effectiveDifficulty, targetsOf, detailText } from '../../engine/points.mjs';
+import { ledger, coins, kitsFor, takeKit, isAutoGear, relicItem, gearFacts } from '../../engine/gear.mjs';
+import { hasNews, takeNews } from '../../engine/chronicle.mjs';
+import { gearPanel, gearLine } from './gear.mjs';
+import { recordsPanel } from './records.mjs';
 import { worldExtension } from '../../engine/validate.mjs';
 import { incidentsOf, withIncidents } from '../../engine/incident.mjs';
 import { listWorlds, getWorld, characterGacha } from '../catalog.mjs';
@@ -22,7 +26,6 @@ const SAMPLE_URL = new URL('../../docs/examples/character-sample.json', import.m
 const POINT_STEPS = [0, 1, 2, 4, 8, 12, 16, 20, 24];
 const ATTR_NAME = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
 const DIFF_NAME = { easy: '易', average: '普', hard: '難' };
-const KIND_NAME = { weapon: '武器', armor: '鎧・兜', shield: '盾', gear: '道具', consumable: '消耗品' };
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -62,6 +65,10 @@ const state = {
   traitGroup: 'all',
   reincGroup: 'all',
   reincQuery: '',
+  gearGroup: '',
+  gearQuery: '',
+  allKits: false,
+  recordEdit: null, // 手直し中の冒険の記録 { sid, draft }
   fate: blankFate(),
   fateTemplate: null,
   library: [],
@@ -112,17 +119,6 @@ function normalize(ch) {
       present: { ...base.origin.present, ...(ch.origin?.present ?? {}) },
     },
   };
-}
-
-function moneyBudget(ch) {
-  const start = state.data.core.creation.startingMoney;
-  // 裕福・貧乏・浪費家
-  const mult = ch.traits.reduce((m, t) => m * (state.rules.traits.get(t.id)?.effects ?? []).filter((e) => e.type === 'resource' && e.target === 'money')
-    .reduce((n, e) => n * (e.multiplierByOption?.[t.option] ?? e.multiplier ?? 1), 1), 1);
-  return Math.floor(start * mult);
-}
-function moneySpent(ch) {
-  return ch.equipment.reduce((s, e) => s + (state.rules.equipment.get(e.id)?.price ?? 0) * (e.qty ?? 1), 0);
 }
 
 /** 選んだ異変を重ねた世界。決めていなければ土台のまま。AIへの依頼と転生ガチャに使う。 */
@@ -207,6 +203,8 @@ function applyFate(fresh) {
     if (need && !hasTrait(need.id)) { addTrait(need, 'traits'); added.push(need.name); }
   }
   og.fate = { ...r.record, cheats: r.cheats.map((c) => c.id) };
+  const kit = isAutoGear(ch) ? state.rules.kits?.find((k) => k.id === jobKit()) : null;
+  if (kit) { takeKit(state.rules, ch, kit); ch.kit = kit.id; }
   state.tab = 'origin';
   state.fate.open = false;
   renderFate();
@@ -237,18 +235,19 @@ function renderWorldField() {
 
 function evaluate() {
   const ch = state.ch;
-  ch.money = moneyBudget(ch) - moneySpent(ch);
-  const result = validateCharacter(state.rules, ch, { phase: 'creation' });
+  ch.money = ledger(state.rules, ch).money;
+  const result = validateCharacter(state.rules, ch, checkAs(ch));
   if (ch.money < 0) result.errors.push(`装備の代金が所持金を ${-ch.money} 銀貨超えています`);
   for (const e of ch.equipment) {
     const def = state.rules.equipment.get(e.id);
     if (def?.minSt && e.equipped && ch.attributes.st < def.minSt) {
-      result.warnings.push(`${def.name}は筋力${def.minSt}以上が必要です（現在${ch.attributes.st}）`);
+      result.warnings.push(def.kind === 'armor' ? `${def.name}は筋力${def.minSt}以上が必要です（現在${ch.attributes.st}）` : `${def.name}を扱うには筋力が${def.minSt - ch.attributes.st}足りないので、命中が下がります`);
     }
     if (def?.skill && e.equipped && skillValue(state.rules, ch, def.skill) === null) {
       result.warnings.push(`${def.name}は、技能「${skillDef(state.rules, ch, def.skill)?.name}」を習得しないと扱えません`);
     }
   }
+  if (ch.pointsDebt) result.warnings.push(`解けた呪いの分が、あと ${ch.pointsDebt}pt 残っています。次にもらう成長ポイントから返します`);
   if (!ch.name.trim()) result.warnings.push('名前が未記入です');
   if (!ch.origin?.type) result.warnings.push('転生の経緯（転生の型）が未選択です');
   result.ok = result.errors.length === 0;
@@ -317,11 +316,12 @@ function renderSummary() {
   ];
   if (!issues.length) issues.push(h('li', { class: 'ok' }, '作成ルール上の問題はありません'));
 
-  const overCap = Object.entries(r.skillValues).filter(([, v]) => v !== null && v > c.skillValueCap);
+  const overCap = isPlayed() ? [] : Object.entries(r.skillValues).filter(([, v]) => v !== null && v > c.skillValueCap);
   const row = (label, n, note) => h('tr', {}, h('td', {}, label, note ? h('span', { class: 'meta' }, ` ${note}`) : null), h('td', { class: 'n' }, n));
   const aside = $('#summary');
   const at = state.ch.attributes;
   const type = originDefOf(state.data, state.ch.origin);
+  const played = isPlayed();
   aside.replaceChildren(
     h('div', { class: 'sec' },
       h('h2', {}, state.ch.name || '名前なし'),
@@ -330,7 +330,7 @@ function renderSummary() {
         h('div', { class: 'big' }, h('span', {}, '残りポイント'), h('strong', { class: over ? 'over num' : 'num' }, b.unspent)),
         h('div', { class: 'bar' }, h('span', { class: over ? 'over' : '', style: `width:${pct}%` })),
         h('div', { class: 'points-total' },
-          h('label', { for: 'f-total' }, '初期ポイント'),
+          h('label', { for: 'f-total' }, played ? '成長を含むポイント' : '初期ポイント'),
           h('input', { id: 'f-total', type: 'number', min: 50, max: 500, step: 5, value: state.ch.pointsTotal, class: 'num' }),
         ),
       ),
@@ -388,14 +388,17 @@ function renderBadges() {
   $('#badge-skills').textContent = n ? n : '';
   $('#badge-traits').textContent = ch.traits.length ? ch.traits.length : '';
   $('#badge-reinc').textContent = ch.reincarnation.length ? ch.reincarnation.length : '';
+  $('#badge-records').textContent = ch.chronicle?.length || '';
+  $('#tab-records').hidden = !ch.chronicle?.length;
 }
 
 // ---------- タブ ----------
 
 function renderPanel() {
+  if (state.tab === 'records' && !state.ch.chronicle?.length) state.tab = 'origin';
   for (const t of document.querySelectorAll('.tab')) t.setAttribute('aria-selected', String(t.dataset.tab === state.tab));
   $('#panel').setAttribute('aria-labelledby', `tab-${state.tab}`);
-  const fn = { origin: panelOrigin, attrs: panelAttrs, skills: panelSkills, traits: panelTraits, reinc: panelReinc, gear: panelGear }[state.tab];
+  const fn = { origin: panelOrigin, attrs: panelAttrs, skills: panelSkills, traits: panelTraits, reinc: panelReinc, gear: panelGear, records: panelRecords }[state.tab];
   $('#panel').replaceChildren(...fn().filter((n) => n !== null && n !== undefined && n !== false));
 }
 
@@ -541,7 +544,7 @@ function panelAttrs() {
     const cost = (v - a.base) * a.costPerLevel;
     return h('div', { class: 'stat' },
       h('span', { class: 'name' }, a.name),
-      stepper(`v-${a.id}`, v, c.attributeMin, c.attributeMax, (nv) => { ch.attributes[a.id] = nv; commit(); }, a.name),
+      stepper(`v-${a.id}`, v, Math.min(v, c.attributeMin), isPlayed() ? 20 : c.attributeMax, (nv) => { ch.attributes[a.id] = nv; commit(); }, a.name),
       h('span', { class: 'sub' }, `1点 ${a.costPerLevel}pt ／ 現在 `, h('span', { class: 'num' }, fmtSigned(cost)), 'pt'),
     );
   });
@@ -554,7 +557,7 @@ function panelAttrs() {
     );
   });
   return [
-    h('p', { class: 'hint' }, `基準は10。作成時は${c.attributeMin}〜${c.attributeMax}の範囲で、10より下げるとポイントが戻ります。`),
+    h('p', { class: 'hint' }, isPlayed() ? '基準は10。成長ポイントで伸ばせます。' : `基準は10。作成時は${c.attributeMin}〜${c.attributeMax}の範囲で、10より下げるとポイントが戻ります。`),
     h('div', { class: 'stat-grid' }, attrs),
     h('h3', {}, '派生値の追加購入'),
     h('p', { class: 'hint' }, 'HP・MPは能力値から決まる値に上乗せします。意志・知覚は知力が基準で、下げることもできます。'),
@@ -600,7 +603,7 @@ function panelSkills() {
   };
   listEl.replaceChildren(...(shown.length ? shown.map((s) => skillRow(s, d)) : [h('p', { class: 'empty' }, '条件に合う技能はありません')]));
   return [
-    h('p', { class: 'hint' }, `技能の右の欄で使うポイントを選ぶと、習得できます。1・2・4pt、以降4ptごとに技能値が上がります。作成時の技能値は${state.data.core.creation.skillValueCap}までです。灰色の数字は、習得しないまま使ったときの値です。「未習得」の技能は、習得するまで使えません。`),
+    h('p', { class: 'hint' }, `技能の右の欄で使うポイントを選ぶと、習得できます。1・2・4pt、以降4ptごとに技能値が上がります。${isPlayed() ? '' : `作成時の技能値は${state.data.core.creation.skillValueCap}までです。`}灰色の数字は、習得しないまま使ったときの値です。「未習得」の技能は、習得するまで使えません。`),
     unlockBanner(),
     h('div', { class: 'filters' }, filterBtns),
     h('div', { class: 'filters' }, search, h('label', { class: 'toggle', for: 'f-owned' }, owned, '習得済みのみ')),
@@ -635,8 +638,9 @@ function skillRow(s, d) {
   const locked = s.requires && !hasTrait(s.requires);
   const value = skillValue(state.rules, ch, s.id, d);
   const sel = h('select', { id: `sk-${s.id}`, 'aria-label': `${s.name}に使うポイント`, disabled: locked });
-  const cap = state.data.core.creation.skillValueCap;
-  for (const p of POINT_STEPS) {
+  const cap = isPlayed() ? Infinity : state.data.core.creation.skillValueCap;
+  const steps = isPlayed() ? [...POINT_STEPS, 28, 32, 36, 40] : POINT_STEPS;
+  for (const p of steps.includes(pts) ? steps : [...steps, pts].sort((a, b) => a - b)) {
     const v = p ? valueWithPoints(s.id, p) : null;
     const over = p > 0 && p !== pts && v !== null && v > cap;
     sel.append(h('option', { value: p, selected: p === pts, disabled: over }, p ? `${p}pt${v !== null ? `（${v}）` : ''}${over ? ' 上限超え' : ''}` : pts ? '習得をやめる' : '習得する'));
@@ -669,6 +673,10 @@ function effectNotes(def) {
   for (const e of def.effects ?? []) {
     if (e.type === 'situational') notes.push(`条件付き：${e.applies}`);
     if (e.type === 'power') notes.push(`使いどころ：${e.when}`);
+    if (e.type === 'gear') {
+      const ids = e.item ? [[null, e.item]] : Object.entries(e.itemByOption);
+      for (const [o, id] of ids) { const item = state.rules.equipment.get(id); if (item) notes.push(`${o ? `${def.options.find((x) => x.id === o)?.label}：` : ''}${gearFacts(state.rules, item).join('、')}`); }
+    }
     if (e.type === 'urge') notes.push(`衝動：${e.when}（${ATTR_NAME[e.check] ?? e.check}判定）`);
   }
   return notes;
@@ -688,7 +696,8 @@ function traitRow(def, listKey) {
   const list = state.ch[listKey];
   const entry = list.find((e) => e.id === def.id);
   const owned = !!entry;
-  const checkbox = h('input', { type: 'checkbox', id: `tr-${def.id}`, checked: owned });
+  const shut = whyShut(def, listKey, owned);
+  const checkbox = h('input', { type: 'checkbox', id: `tr-${def.id}`, checked: owned, disabled: !!shut });
   checkbox.addEventListener('change', () => {
     if (checkbox.checked) addTrait(def, listKey); else removeTrait(def, listKey);
     commit();
@@ -723,11 +732,24 @@ function traitRow(def, listKey) {
       def.cheat && def.cheat.name !== def.name ? h('span', { class: 'meta' }, `記事の「${def.cheat.name}」`) : null,
       h('span', { class: `cost${(cost ?? def.cost ?? def.costPerLevel ?? def.options?.[0]?.cost ?? 0) < 0 ? ' neg' : ''}` }, owned ? `${cost}pt` : costText(def)),
       def.requiresTrait && !hasTrait(def.requiresTrait) ? h('span', { class: 'meta' }, `特徴「${state.rules.traits.get(def.requiresTrait)?.name}」も必要`) : null,
-      rival ? h('span', { class: 'meta' }, `「${rival.name}」とは一緒に取れません`) : null),
+      rival ? h('span', { class: 'meta' }, `「${rival.name}」とは一緒に取れません`) : null,
+      shut ? h('span', { class: 'meta' }, shut) : null,
+      def.group === 'relic' ? h('span', { class: 'pill' }, def.kind === 'disadvantage' ? '呪われた品' : '失くすことがある') : null),
     h('div', { class: 'controls' }),
     h('p', { class: 'desc' }, def.description, ...notes.map((n) => [h('br'), n]), def.pvp ? [h('br'), `PVP：${def.pvp}`] : null),
     sub.length ? h('div', { class: 'sub-controls' }, sub) : null,
   );
+}
+
+/** 冒険に出たあとのキャラクターか。作成時の上限が外れ、作成時だけの項目は動かせなくなる。 */
+const isPlayed = () => checkAs(state.ch).phase === 'play';
+
+/** 取る・外すができない訳。できるなら null。 */
+function whyShut(def, listKey, owned) {
+  if (!owned && state.ch.gaveUp?.includes(def.id)) return '失くしてあきらめた品なので、もう一度は取れません';
+  if (!isPlayed()) return null;
+  if (listKey === 'reincarnation') return owned ? '冒険に出たあとは外せません' : '作成時にしか取れません';
+  return !owned && def.kind === 'disadvantage' ? '冒険に出たあとは取れません' : null;
 }
 
 const traitDef = (id) => state.rules.traits.get(id) ?? state.rules.reincarnation.get(id);
@@ -837,6 +859,9 @@ function panelTraits() {
       : `欠点を取るとポイントが戻ります（合計 ${lim} まで）。「衝動」のある欠点は、決まった場面で意志判定を求められます。`),
     h('div', { class: 'filters' }, btns, search),
     h('div', { class: 'filters' }, groups),
+    state.traitGroup !== 'relic' ? null : h('p', { class: 'hint' }, state.traitKind === 'advantage'
+      ? '店では買えない強い品を、ポイントで持って始めます。物なので、冒険の中で盗まれたり失くしたりすることがあります。失くすと効き目が止まり、取り返すと戻ります。売ったり人に渡したりはできません。'
+      : '呪われた品は、外せず、売れず、捨てても戻ってきます。冒険の中で呪いを解くと欠点が消え、もらっていたポイントは、あとの成長ポイントから少しずつ返します。'),
     listEl,
   ];
 }
@@ -872,60 +897,16 @@ function panelReinc() {
   ];
 }
 
-/** 持っている武器・盾の技能値と、その技能を選ぶ場所への案内。 */
-function gearSkill(sk) {
-  const v = skillValue(state.rules, state.ch, sk.id);
-  const text = v === null ? `「${sk.name}」を習得する（いまは扱えません）` : `「${sk.name}」${v}${state.ch.skills[sk.id] ? '' : '（未習得）'}`;
-  return h('button', { type: 'button', class: 'filter', 'data-link': sk.id, onclick: () => goPanel({ tab: 'skills', skillTag: 'all', skillQuery: sk.name, ownedOnly: false }) }, text);
-}
+/** 装備と記録の欄に渡す、登録票の側の値と操作。 */
+const panelCtx = () => ({
+  rules: state.rules, data: state.data, ch: state.ch, world: state.world, ui: state, jobKit: jobKit(),
+  commit, renderPanel, twoStep, stepper, goPanel, note: setStatus,
+});
+const panelGear = () => gearPanel(panelCtx());
+const panelRecords = () => recordsPanel(panelCtx());
 
-function panelGear() {
-  const ch = state.ch;
-  const budget = moneyBudget(ch);
-  const spent = moneySpent(ch);
-  const groups = {};
-  for (const e of state.rules.equipment.values()) {
-    if (e.id === 'unarmed' || e.summonOnly) continue;
-    (groups[e.kind] ??= []).push(e);
-  }
-  const row = (def) => {
-    const entry = ch.equipment.find((x) => x.id === def.id);
-    const qty = entry?.qty ?? 0;
-    const setQty = (n) => {
-      if (n <= 0) ch.equipment = ch.equipment.filter((x) => x.id !== def.id);
-      else if (entry) entry.qty = n;
-      else ch.equipment.push({ id: def.id, qty: n, equipped: ['weapon', 'armor', 'shield'].includes(def.kind) });
-      commit();
-    };
-    const facts = [];
-    if (def.damage) facts.push(`ダメージ ${def.damage}`);
-    if (def.skill) facts.push(state.rules.skills.get(def.skill)?.name);
-    if (def.dr !== undefined) facts.push(`防護点 ${def.dr}`);
-    if (def.dodgePenalty) facts.push(`回避 ${def.dodgePenalty}`);
-    if (def.stealthPenalty) facts.push(`隠密 ${def.stealthPenalty}`);
-    if (def.minSt) facts.push(`筋力${def.minSt}以上`);
-    const sk = def.skill ? skillDef(state.rules, ch, def.skill) : null;
-    if (sk && !sk.default) facts.push(`技能「${sk.name}」を習得しないと扱えない`);
-    if (def.notes) facts.push(def.notes);
-    let equip = null;
-    if (entry && ['weapon', 'armor', 'shield'].includes(def.kind)) {
-      const cb = h('input', { type: 'checkbox', id: `eq-${def.id}`, checked: !!entry.equipped });
-      cb.addEventListener('change', () => { entry.equipped = cb.checked; commit(); });
-      equip = h('label', { class: 'check', for: `eq-${def.id}` }, cb, '装備中');
-    }
-    return h('div', { class: `item${qty ? ' owned' : ''}` },
-      h('div', { class: 'title' }, def.name, h('span', { class: 'cost' }, `${def.price} 銀貨`)),
-      h('div', { class: 'controls' }, equip, stepper(`q-${def.id}`, qty, 0, 99, setQty, `${def.name}の数`)),
-      h('p', { class: 'desc' }, facts.filter(Boolean).join('、')),
-      sk && qty ? h('div', { class: 'sub-controls' }, gearSkill(sk)) : null,
-    );
-  };
-  return [
-    h('p', { class: 'hint' }, '所持金 ', h('b', { class: 'num' }, budget), ' 銀貨（「裕福」で増えます）。残り ',
-      h('b', { class: 'num', style: ch.money < 0 ? 'color:var(--bad)' : '' }, budget - spent), ' 銀貨。'),
-    ...Object.entries(groups).flatMap(([kind, items]) => [h('h3', {}, KIND_NAME[kind] ?? kind), h('div', { class: 'list' }, items.map(row))]),
-  ];
-}
+/** 引いた境遇に決めてある初期セット。 */
+const jobKit = () => state.ch.origin?.fate?.kit ?? null;
 
 // ---------- AIの配分案 ----------
 
@@ -933,7 +914,7 @@ function panelGear() {
 const keptCheats = () => state.ch.reincarnation.filter((e) => state.ch.origin?.fate?.cheats?.includes(e.id) && state.rules.reincarnation.has(e.id));
 
 /** 配分案で入れ替わる項目。反映する前の値を取っておき、戻せるようにする。 */
-const ALLOCATION = ['attributes', 'derivedBought', 'skills', 'traits', 'reincarnation', 'customSkills'];
+const ALLOCATION = ['attributes', 'derivedBought', 'skills', 'traits', 'reincarnation', 'customSkills', 'equipment', 'autoGear', 'kit'];
 const allocationOf = (ch) => structuredClone(Object.fromEntries(ALLOCATION.map((k) => [k, ch[k]])));
 
 /** 配分案を頼み、できたらそのまま登録票に反映する。fixFrom は、ルールに合わなかった案を直してもらうとき。 */
@@ -964,6 +945,7 @@ async function suggest({ fixFrom = null } = {}) {
       origin: ch.origin,
       pointsTotal: ch.pointsTotal,
       keep: keptCheats(),
+      kits: isAutoGear(ch),
       previous: fixFrom?.raw ?? null,
       errors: fixFrom?.errors ?? null,
       another,
@@ -972,7 +954,12 @@ async function suggest({ fixFrom = null } = {}) {
     if (state.ch !== ch) return; // 待っている間に、別のキャラクターを開いた
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('配分案の形になっていない');
     const s = sanitizeProposal(state.rules, state.data, raw, { ...ch }, keptCheats());
-    s.character.money = moneyBudget(s.character) - moneySpent(s.character);
+    // 持ち物を自分で選んでいなければ、案の人物に合う初期セットを持たせる
+    if (isAutoGear(ch)) {
+      const kit = state.rules.kits?.find((k) => k.id === s.kit) ?? kitsFor(state.rules, s.character, jobKit())[0]?.kit;
+      if (kit) { takeKit(state.rules, s.character, kit); s.character.kit = kit.id; }
+    }
+    s.character.money = ledger(state.rules, s.character).money;
     const v = validateCharacter(state.rules, s.character, { phase: 'creation' });
     next = { result: { ...s, raw, validation: v, before: null, same: false }, error: null, shown: { about, raw } };
   } catch (e) {
@@ -989,9 +976,9 @@ function renderProposal() {
   const box = $('#proposal');
   const ai = state.ai;
   $('#btn-stop').hidden = !ai.busy;
-  $('#btn-suggest').disabled = ai.busy;
-  $('#ai-hint').textContent = state.gm && !state.gm.available ? `${state.gm.reason}手動での作成はそのままできます。`
-    : 'AIが設定に合うポイント配分を考えて、登録票に反映します。気に入らなければ、元の配分に戻せます。';
+  $('#btn-suggest').disabled = ai.busy || isPlayed();
+  $('#ai-hint').textContent = isPlayed() ? '冒険に出たキャラクターは、配分を作り直せません。もらった成長ポイントを、下の欄で技能や能力値に使ってください。' : state.gm && !state.gm.available ? `${state.gm.reason}手動での作成はそのままできます。`
+    : 'AIが設定に合うポイント配分と持ち物を考えて、登録票に反映します。気に入らなければ、元に戻せます。';
   if (ai.busy) { box.replaceChildren(waitLine(ai.since, '配分を考えています…')); return; }
   if (ai.error) {
     box.replaceChildren(h('p', { class: ai.error.soft ? 'hint' : 'status error' }, ai.error.message));
@@ -1024,6 +1011,7 @@ function renderProposal() {
       h('li', {}, `技能：${skills.join('、') || 'なし'}`),
       h('li', {}, `特徴・欠点：${names(r.character.traits, state.rules.traits).join('、') || 'なし'}`),
       h('li', {}, `転生技能：${names(r.character.reincarnation, state.rules.reincarnation).join('、') || 'なし'}`),
+      h('li', {}, `持ち物：${gearLine(state.rules, r.character)}${isAutoGear(r.character) && r.character.kit ? `（初期セット「${state.rules.kits.find((k) => k.id === r.character.kit)?.name ?? ''}」、残り${coins(state.world, ledger(state.rules, r.character).money)}）` : ''}`),
       gone.length ? h('li', {}, `外したもの：${gone.join('、')}`) : null,
     ),
     v.errors.length ? h('ul', { class: 'issues' }, v.errors.map((e) => h('li', { class: 'error' }, e))) : h('p', { class: 'hint' }, '作成ルール上の問題はありません。'),
@@ -1103,6 +1091,7 @@ function loadCharacter(ch, { sample = false } = {}) {
   $('#f-name').value = state.ch.name;
   $('#f-concept').value = state.ch.concept;
   $('#sample-notice').hidden = !sample;
+  Object.assign(state, { recordEdit: null, gearGroup: '', gearQuery: '', allKits: false });
   state.ai = { busy: false, ctl: null, result: null, error: null };
   renderProposal();
   commit();
@@ -1116,8 +1105,9 @@ async function save() {
   try {
     state.store ??= await createStore();
     const wasSample = state.isSample;
+    if (wasSample) state.ch.id = null;
+    else if (state.ch.id) catchUp(await state.store.characters.list());
     const toSave = structuredClone(state.ch);
-    if (wasSample) toSave.id = null;
     const saved = await state.store.characters.save(toSave);
     state.ch.id = saved.id;
     state.isSample = false;
@@ -1131,6 +1121,16 @@ async function save() {
   } finally {
     btn.disabled = false;
   }
+}
+
+/** 開いているキャラクターが冒険から帰っていたら、持ち物・お金・成長ポイント・記録を取り込む。書きかけの欄は残す。 */
+function catchUp(list) {
+  const saved = state.ch?.id && list.find((c) => c.id === state.ch.id);
+  if (!saved || !hasNews(state.ch, saved)) return false;
+  state.ch = normalize(takeNews(state.ch, saved, (id) => (state.rules.traits.get(id)?.effects ?? []).some((e) => e.type === 'gear')));
+  renderProposal();
+  commit();
+  return true;
 }
 
 function syncJson() {
@@ -1210,6 +1210,7 @@ function wire() {
   $('#btn-fate-2').addEventListener('click', () => toggleFate(true));
   const newBtn = $('#btn-new');
   newBtn.addEventListener('click', () => twoStep('new', newBtn, '新規作成', '白紙にする', () => {
+    state.tab = 'origin';
     loadCharacter(blankCharacter());
     setStatus('白紙のキャラクターを作りました。');
   }));
@@ -1244,7 +1245,7 @@ async function connect() {
     ? 'claude.ai のあなた専用の領域に保存します。他の参加者からは見えません。'
     : 'このブラウザにだけ保存します。別の端末からは開けません。';
   store.characters.watch(
-    (list) => { state.library = list; renderLibrary(); $('#btn-library').textContent = `保存済み（${list.length}）`; },
+    (list) => { state.library = list; if (catchUp(list)) setStatus(`「${state.ch.name || '名前なし'}」の冒険の結果を取り込みました。`); renderLibrary(); $('#btn-library').textContent = `保存済み（${list.length}）`; },
     (st) => {
       if (st.error) setStatus('保存済みの一覧を読み込めませんでした。', true);
       else if (st.stale && !state.library.length) $('#library').replaceChildren(h('p', { class: 'empty' }, '保存先にまだつながりません。しばらくすると表示されます。'));
@@ -1285,6 +1286,17 @@ export async function createFor(world) {
     renderWorldField();
     setStatus(`「${world.title}」で遊ぶには、「世界」の欄でこの世界を選んで保存してください。`);
   }
+}
+
+/** 冒険の画面から、そのキャラクターの登録票を開く。 */
+export async function openCharacter(id) {
+  await booted;
+  const ch = (await state.store?.characters.list().catch(() => []))?.find((c) => c.id === id);
+  if (!ch) { setStatus('キャラクターが見つかりません。「保存済み」の一覧から開いてください。', true); return; }
+  loadCharacter(ch);
+  if (ch.chronicle?.length) { state.tab = 'records'; renderPanel(); }
+  const left = evaluate().breakdown.unspent;
+  setStatus(left > 0 ? `「${ch.name || '名前なし'}」を開きました。使えるポイントが${left}あります。技能や能力値に使って、保存してください。` : `「${ch.name || '名前なし'}」を開きました。`);
 }
 
 const booted = boot();

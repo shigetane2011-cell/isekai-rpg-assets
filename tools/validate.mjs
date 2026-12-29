@@ -33,7 +33,7 @@ report('ルールデータ', base.errors, base.notes);
   report('世界ガチャの抽選表 data/templates/world-gacha.json', r.errors, r.notes);
   const f = checkFateTemplate(readJson(join(ROOT, 'data/templates/character-gacha.json')), {
     origins: data.origins.origins, encounterIds: new Set(data.origins.encounters.map((e) => e.id)),
-    traitIds: base.ctx.traitIds, skillIds: base.ctx.skillIds, cheatCount: data.reincarnation.reincarnation.filter((t) => t.cheat).length,
+    traitIds: base.ctx.traitIds, skillIds: base.ctx.skillIds, kits: data.equipment.kits, cheatCount: data.reincarnation.reincarnation.filter((t) => t.cheat).length,
   });
   report('転生ガチャの抽選表 data/templates/character-gacha.json', f.errors, f.notes);
 }

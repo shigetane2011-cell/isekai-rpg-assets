@@ -139,7 +139,7 @@ export function mergeRulings(ruling, again) {
 // ---------- 解決 ----------
 
 /** 争い以外の、まだ済んでいない行動。対抗判定の「止める」で防げる。 */
-const stoppable = (s, adj) => !!adj && !['refuse', 'ooc', 'attack', 'power'].includes(adj.kind) && !(adj.kind === 'spell' && adj.spell.form === 'attack') && !pcTargets(s, adj).length;
+const stoppable = (s, adj) => !!adj && !['refuse', 'ooc', 'attack', 'power'].includes(adj.kind) && !(adj.kind === 'spell' && ['attack', 'hold'].includes(adj.spell.form)) && !pcTargets(s, adj).length;
 
 /**
  * 決まった裁定を、速い順に解決する。s を書き換え、[{ pid, adj, res, void }] と、起きた出来事の文を返す。
@@ -156,7 +156,11 @@ export function resolveClash(rules, s, acts, rng) {
   delete s.clash.stopped;
   const running = () => s.status === 'active' && s.round === round && s.clash;
   const add = (part) => { parts.push(part); if (part.res) texts.push(...runEvents(rules, s, part.res, rng)); };
-  const hold = (id, why, adj = null) => add({ pid: id, adj, void: why, res: passTurn(rules, s, id, rng) });
+  // 動かなかった人は、守りに徹したことになる
+  const hold = (id, why, adj = null) => {
+    s.pcs[id].state.stance = { ...(s.pcs[id].state.stance ?? {}), defense: rules.core.combat.allOutDefense };
+    add({ pid: id, adj, void: why, res: passTurn(rules, s, id, rng) });
+  };
 
   for (const [i, id] of order.entries()) {
     if (!running()) break;

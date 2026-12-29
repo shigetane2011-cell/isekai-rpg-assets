@@ -565,3 +565,25 @@ ul.clues li::before { content: ""; position: absolute; left: 0; top: .7em; width
 .choices { display: grid; gap: 10px; }
 .choice { display: grid; gap: 6px; justify-items: start; padding: 12px 14px; border-radius: 10px; background: var(--ground); }
 .offer { display: grid; gap: 8px; background: var(--gold-soft); border-radius: 12px; padding: 14px 18px; }
+
+/* ---------- 初期セットと冒険の記録 ---------- */
+.kits { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.kit { display: grid; gap: 6px; align-content: start; grid-template-rows: auto auto 1fr auto auto; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-size: 15px; line-height: 1.65; }
+.kit.selected { border-color: var(--accent); background: var(--accent-soft); }
+.kit h4 { margin: 0; font: 700 18px/1.4 var(--font-display); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.kit .desc { font-size: 14px; color: var(--muted); }
+.kit-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 4px; grid-row: -1; }
+.chron { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 8px 16px; font-size: 15px; line-height: 1.75; }
+.chron dt { color: var(--muted); font-size: 14px; }
+.chron li + li { margin-top: 4px; }
+.chron-edit { display: grid; gap: 12px; }
+.chron-item { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.chron-item > summary { cursor: pointer; }
+.chron-item > :not(summary) { margin-top: 12px; }
+.people li + li { margin-top: 4px; }
+.entry.recap { border-left: 3px solid var(--line); padding: 4px 0 4px 18px; color: var(--muted); font: 500 16px/1.9 var(--font-read); gap: 6px; }
+.entry.recap h3 { font: 700 16px/1.5 var(--font-body); }
+.wrap-up { display: grid; gap: 12px; }
+.wrap-up h3 { margin-top: 6px; }
+.end-title { font: 700 20px/1.5 var(--font-display); }
+@media (max-width: 640px) { .chron { grid-template-columns: minmax(0, 1fr); gap: 2px; } .chron dd { margin-bottom: 10px; } }

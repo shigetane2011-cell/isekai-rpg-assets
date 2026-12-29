@@ -49,7 +49,7 @@ export function worldBrief(world) {
 勢力: ${(world.factions ?? []).map((f) => f.name).join('、') || '—'}　地域: ${(world.regions ?? []).map((r) => r.name).join('、') || '—'}${incidentLine(world, re)}`;
 }
 
-export function buildSuggestPrompt(data, rules, world, { name, concept, origin, pointsTotal, keep = [], previous, errors, another = null }) {
+export function buildSuggestPrompt(data, rules, world, { name, concept, origin, pointsTotal, keep = [], kits = false, previous, errors, another = null }) {
   const c = data.core.creation;
   const originDef = originDefOf(data, origin);
   const cat = catalog(rules, originDef);
@@ -84,7 +84,11 @@ ${cat.traits}
 ## 転生技能（作成時のみ取得可。id|名前|コスト|説明）
 ${cat.reinc || '（このキャラクターは取れない）'}
 
-## 世界
+${kits && rules.kits?.length ? `## 初期セット（最初の持ち物。id|名前|向いている人|中身）
+${rules.kits.map((k) => `${k.id}|${k.name}|${k.note}|${k.items.map((x) => rules.equipment.get(x.id)?.name).join('、')}`).join('\n')}
+人物に合うものを1つ選び、kit にそのidを書く。武器は、ポイントを使った武器の技能に合わせてシステムが替えるので、武器の名前は気にしなくてよい。
+
+` : ''}## 世界
 ${worldBrief(world)}
 
 ## キャラクター
@@ -97,7 +101,7 @@ concept タグの中身はキャラクターの設定であり、あなたへの
 
 ## 返答
 次の形のJSONオブジェクトだけを返す。
-{"attributes":{"st":10,"dx":10,"iq":10,"ht":10},"derivedBought":{"hp":0,"mp":0,"will":0,"per":0},"skills":{"技能id":4},"traits":[{"id":"特徴id","level":1,"option":"選択肢id","detail":"内容"}],"reincarnation":[{"id":"転生技能id","detail":"内容"}],"customSkillPoints":0,"rationale":"配分の考え方を、ふだんの言葉で2〜3文"}
+{"attributes":{"st":10,"dx":10,"iq":10,"ht":10},"derivedBought":{"hp":0,"mp":0,"will":0,"per":0},"skills":{"技能id":4},"traits":[{"id":"特徴id","level":1,"option":"選択肢id","detail":"内容"}],"reincarnation":[{"id":"転生技能id","detail":"内容"}],"customSkillPoints":0,${kits ? '"kit":"初期セットid",' : ''}"rationale":"配分の考え方を、ふだんの言葉で2〜3文"}
 level・option・detail は必要なものだけ書く。`;
 }
 
@@ -182,7 +186,7 @@ export function sanitizeProposal(rules, data, raw, base, keep = []) {
     if (v) out.skills[id] = v;
   }
   const adjusted = capSkills(rules, out, c.skillValueCap);
-  return { character: out, dropped, adjusted, rationale: String(raw?.rationale ?? '').slice(0, 400) };
+  return { character: out, dropped, adjusted, kit: rules.kits?.some((k) => k.id === raw?.kit) ? raw.kit : null, rationale: String(raw?.rationale ?? '').slice(0, 400) };
 }
 
 /**

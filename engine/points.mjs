@@ -1,5 +1,6 @@
 // ポイント計算とキャラクター検証。ルールデータ（data/rules/*.json）を受け取り、
 // コストと技能値を計算する。AIはここで決まった数値を変えられない。
+import { activeGear } from './gear.mjs';
 
 const TIERS = ['easy', 'average', 'hard'];
 
@@ -7,6 +8,7 @@ const TIERS = ['easy', 'average', 'hard'];
  * ルールデータを索引化する。extensions はワールド・シナリオが足す技能・特徴・装備（上の層から順に、null 可）。
  * 拡張は { skills, traits, reincarnation, equipment, restrictions?, allowedOrigins? } の形。
  * restrictions に挙げたidは使えなくなる（ワールドが禁じる技能など）。allowedOrigins は選べる転生の型。
+ * era は世界の時代（'old' か 'modern'）。その時代だけの品物・初期セット・特徴を選り分ける。
  * @param {{core, skills, traits, reincarnation, equipment, origins}} data 各JSONの中身
  */
 export function buildRules(data, ...extensions) {
@@ -15,13 +17,18 @@ export function buildRules(data, ...extensions) {
     const off = new Set(exts.flatMap((e) => e.restrictions?.[key] ?? []));
     return [...base, ...exts.flatMap((e) => e[key] ?? [])].filter((x) => !off.has(x.id));
   };
+  const era = exts.find((e) => e.era)?.era ?? null;
+  const fits = (x) => !era || !x.era || x.era === era;
   const allowed = [...exts].reverse().find((e) => Array.isArray(e.allowedOrigins))?.allowedOrigins ?? null;
   return {
     core: data.core,
     skills: new Map(merged('skills', data.skills.skills).map((s) => [s.id, s])),
-    traits: new Map(merged('traits', data.traits.traits).map((t) => [t.id, t])),
+    traits: new Map(merged('traits', data.traits.traits).filter(fits).map((t) => [t.id, t])),
     reincarnation: new Map(merged('reincarnation', data.reincarnation.reincarnation).map((t) => [t.id, t])),
-    equipment: new Map(merged('equipment', data.equipment.equipment).map((e) => [e.id, e])),
+    equipment: new Map(merged('equipment', data.equipment.equipment).filter(fits).map((e) => [e.id, e])),
+    gearGroups: data.equipment.groups ?? {},
+    tools: data.equipment.tools ?? {},
+    kits: (data.equipment.kits ?? []).filter(fits),
     skillTags: data.skills.tags ?? {},
     origins: new Map((data.origins?.origins ?? []).map((o) => [o.id, o])),
     allowedOrigins: allowed,
@@ -153,6 +160,10 @@ export function derivedValues(rules, ch) {
       if (eff.type === 'derivedMultiplier') v[eff.target] *= eff.value;
     }
   }
+  // 身に着けている品（ゆかりの品など）
+  for (const { def } of activeGear(rules, ch)) {
+    for (const [k, n] of Object.entries(def.mods ?? {})) if (k in v) v[k] += n;
+  }
   // 冒険中の反動や一時的な強化（engine/powers.mjs の印）
   for (const m of ch.state?.marks ?? []) {
     for (const [k, n] of Object.entries(m.mods ?? {})) if (k in v) v[k] += n;
@@ -228,9 +239,13 @@ export function pointBreakdown(rules, ch) {
     if (def) reincarnation += traitCost(def, e);
   }
   const spent = attrs + derived + skills + advantages + disadvantages + reincarnation;
-  return { attrs, derived, skills, advantages, disadvantages, reincarnation, spent,
-           total: ch.pointsTotal, unspent: ch.pointsTotal - spent };
+  // 解けた呪いの分（pointsDebt）は、成長ポイントで返し終えるまで持ち点に足しておく
+  const total = ch.pointsTotal + (ch.pointsDebt ?? 0);
+  return { attrs, derived, skills, advantages, disadvantages, reincarnation, spent, total, unspent: total - spent };
 }
+
+/** 冒険に出る前か後かで、確かめ方を変える（validateCharacter に渡すもの）。 */
+export const checkAs = (ch) => (ch.before ? { phase: 'play', previous: ch.before } : { phase: ch.history?.length ? 'play' : 'creation' });
 
 /**
  * キャラクターを検証する。phase: "creation"（作成時の上限を適用）か "play"。
@@ -273,6 +288,7 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
   for (const e of ch.traits ?? []) {
     const def = rules.traits.get(e.id);
     checkEntry(e, def, '特徴');
+    if ((ch.gaveUp ?? []).includes(e.id)) errors.push(`${def?.name ?? e.id}は、失くしてあきらめた品なので、もう一度取ることはできません`);
     if (def?.grantedBy) errors.push(`${def.name}は転生の型によって自動で付く特徴なので、取得できません`);
   }
   for (const e of ch.reincarnation ?? []) checkEntry(e, rules.reincarnation.get(e.id), '転生技能');

@@ -8,7 +8,8 @@
     "skill": "技と知識",
     "social": "人づきあい",
     "standing": "立場と持ち物",
-    "magic": "魔法と運"
+    "magic": "魔法と運",
+    "relic": "ゆかりの品"
   },
   "traits": [
     {
@@ -42,10 +43,10 @@
         {
           "type": "situational",
           "value": 1,
-          "applies": "同じ世界の住人への反応判定"
+          "applies": "同じ世界の住人を相手にした人づきあいの判定"
         }
       ],
-      "description": "現地人に自動で付く（取得・削除はできない）。この世界の地理・法と慣習・礼儀作法・情報収集+2、住人への反応+1。"
+      "description": "現地人に自動で付く（取得・削除はできない）。この世界の地理・法と慣習・礼儀作法・情報収集+2、住人を相手にした人づきあいの判定+1。"
     },
     {
       "id": "night_vision",
@@ -160,10 +161,11 @@
       "cost": 5,
       "effects": [
         {
-          "type": "narrative"
+          "type": "twin",
+          "parry": 1
         }
       ],
-      "description": "利き手でない側のペナルティがない。二刀流の前提。"
+      "description": "左右どちらの手も同じように使える。片手の武器を両手に1つずつ持っていると、受け+1。"
     },
     {
       "id": "combat_reflexes",
@@ -203,7 +205,9 @@
       "cost": 10,
       "effects": [
         {
-          "type": "narrative"
+          "type": "check",
+          "target": "pain",
+          "value": 3
         },
         {
           "type": "check",
@@ -211,7 +215,7 @@
           "value": 3
         }
       ],
-      "description": "痛みによる技能ペナルティを受けない。大けがをしたときの朦朧判定+3。"
+      "description": "傷を負っても、痛みで次の行動が鈍らない。大けがをしたときの朦朧判定+3。"
     },
     {
       "id": "poison_resistance",
@@ -223,7 +227,10 @@
         {
           "type": "situational",
           "value": 3,
-          "applies": "毒への抵抗判定"
+          "applies": "毒への抵抗判定",
+          "against": [
+            "poison"
+          ]
         }
       ],
       "description": "毒に強い。"
@@ -238,7 +245,10 @@
         {
           "type": "situational",
           "value": 3,
-          "applies": "病気への抵抗判定"
+          "applies": "病気への抵抗判定",
+          "against": [
+            "disease"
+          ]
         }
       ],
       "description": "病にかかりにくい。"
@@ -256,7 +266,10 @@
           "type": "situational",
           "value": 1,
           "perLevel": true,
-          "applies": "呪い・精神操作の魔法への抵抗判定"
+          "applies": "呪い・精神操作の魔法への抵抗判定",
+          "against": [
+            "mind"
+          ]
         }
       ],
       "description": "呪いや魔法による心の支配に抵抗しやすい。"
@@ -294,7 +307,7 @@
           }
         }
       ],
-      "description": "反応判定に+1〜+3。目立ちやすくもなる。"
+      "description": "人づきあいの判定（反応）に+1〜+3。目立ちやすくもなる。"
     },
     {
       "id": "charisma",
@@ -324,7 +337,7 @@
           "perLevel": true
         }
       ],
-      "description": "人を惹きつける。指揮・弁舌・反応判定+レベル。"
+      "description": "人を惹きつける。人づきあいの判定（反応）+レベル。指揮と弁舌は、さらに+レベル。"
     },
     {
       "id": "voice",
@@ -364,7 +377,7 @@
           "type": "situational",
           "value": 1,
           "perLevel": true,
-          "applies": "身分を重んじる相手への反応判定・社会判定"
+          "applies": "身分を重んじる相手を相手にした人づきあいの判定"
         }
       ],
       "description": "騎士・貴族・高位聖職者など。義務と注目も伴う。"
@@ -786,7 +799,10 @@
           "type": "situational",
           "value": 2,
           "perLevel": true,
-          "applies": "恐怖判定、威圧・尋問への抵抗"
+          "applies": "恐怖判定、威圧・尋問への抵抗",
+          "against": [
+            "fear"
+          ]
         }
       ],
       "description": "恐れず、脅しに屈しない。"
@@ -1076,7 +1092,10 @@
         {
           "type": "situational",
           "value": 3,
-          "applies": "傷んだ食べ物・酒・食あたりへの抵抗判定"
+          "applies": "傷んだ食べ物・酒・食あたりへの抵抗判定",
+          "against": [
+            "food"
+          ]
         }
       ],
       "description": "何を食べても腹を壊さない。"
@@ -1091,7 +1110,11 @@
         {
           "type": "situational",
           "value": 3,
-          "applies": "暑さ・寒さ・雨風に耐える判定"
+          "applies": "暑さ・寒さ・雨風に耐える判定",
+          "against": [
+            "weather",
+            "cold"
+          ]
         }
       ],
       "description": "裸足で雪の上を歩ける。"
@@ -1367,7 +1390,7 @@
         {
           "type": "situational",
           "value": 3,
-          "applies": "子どもへの反応判定"
+          "applies": "子どもを相手にした人づきあいの判定"
         }
       ],
       "description": "泣いている子も寄ってくる。世話+1。"
@@ -1421,7 +1444,7 @@
           "perLevel": true
         }
       ],
-      "description": "よい評判が広まっている。反応判定+レベル。"
+      "description": "よい評判が広まっている。人づきあいの判定（反応）+レベル。"
     },
     {
       "id": "guild_credit",
@@ -1436,7 +1459,7 @@
           "type": "situational",
           "value": 1,
           "perLevel": true,
-          "applies": "冒険者組合・同業者・依頼人への反応判定・社会判定"
+          "applies": "冒険者組合・同業者・依頼人を相手にした人づきあいの判定"
         }
       ],
       "description": "冒険者や職人の組合で名が通っている。"
@@ -1812,7 +1835,7 @@
           "perLevel": true
         }
       ],
-      "description": "悪い噂が広まっている。反応判定-レベル。"
+      "description": "悪い噂が広まっている。人づきあいの判定（反応）−レベル。"
     },
     {
       "id": "nearsighted",
@@ -1874,7 +1897,12 @@
         {
           "type": "situational",
           "value": -3,
-          "applies": "毒・病気・寒さへの抵抗判定"
+          "applies": "毒・病気・寒さへの抵抗判定",
+          "against": [
+            "poison",
+            "disease",
+            "cold"
+          ]
         }
       ],
       "description": "体が弱い。"
@@ -2027,7 +2055,7 @@
             "stranger": -1,
             "heretic": -3
           },
-          "applies": "土地の住民や役人への反応判定・社会判定"
+          "applies": "土地の住民や役人を相手にした人づきあいの判定"
         }
       ],
       "description": "この世界で後ろ盾がない。転生者には特に多い。"
@@ -2314,7 +2342,7 @@
           "value": 1
         }
       ],
-      "description": "笑うと余計に怖い。反応判定−1、威圧+1。"
+      "description": "笑うと余計に怖い。人づきあいの判定（反応）−1、威圧+1。"
     },
     {
       "id": "wanted",
@@ -2592,7 +2620,10 @@
         {
           "type": "situational",
           "value": -2,
-          "applies": "魔法に抵抗する判定"
+          "applies": "魔法に抵抗する判定",
+          "against": [
+            "magic"
+          ]
         }
       ],
       "description": "魔法がよく効いてしまう体質。"
@@ -2732,7 +2763,10 @@
         {
           "type": "situational",
           "value": -3,
-          "applies": "寒さに耐える判定"
+          "applies": "寒さに耐える判定",
+          "against": [
+            "cold"
+          ]
         },
         {
           "type": "situational",
@@ -2764,6 +2798,556 @@
         }
       ],
       "description": "この世界の文字が読めない。手紙や看板は、誰かに読んでもらうしかない。調べもの・古代語−5。"
+    },
+    {
+      "id": "relic_magic_weapon",
+      "name": "魔法の武器",
+      "kind": "advantage",
+      "group": "relic",
+      "era": "old",
+      "options": [
+        {
+          "id": "sword",
+          "label": "長剣（筋力11以上）",
+          "cost": 20
+        },
+        {
+          "id": "dagger",
+          "label": "短剣",
+          "cost": 20
+        },
+        {
+          "id": "axe_mace",
+          "label": "手斧",
+          "cost": 20
+        },
+        {
+          "id": "spear",
+          "label": "槍",
+          "cost": 20
+        },
+        {
+          "id": "bow",
+          "label": "弓（筋力11以上）",
+          "cost": 20
+        }
+      ],
+      "effects": [
+        {
+          "type": "gear",
+          "itemByOption": {
+            "sword": "rl_magic_sword",
+            "dagger": "rl_magic_dagger",
+            "axe_mace": "rl_magic_axe",
+            "spear": "rl_magic_spear",
+            "bow": "rl_magic_bow"
+          }
+        }
+      ],
+      "description": "魔力の宿った武器を1つ持っている。どこで手に入れたかは自分で決める。同じ種類のふつうの武器と比べて、命中+1、ダメージ+3。"
+    },
+    {
+      "id": "relic_master_weapon",
+      "name": "名工の武器",
+      "kind": "advantage",
+      "group": "relic",
+      "options": [
+        {
+          "id": "sword",
+          "label": "長剣（筋力11以上）",
+          "cost": 15
+        },
+        {
+          "id": "dagger",
+          "label": "短剣",
+          "cost": 15
+        },
+        {
+          "id": "axe_mace",
+          "label": "手斧",
+          "cost": 15
+        },
+        {
+          "id": "spear",
+          "label": "槍",
+          "cost": 15
+        },
+        {
+          "id": "staff",
+          "label": "長杖",
+          "cost": 15
+        },
+        {
+          "id": "brawling",
+          "label": "籠手（格闘）",
+          "cost": 15
+        },
+        {
+          "id": "bow",
+          "label": "弓（筋力11以上）",
+          "cost": 15
+        }
+      ],
+      "effects": [
+        {
+          "type": "gear",
+          "itemByOption": {
+            "sword": "rl_master_sword",
+            "dagger": "rl_master_dagger",
+            "axe_mace": "rl_master_axe",
+            "spear": "rl_master_spear",
+            "staff": "rl_master_staff",
+            "brawling": "rl_master_gauntlet",
+            "bow": "rl_master_bow"
+          }
+        }
+      ],
+      "description": "腕のよい職人が作った武器を1つ持っている。先祖の物か、誰かに託された物かは自分で決める。同じ種類のふつうの武器と比べて、命中+1、ダメージ+1、受け+1（弓は受けの代わりに、相手の防護点を1無視する）。"
+    },
+    {
+      "id": "relic_mentor_staff",
+      "name": "師の杖",
+      "kind": "advantage",
+      "group": "relic",
+      "cost": 14,
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_mentor_staff"
+        }
+      ],
+      "description": "魔法を教えてくれた人から譲られた杖。師が誰で、いまどうしているかは自分で決める。手に持っている間、魔法を使う判定+1、MP+3。長杖と同じように武器としても使える。"
+    },
+    {
+      "id": "relic_fine_mail",
+      "name": "名工の鎖帷子",
+      "kind": "advantage",
+      "group": "relic",
+      "cost": 16,
+      "era": "old",
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_fine_mail"
+        }
+      ],
+      "description": "細い鎖で軽く編まれた鎖帷子。誰のために作られ、なぜ自分が持っているかは自分で決める。防護点3で、回避も隠密も下がらない。"
+    },
+    {
+      "id": "relic_swift_shoes",
+      "name": "俊足の靴",
+      "kind": "advantage",
+      "group": "relic",
+      "cost": 16,
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_swift_shoes"
+        }
+      ],
+      "description": "はくと足が軽くなる靴。前に誰がはいていたかは自分で決める。回避+1、疾走+2。"
+    },
+    {
+      "id": "relic_ward_charm",
+      "name": "無事を願うお守り",
+      "kind": "advantage",
+      "group": "relic",
+      "cost": 10,
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_ward_charm"
+        }
+      ],
+      "description": "誰かが無事を願って持たせてくれたお守り。くれた人との間柄は自分で決める。HP+2、呪いや心を操る魔法への抵抗+2、毒や病気への抵抗+2。"
+    },
+    {
+      "id": "relic_signet_ring",
+      "name": "家の印章指輪",
+      "kind": "advantage",
+      "group": "relic",
+      "cost": 8,
+      "era": "old",
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_signet_ring"
+        }
+      ],
+      "description": "家の紋章が彫られた指輪。自分の家の物か、預かった物かは自分で決める。人づきあいの判定（反応）+1、礼儀作法+1、根回し+1。身分や家柄を重んじる相手と話す判定には、さらに+1。"
+    },
+    {
+      "id": "relic_shadow_cloak",
+      "name": "忍びの外套",
+      "kind": "advantage",
+      "group": "relic",
+      "cost": 8,
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_shadow_cloak"
+        }
+      ],
+      "description": "動いても音のしない、暗い色の外套。前の持ち主が何をしていた人かは自分で決める。隠密+2、尾行+2。"
+    },
+    {
+      "id": "relic_toolbox",
+      "name": "親方の道具箱",
+      "kind": "advantage",
+      "group": "relic",
+      "cost": 8,
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_toolbox"
+        }
+      ],
+      "description": "仕事を教えてくれた人が使っていた道具箱。譲られたのか、黙って持ち出したのかは自分で決める。細工+2、鍛冶+2、機工+2。"
+    },
+    {
+      "id": "relic_doctor_bag",
+      "name": "形見の往診鞄",
+      "kind": "advantage",
+      "group": "relic",
+      "cost": 7,
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_doctor_bag"
+        }
+      ],
+      "description": "ある医者が最後まで使っていた鞄。その人とのつながりは自分で決める。応急手当+2、医術+2で、治療道具の代わりになる。"
+    },
+    {
+      "id": "relic_grandfather_diary",
+      "name": "祖父の日記",
+      "kind": "advantage",
+      "group": "relic",
+      "cost": 7,
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_grandfather_diary"
+        }
+      ],
+      "description": "祖父が残した分厚い日記。人ではないものの見分け方と、昔の出来事が書かれている。祖父がなぜそれを知っていたかは自分で決める。魔物知識+2、魔道学+2、歴史・伝承+1。"
+    },
+    {
+      "id": "relic_wristwatch",
+      "name": "形見の腕時計",
+      "kind": "advantage",
+      "group": "relic",
+      "cost": 6,
+      "era": "modern",
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_wristwatch"
+        }
+      ],
+      "description": "亡くなった人から受け継いだ、手巻きの腕時計。誰の物だったかは自分で決める。身に着けていると気持ちが落ち着き、意志+1、段取り+1。決めた時刻に合わせて動く判定には、さらに+1。"
+    },
+    {
+      "id": "relic_travel_map",
+      "name": "旅人の地図と羅針盤",
+      "kind": "advantage",
+      "group": "relic",
+      "cost": 5,
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_travel_map"
+        }
+      ],
+      "description": "長く旅をした人の書き込みが残る地図と、狂わない羅針盤。その人が最後にどこへ向かったかは自分で決める。航法+2、地理+2。"
+    },
+    {
+      "id": "curse_blood_weapon",
+      "name": "血を欲しがる武器",
+      "kind": "disadvantage",
+      "group": "relic",
+      "options": [
+        {
+          "id": "sword",
+          "label": "長剣（筋力11以上）",
+          "cost": -10
+        },
+        {
+          "id": "dagger",
+          "label": "短剣",
+          "cost": -10
+        },
+        {
+          "id": "axe_mace",
+          "label": "手斧",
+          "cost": -10
+        },
+        {
+          "id": "spear",
+          "label": "槍",
+          "cost": -10
+        }
+      ],
+      "excludes": [
+        "bloodlust",
+        "bad_temper",
+        "relic_magic_weapon",
+        "relic_master_weapon",
+        "relic_mentor_staff"
+      ],
+      "effects": [
+        {
+          "type": "gear",
+          "itemByOption": {
+            "sword": "rl_blood_sword",
+            "dagger": "rl_blood_dagger",
+            "axe_mace": "rl_blood_axe",
+            "spear": "rl_blood_spear"
+          }
+        },
+        {
+          "type": "urge",
+          "check": "will",
+          "modifier": -2,
+          "when": "降参した敵や、逃げる敵を見逃そうとするとき"
+        },
+        {
+          "type": "urge",
+          "check": "will",
+          "modifier": 0,
+          "when": "侮辱・挑発を受けて、手を出さずに済ませようとするとき"
+        }
+      ],
+      "description": "持ち主に血を求める呪いの武器。ふつうの武器よりダメージ+2。その代わり人づきあいの判定（反応）−1。敵を見逃すときは−2の意志判定、挑発を受け流すときは意志判定をし、失敗すると武器を振るう。"
+    },
+    {
+      "id": "curse_sealed_armor",
+      "name": "脱げない鎧",
+      "kind": "disadvantage",
+      "group": "relic",
+      "cost": -10,
+      "era": "old",
+      "excludes": [
+        "insomnia",
+        "relic_fine_mail"
+      ],
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_sealed_armor"
+        },
+        {
+          "type": "skill",
+          "target": "swimming",
+          "value": -4
+        },
+        {
+          "type": "restless",
+          "check": "ht",
+          "lose": "hp"
+        }
+      ],
+      "description": "一度着たら脱げなくなった鎧。防護点は3。その代わり回避−2、受け−1、隠密−4、水泳−4、人づきあいの判定（反応）−1。着たまま眠るので、一晩休むたびに体力判定をし、失敗するとHPが半分しか戻らない。"
+    },
+    {
+      "id": "curse_mask",
+      "name": "外れない仮面",
+      "kind": "disadvantage",
+      "group": "relic",
+      "cost": -10,
+      "excludes": [
+        "attractive"
+      ],
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_mask"
+        },
+        {
+          "type": "situational",
+          "value": -3,
+          "applies": "素顔を見せないと信用してもらえない場面での人づきあいの判定"
+        }
+      ],
+      "description": "顔に張りついて取れない仮面。威圧+2。その代わり人づきあいの判定（反応）−2、素顔を見せないと信用してもらえない場面での人づきあいの判定−3。食事と会話はできる。"
+    },
+    {
+      "id": "curse_life_ring",
+      "name": "命を吸う指輪",
+      "kind": "disadvantage",
+      "group": "relic",
+      "cost": -5,
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_life_ring"
+        },
+        {
+          "type": "situational",
+          "value": -2,
+          "applies": "毒・病気・寒さへの抵抗判定",
+          "against": [
+            "poison",
+            "disease",
+            "cold"
+          ]
+        }
+      ],
+      "description": "持ち主の命を魔力に変える指輪。MP+4。その代わりHP−3、意志−1、毒・病気・寒さへの抵抗判定−2。"
+    },
+    {
+      "id": "curse_truth_necklace",
+      "name": "嘘を許さない首飾り",
+      "kind": "disadvantage",
+      "group": "relic",
+      "cost": -10,
+      "excludes": [
+        "honesty",
+        "talkative"
+      ],
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_truth_necklace"
+        },
+        {
+          "type": "skill",
+          "target": "deception",
+          "value": -4
+        },
+        {
+          "type": "urge",
+          "check": "will",
+          "modifier": -2,
+          "when": "嘘をつこうとするとき"
+        },
+        {
+          "type": "urge",
+          "check": "will",
+          "modifier": 0,
+          "when": "聞かれたことを黙っている、秘密を隠し通そうとするとき"
+        }
+      ],
+      "description": "嘘を聞くと冷たくなる首飾り。人を読む+2。その代わり欺瞞−4。自分が嘘をつくときは−2の意志判定、秘密を黙っているときは意志判定をし、失敗すると本当のことを話してしまう。"
+    },
+    {
+      "id": "curse_thief_gloves",
+      "name": "盗みたがる手袋",
+      "kind": "disadvantage",
+      "group": "relic",
+      "cost": -5,
+      "excludes": [
+        "kleptomania"
+      ],
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_thief_gloves"
+        },
+        {
+          "type": "urge",
+          "check": "will",
+          "modifier": -2,
+          "when": "持ち主が目を離した、手ごろな品があるとき"
+        },
+        {
+          "type": "situational",
+          "value": -2,
+          "applies": "盗みの疑いを晴らす判定"
+        }
+      ],
+      "description": "指が勝手に動く手袋。掏摸+2、錠前+2、手品+2。その代わり、手ごろな品を前にすると−2の意志判定をし、失敗すると盗んでしまう。盗みの疑いを晴らす判定−2。"
+    },
+    {
+      "id": "curse_returning_doll",
+      "name": "捨てても戻る人形",
+      "kind": "disadvantage",
+      "group": "relic",
+      "cost": -5,
+      "excludes": [
+        "nightmares"
+      ],
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_returning_doll"
+        },
+        {
+          "type": "restless",
+          "check": "will",
+          "lose": "mp"
+        },
+        {
+          "type": "urge",
+          "check": "will",
+          "modifier": 0,
+          "when": "人形を置いて出かける、人に預けるとき"
+        }
+      ],
+      "description": "捨てても朝には枕元にいる人形。危ないことが近づくと音を立て、不意打ちや待ち伏せに気づく判定+2。その代わり人づきあいの判定（反応）−1。人形を置いていくには意志判定がいる。一晩休むたびに意志判定をし、失敗するとMPが半分しか戻らない。"
+    },
+    {
+      "id": "curse_ringing_phone",
+      "name": "鳴りやまない携帯電話",
+      "kind": "disadvantage",
+      "group": "relic",
+      "cost": -10,
+      "era": "modern",
+      "excludes": [
+        "insomnia"
+      ],
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_ringing_phone"
+        },
+        {
+          "type": "restless",
+          "check": "will",
+          "lose": "hp"
+        },
+        {
+          "type": "situational",
+          "value": -2,
+          "applies": "音を立てずに隠れる・忍び込む判定"
+        },
+        {
+          "type": "urge",
+          "check": "will",
+          "modifier": 0,
+          "when": "鳴っている電話に出ずにいようとするとき"
+        }
+      ],
+      "description": "電源を切っても、知らない番号からかかってくる携帯電話。電話に出て、人の居場所や隠し事を聞き出す判定+2。その代わり音を立てずに隠れる判定−2、着信を無視するには意志判定がいる。一晩休むたびに意志判定をし、失敗するとHPが半分しか戻らない。"
+    },
+    {
+      "id": "curse_dead_king_crown",
+      "name": "滅びた王の冠",
+      "kind": "disadvantage",
+      "group": "relic",
+      "cost": -15,
+      "era": "old",
+      "effects": [
+        {
+          "type": "gear",
+          "item": "rl_dead_king_crown"
+        },
+        {
+          "type": "urge",
+          "check": "will",
+          "modifier": -2,
+          "when": "人に頭を下げる、または人の指図に従うとき"
+        },
+        {
+          "type": "situational",
+          "value": -2,
+          "applies": "役人や身分の高い相手に、見逃してもらう・許してもらう判定"
+        },
+        {
+          "type": "narrative"
+        }
+      ],
+      "description": "滅びた国の王がかぶっていた冠。指揮+2、威圧+2。その代わり人づきあいの判定（反応）−1、役人や身分の高い相手に見逃してもらう判定−2。頭を下げるときや指図に従うときは−2の意志判定をし、失敗すると、相手に命令してしまう。GMは、冠を狙う者を時折登場させる。"
     }
   ]
 }

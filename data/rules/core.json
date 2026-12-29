@@ -37,6 +37,10 @@
     "skillValueCap": 16,
     "startingMoney": 200
   },
+  "treatment": {
+    "first_aid": { "dice": "1d6-2", "once": "wound" },
+    "medicine": { "dice": "1d6", "once": "night" }
+  },
   "growth": {
     "perSessionMin": 0,
     "perSessionMax": 5,
@@ -55,35 +59,27 @@
       { "label": "無謀", "value": -6 }
     ]
   },
-  "reaction": {
-    "dice": "3d6",
-    "table": [
-      { "max": 6, "result": "hostile", "label": "敵対" },
-      { "max": 9, "result": "unfriendly", "label": "冷淡" },
-      { "max": 12, "result": "neutral", "label": "中立" },
-      { "max": 15, "result": "favorable", "label": "好意的" },
-      { "max": 99, "result": "friendly", "label": "友好的" }
-    ]
-  },
   "combat": {
     "parry": "floor(skillValue / 2) + 3",
     "block": "floor(shieldSkillValue / 2) + 3 + shieldBonus",
     "allOutAttackHit": 4,
     "allOutAttackDamage": 2,
     "allOutDefense": 2,
+    "stunPenalty": -4,
+    "crippled": { "attack": -3, "dodge": -2, "roll": -2 },
     "aimPerTurn": 1,
     "aimMax": 3,
     "rangeBands": [
-      { "id": "engaged", "name": "接近", "rangedModifier": -2 },
-      { "id": "near", "name": "近", "rangedModifier": 0 },
-      { "id": "mid", "name": "中", "rangedModifier": -2 },
-      { "id": "far", "name": "遠", "rangedModifier": -4 }
+      { "id": "engaged", "name": "接近" },
+      { "id": "near", "name": "近" },
+      { "id": "mid", "name": "中" },
+      { "id": "far", "name": "遠" }
     ],
     "hitLocations": [
       { "id": "torso", "name": "胴", "modifier": 0, "damageMultiplier": 1 },
       { "id": "vitals", "name": "急所", "modifier": -3, "damageMultiplier": 1.5 },
       { "id": "head", "name": "頭", "modifier": -5, "damageMultiplier": 2 },
-      { "id": "limb", "name": "腕・脚", "modifier": -2, "damageMultiplier": 1, "crippleThreshold": "maxHp / 3" }
+      { "id": "limb", "name": "腕・脚", "modifier": -2, "damageMultiplier": 1 }
     ],
     "majorWoundRatio": 0.5,
     "painPenaltyMax": 3,
@@ -93,20 +89,21 @@
   "magic": {
     "requiresTrait": "magery",
     "scales": [
-      { "id": "minor", "name": "小", "modifier": 0, "mp": 2, "damage": "1d6", "heal": "1d6" },
-      { "id": "moderate", "name": "中", "modifier": -2, "mp": 4, "damage": "2d6", "heal": "2d6" },
-      { "id": "major", "name": "大", "modifier": -4, "mp": 8, "damage": "3d6", "heal": "3d6" },
-      { "id": "epic", "name": "極大", "modifier": -6, "mp": 16, "damage": "4d6", "heal": "4d6", "perSession": 1 }
+      { "id": "minor", "name": "小", "modifier": 0, "mp": 2, "damage": "1d6", "heal": "1d6", "hold": 1, "support": 1 },
+      { "id": "moderate", "name": "中", "modifier": -2, "mp": 4, "damage": "2d6", "heal": "2d6", "hold": 2, "support": 2 },
+      { "id": "major", "name": "大", "modifier": -4, "mp": 8, "damage": "3d6", "heal": "3d6", "hold": 3, "support": 3 },
+      { "id": "epic", "name": "極大", "modifier": -6, "mp": 16, "damage": "4d6", "heal": "4d6", "hold": 4, "support": 4, "perSession": 1 }
     ],
     "areaModifier": -2,
+    "supportRounds": 3,
+    "supportStats": ["roll", "str_bonus", "dodge", "parry", "dr", "per", "will"],
     "failureMpRatio": 0.5
   },
   "recovery": {
+    "meal": { "skill": "cooking", "hp": 1 },
     "nightRestHp": "floor(ht / 3)",
     "nightRestMp": "full",
-    "shortRestMp": "floor(iq / 4)",
-    "firstAid": "1d6-2",
-    "medicinePerDay": "1d6"
+    "shortRestMp": "floor(iq / 4)"
   },
   "pvp": {
     "modes": ["off", "zones", "always"],

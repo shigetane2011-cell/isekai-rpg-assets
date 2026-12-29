@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "id": "reiwa_tokyo",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "title": "令和の東京",
   "summary": "いまの東京。電車もコンビニも学校も会社も、現実と同じ。そこである日、ふつうでは考えられないこと（異変）が起きる。何が起きるかは、シナリオによって違う。",
   "genre": "現代日本",
@@ -355,15 +355,29 @@
         "id": "x_smartphone",
         "name": "スマートフォン",
         "kind": "gear",
-        "notes": "電子機器+2。地図、連絡、検索。",
-        "price": 300
+        "notes": "地図、連絡、検索に使う。中古で買った型落ちの機種。圏外と電池切れに弱い",
+        "price": 50,
+        "group": "study",
+        "bonus": [
+          {
+            "skill": "x_electronics",
+            "value": 2
+          }
+        ]
       },
       {
         "id": "x_bicycle",
         "name": "自転車",
         "kind": "gear",
-        "notes": "街中の移動が速くなる。",
-        "price": 150
+        "notes": "階段や山道では乗れない",
+        "price": 150,
+        "group": "travel",
+        "bonus": [
+          {
+            "when": "舗装された道で追いかける・逃げる判定",
+            "value": 2
+          }
+        ]
       },
       {
         "id": "x_umbrella",
@@ -375,8 +389,15 @@
         "reach": [
           "engaged"
         ],
-        "notes": "持ち歩いても怪しまれない武器",
-        "price": 10
+        "notes": "開けば雨よけになる",
+        "price": 10,
+        "group": "melee",
+        "bonus": [
+          {
+            "when": "この傘を、武器だと怪しまれずに持ち歩く判定",
+            "value": 2
+          }
+        ]
       },
       {
         "id": "x_bat",
@@ -388,8 +409,15 @@
         "reach": [
           "engaged"
         ],
-        "notes": "袋に入れて持ち歩けば怪しまれにくい",
-        "price": 60
+        "notes": "専用の袋に入れると、野球の練習に行く人に見える",
+        "price": 60,
+        "group": "melee",
+        "bonus": [
+          {
+            "when": "このバットを、武器だと怪しまれずに持ち歩く判定",
+            "value": 1
+          }
+        ]
       },
       {
         "id": "x_pistol",
@@ -403,8 +431,9 @@
           "mid"
         ],
         "ranged": true,
-        "notes": "所持は違法。警察か裏社会の者しか持たない。",
-        "price": 5000
+        "notes": "所持は違法。警察か裏社会の者しか持たない",
+        "price": 5000,
+        "group": "ranged"
       }
     ]
   },

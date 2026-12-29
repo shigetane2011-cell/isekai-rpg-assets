@@ -1,15 +1,19 @@
 // ルールデータ・ワールド・シナリオの整合性の点検。ブラウザ（ワールド工房・シナリオ工房）と Node（tools/validate.mjs）の両方で使う。
 import { MAX_INCIDENTS, incidentsOf, checkIncidents } from './incident.mjs';
 import { parseDice } from './dice.mjs';
+import { looksModern } from './fate.mjs';
 import { buildRules, validateCharacter } from './points.mjs';
+import { GEAR_MODS, BUFF_MODS, isExpendable, kitCost } from './gear.mjs';
 
 export const ATTRS = ['st', 'dx', 'iq', 'ht', 'will', 'per'];
 const TIERS = ['easy', 'average', 'hard'];
 const DERIVED = ['hp', 'mp', 'will', 'per', 'speed', 'dodge', 'str_bonus', 'parry', 'block', 'reaction', 'dr'];
-const CHECKS = ['stun', 'awake', 'survive', 'hazard', 'urge'];
+const CHECKS = ['stun', 'pain', 'awake', 'survive', 'hazard', 'urge'];
+/** 耐える判定の相手（場所の危険の kind と、特徴の against に書ける言葉）。 */
+export const PERILS = ['poison', 'disease', 'mind', 'fear', 'food', 'weather', 'cold', 'magic'];
 const EFFECTS = ['narrative', 'situational', 'unlock', 'tag', 'skill', 'derived', 'derivedMultiplier',
   'reroll', 'resource', 'chosenSkill', 'urge', 'customSkill', 'growthBonus', 'skillCostTier', 'companion',
-  'power', 'rewind', 'evade', 'regen', 'income', 'skillFloor', 'appraise', 'check', 'restless'];
+  'power', 'rewind', 'evade', 'regen', 'income', 'skillFloor', 'appraise', 'check', 'restless', 'gear', 'twin'];
 /** 転生技能（type: power）が成功したときに起こせること。 */
 const POWER_RESULTS = ['narrate', 'slay', 'cow', 'damage', 'stun', 'create', 'mark', 'tame', 'secret', 'pact', 'scout', 'borrow', 'money', 'gacha', 'give', 'heal'];
 /** 相手がPCのときだけ起こせること（pc.onSuccess）。行動を失わせる・即死させるものは入れない。 */
@@ -36,6 +40,7 @@ function checkSkills(list, tagSet, traitIds, errors) {
     if (typeof s.default !== 'boolean') errors.push(`${w}: default は true/false`);
     if (s.difficulty === 'hard' && s.default) errors.push(`${w}: 難技能は未修得で使えない（default:false にする）`);
     for (const t of s.tags ?? []) if (!tagSet.has(t)) errors.push(`${w}: 未定義のタグ "${t}"`);
+    if (s.charm !== undefined && s.charm !== true) errors.push(`${w}: charm（反応の修正が付く人づきあいの技能）は true だけ`);
     if (s.requires && !traitIds.has(s.requires)) errors.push(`${w}: requires "${s.requires}" が未定義`);
   }
   return ids;
@@ -68,6 +73,9 @@ function checkTraitList(list, kinds, ctx, errors) {
       if (e.type === 'check' && !(CHECKS.includes(e.target) && Number.isInteger(e.value))) errors.push(`${w}: check には target（${CHECKS.join(' / ')}）と value が必要`);
       if (e.type === 'restless' && !(ATTRS.includes(e.check) && ['hp', 'mp'].includes(e.lose))) errors.push(`${w}: restless には check（能力値）と lose（hp / mp）が必要`);
       if (e.type === 'situational' && !e.applies) errors.push(`${w}: situational には applies（適用条件）が必要`);
+      for (const k of e.against ?? []) if (!PERILS.includes(k)) errors.push(`${w}: against "${k}" が不正（${PERILS.join(' / ')}）`);
+      if (e.type === 'twin' && !Number.isInteger(e.parry)) errors.push(`${w}: twin には parry（受けの修正）が必要`);
+      if (e.type === 'gear') checkRelic(t, e, w, ctx, errors);
       if (e.type === 'skillFloor') for (const x of e.tags ?? []) if (!ctx.tagSet.has(x)) errors.push(`${w}: タグ "${x}" が未定義`);
       if (e.type === 'power') checkPower(e, w, ctx, errors);
       if (e.pc) checkVersusPc(e.pc, w, ctx, errors);
@@ -76,6 +84,17 @@ function checkTraitList(list, kinds, ctx, errors) {
         for (const o of t.options) if (!(o.id in e.valueByOption)) errors.push(`${w}: valueByOption に "${o.id}" がない`);
       }
     }
+  }
+}
+
+/** 品を持つ特徴（ゆかりの品・呪われた品）の点検。有利な特徴なら売り買いできない品、欠点なら呪われた品を指す。 */
+function checkRelic(t, e, w, ctx, errors) {
+  const items = t.options ? t.options.map((o) => e.itemByOption?.[o.id]) : [e.item];
+  for (const id of items) {
+    const item = ctx.items?.get(id);
+    if (!item) { if (ctx.items) errors.push(`${w}: 持つ品 "${id}" が未定義`); continue; }
+    if (!item.signature) errors.push(`${w}: 持つ品 "${id}" には signature: true（店で売り買いできない）が必要`);
+    if (!!item.cursed !== (t.kind === 'disadvantage')) errors.push(`${w}: 呪われた品（cursed）は欠点、そうでない品は有利な特徴にする`);
   }
 }
 
@@ -129,7 +148,12 @@ function checkReincarnationList(data, errors) {
   return cheats.size;
 }
 
-function checkEquipment(list, skillIds, ids, bandIds, errors) {
+/** 装備の項目として書けるもの。書き間違いは、効き目のないまま気づかれないので、ここで止める。 */
+const EQUIP_KEYS = ['id', 'name', 'kind', 'group', 'era', 'price', 'notes', 'skill', 'damage', 'hands', 'minSt', 'reach', 'ranged', 'throwSkill', 'reload', 'parry', 'pierce', 'dr', 'location',
+  'dodgePenalty', 'stealthPenalty', 'blockBonus', 'dodgeBonus', 'bonus', 'mods', 'expend', 'tool', 'effect', 'uses', 'summonOnly', 'signature', 'cursed', 'curse', 'description'];
+
+function checkEquipment(list, skillIds, ids, bandIds, errors, rule = {}) {
+  const int = (v) => Number.isInteger(v);
   for (const e of list) {
     const w = `装備 ${e.id}`;
     if (ids.has(e.id)) errors.push(`${w}: id 重複`);
@@ -142,8 +166,59 @@ function checkEquipment(list, skillIds, ids, bandIds, errors) {
       diceOk(e.damage, w, errors);
       for (const b of e.reach ?? []) if (!bandIds.has(b)) errors.push(`${w}: 距離帯 "${b}" が未定義`);
     }
-    if (e.kind === 'armor' && !Number.isInteger(e.dr)) errors.push(`${w}: dr が必要`);
+    if (e.kind === 'armor' && !int(e.dr)) errors.push(`${w}: dr が必要`);
+    for (const k of Object.keys(e)) if (!EQUIP_KEYS.includes(k)) errors.push(`${w}: 項目 "${k}" は使えない`);
+    if (e.group !== undefined && rule.groups && !(e.group in rule.groups)) errors.push(`${w}: 分類 "${e.group}" が未定義`);
+    if (e.era !== undefined && !['old', 'modern'].includes(e.era)) errors.push(`${w}: era は old / modern`);
+    if (e.tool !== undefined && rule.tools && !(e.tool in rule.tools)) errors.push(`${w}: tool "${e.tool}" が未定義`);
+    if (e.price !== undefined && !(int(e.price) && e.price >= 0)) errors.push(`${w}: price は0以上の整数`);
+    for (const k of ['minSt', 'reload', 'pierce', 'uses']) if (e[k] !== undefined && !(int(e[k]) && e[k] > 0)) errors.push(`${w}: ${k} は1以上の整数`);
+    if (e.parry !== undefined && !(int(e.parry) && Math.abs(e.parry) <= 2)) errors.push(`${w}: parry は−2〜+2`);
+    if (e.hands !== undefined && ![1, 2].includes(e.hands)) errors.push(`${w}: hands は1か2`);
+    if (e.bonus !== undefined && !Array.isArray(e.bonus)) errors.push(`${w}: bonus は配列`);
+    for (const b of Array.isArray(e.bonus) ? e.bonus : []) {
+      if (!!b.skill === !!b.when) errors.push(`${w}: bonus には skill（技能）か when（どんな判定か）のどちらか一方を書く`);
+      if (b.skill && !skillIds.has(b.skill)) errors.push(`${w}: bonus の技能 "${b.skill}" が未定義`);
+      if (!int(b.value) || !b.value || Math.abs(b.value) > 3) errors.push(`${w}: bonus の value は−3〜+3（0以外）`);
+      if (b.skill && b.value > 2) errors.push(`${w}: いつも付く bonus は+2まで`);
+      if (b.skill && isExpendable(e)) errors.push(`${w}: 使うとなくなる品の bonus は when（場面に合えば付く形）で書く`);
+      for (const k of b.against ?? []) if (!PERILS.includes(k)) errors.push(`${w}: bonus の against "${k}" が不正`);
+    }
+    for (const [k, v] of Object.entries(e.mods ?? {})) if (!GEAR_MODS.includes(k) || !int(v)) errors.push(`${w}: mods の "${k}" が不正`);
+    for (const k of ['heal', 'mp']) if (e.effect?.[k]) diceOk(e.effect[k], w, errors);
+    if (e.effect?.cure && !['poison', 'all'].includes(e.effect.cure)) errors.push(`${w}: effect.cure は poison / all`);
+    if (e.effect?.buff) {
+      const b = e.effect.buff;
+      if (!b.name || !(int(b.rounds) || b.until === 'night')) errors.push(`${w}: effect.buff には name と、rounds か until: "night" が必要`);
+      for (const [k, v] of Object.entries(b.mods ?? {})) if (!BUFF_MODS.includes(k) || !int(v)) errors.push(`${w}: effect.buff の "${k}" が不正`);
+    }
+    if (e.kind === 'gear' && e.effect && !e.uses) errors.push(`${w}: 使う効果のある道具には uses（1つの冒険で使える回数）が必要。1回でなくなる物は kind を consumable にする`);
+    if (e.cursed && !(e.signature && e.curse?.lift)) errors.push(`${w}: 呪われた品には signature と curse.lift（解けそうな手がかり）が必要`);
+    if (e.curse?.after && rule.allIds && !rule.allIds.has(e.curse.after)) errors.push(`${w}: 呪いが解けたあとの品 "${e.curse.after}" が未定義`);
   }
+}
+
+/** 初期セットの点検。そのままの中身で、最初の所持金に収まること。 */
+function checkKits(data, errors) {
+  const items = new Map(data.equipment.equipment.map((e) => [e.id, e]));
+  const ids = new Set();
+  for (const k of data.equipment.kits ?? []) {
+    const w = `初期セット ${k.id}`;
+    if (ids.has(k.id)) errors.push(`${w}: id 重複`);
+    ids.add(k.id);
+    if (!k.name || !k.note || !k.items?.length) errors.push(`${w}: name / note / items がない`);
+    if (k.era !== undefined && !['old', 'modern'].includes(k.era)) errors.push(`${w}: era は old / modern`);
+    for (const s of k.skills ?? []) if (!data.skills.skills.some((x) => x.id === s)) errors.push(`${w}: 技能 "${s}" が未定義`);
+    for (const x of k.items ?? []) {
+      const def = items.get(x.id);
+      if (!def) { errors.push(`${w}: 品 "${x.id}" が未定義`); continue; }
+      if (def.signature || def.summonOnly || !def.price) errors.push(`${w}: ${def.name}は店で買えない`);
+      if (def.era && def.era !== k.era) errors.push(`${w}: ${def.name}は、このセットを選べる世界の一部にない`);
+    }
+    const cost = kitCost({ equipment: items }, k.items ?? []);
+    if (cost > data.core.creation.startingMoney) errors.push(`${w}: 代金 ${cost} が最初の所持金 ${data.core.creation.startingMoney} を超えている`);
+  }
+  return ids;
 }
 
 /**
@@ -154,7 +229,7 @@ export function checkRuleData(data, backgrounds) {
   const errors = [];
   const tagSet = new Set(Object.keys(data.skills.tags));
   const bandIds = new Set(data.core.combat.rangeBands.map((b) => b.id));
-  const ctx = { data, tagSet, bandIds, traitIds: new Set(), skillIds: null, allEquip: new Set(data.equipment.equipment.map((e) => e.id)), equipIds: new Set(),
+  const ctx = { data, tagSet, bandIds, traitIds: new Set(), skillIds: null, allEquip: new Set(data.equipment.equipment.map((e) => e.id)), items: new Map(data.equipment.equipment.map((e) => [e.id, e])), equipIds: new Set(),
     bgIds: new Set((backgrounds?.backgrounds ?? []).filter((b) => b.scene !== false).map((b) => b.id)), originIds: new Set(), arrivalIds: new Set() };
   const preTraitIds = new Set([...data.traits.traits, ...data.reincarnation.reincarnation].map((t) => t.id));
   ctx.skillIds = checkSkills(data.skills.skills, tagSet, preTraitIds, errors);
@@ -163,7 +238,13 @@ export function checkRuleData(data, backgrounds) {
   checkTraitList(data.reincarnation.reincarnation, ['reincarnation'], ctx, errors);
   const nCheats = checkReincarnationList(data, errors);
   for (const t of [...data.traits.traits, ...data.reincarnation.reincarnation]) for (const x of t.excludes ?? []) if (!ctx.traitIds.has(x)) errors.push(`${t.id}: excludes "${x}" が未定義`);
-  checkEquipment(data.equipment.equipment, ctx.skillIds, ctx.equipIds, bandIds, errors);
+  ctx.gear = { groups: data.equipment.groups, tools: data.equipment.tools };
+  checkEquipment(data.equipment.equipment, ctx.skillIds, ctx.equipIds, bandIds, errors, { ...ctx.gear, allIds: ctx.allEquip });
+  // 状況の特徴と持ち物は、GMが同じ欄に id で答えるので、かぶってはいけない
+  for (const id of ctx.equipIds) if (ctx.traitIds.has(id)) errors.push(`装備 ${id}: 特徴や転生技能と同じ id`);
+  for (const e of data.equipment.equipment) if (!e.group && e.id !== 'unarmed') errors.push(`装備 ${e.id}: 分類（group）がない`);
+  for (const [id, t] of Object.entries(data.equipment.tools ?? {})) for (const x of t.skills) if (!ctx.skillIds.has(x)) errors.push(`道具 ${id}: 技能 "${x}" が未定義`);
+  ctx.kitIds = checkKits(data, errors);
 
   const selectable = data.traits.traits.filter((t) => !t.grantedBy);
   const adv = selectable.filter((t) => t.kind === 'advantage').length;
@@ -188,7 +269,7 @@ export function checkRuleData(data, backgrounds) {
     ctx, errors,
     notes: [
       `技能 ${nSkills} 個（${Object.entries(byTag).map(([t, n]) => `${data.skills.tags[t]}${n}`).join(' / ')}）`,
-      `特徴 ${adv + dis} 個（有利 ${adv} / 欠点 ${dis}）、自動で付く特徴 ${data.traits.traits.length - selectable.length} 個、転生技能 ${data.reincarnation.reincarnation.length} 個（うち記事のチート ${nCheats}）、装備 ${data.equipment.equipment.length} 個、転生の型 ${data.origins.origins.length} 種`,
+      `特徴 ${adv + dis} 個（有利 ${adv} / 欠点 ${dis}）、自動で付く特徴 ${data.traits.traits.length - selectable.length} 個、転生技能 ${data.reincarnation.reincarnation.length} 個（うち記事のチート ${nCheats}）、装備 ${data.equipment.equipment.length} 個（店で買える品 ${data.equipment.equipment.filter((e) => e.price > 0 && !e.signature && !e.summonOnly).length}、初期セット ${(data.equipment.kits ?? []).length} 組）、転生の型 ${data.origins.origins.length} 種`,
     ],
   };
 }
@@ -202,12 +283,12 @@ function checkExtensions(base, ext, label, errors) {
   for (const kind of EXT_KINDS) {
     for (const x of ext[kind] ?? []) if (!x.id?.startsWith('x_')) errors.push(`${label}の拡張 ${kind} "${x.id}" は x_ で始めること`);
   }
-  const c = { ...base, traitIds: new Set(base.traitIds), skillIds: new Set(base.skillIds), equipIds: new Set(base.equipIds) };
+  const c = { ...base, traitIds: new Set(base.traitIds), skillIds: new Set(base.skillIds), equipIds: new Set(base.equipIds), items: new Map([...(base.items ?? []), ...(ext.equipment ?? []).map((e) => [e.id, e])]) };
   const extSkillIds = checkSkills(ext.skills ?? [], base.tagSet, new Set([...base.traitIds, ...(ext.traits ?? []).map((t) => t.id)]), errors);
   for (const id of extSkillIds) { if (base.skillIds.has(id)) errors.push(`${label}の拡張技能 ${id} が既存の技能と衝突`); c.skillIds.add(id); }
   checkTraitList(ext.traits ?? [], ['advantage', 'disadvantage'], c, errors);
   checkTraitList(ext.reincarnation ?? [], ['reincarnation'], c, errors);
-  checkEquipment(ext.equipment ?? [], c.skillIds, c.equipIds, base.bandIds, errors);
+  checkEquipment(ext.equipment ?? [], c.skillIds, c.equipIds, base.bandIds, errors, { ...base.gear, allIds: new Set(c.items.keys()) });
   return c;
 }
 
@@ -217,6 +298,7 @@ const listOf = (v) => (Array.isArray(v) ? v : []);
 export function worldExtension(world) {
   if (!world) return null;
   return {
+    era: looksModern(world) ? 'modern' : 'old',
     ...(world.ruleExtensions ?? {}),
     restrictions: world.ruleRestrictions ?? {},
     allowedOrigins: world.reincarnation?.allowedOrigins ?? null,
@@ -323,7 +405,10 @@ export function checkScenario(ctx, scenario, world) {
       checkSkillRef(c.discover?.skill, `${w} 手がかり ${c.id}`);
       if (c.setsFlag && !flagIds.has(c.setsFlag)) errors.push(`${w} 手がかり ${c.id}: 未定義のフラグ "${c.setsFlag}"`);
     }
-    for (const hz of listOf(l.hazards)) { checkSkillRef(hz.check?.skill, `${w} 危険 ${hz.id}`); checkEffects(hz.onFail, `${w} 危険 ${hz.id}`); }
+    for (const hz of listOf(l.hazards)) {
+      for (const k of listOf(hz.kinds)) if (!PERILS.includes(k)) errors.push(`${w} 危険 ${hz.id}: kinds "${k}" が不正（${PERILS.join(' / ')}）`);
+      checkSkillRef(hz.check?.skill, `${w} 危険 ${hz.id}`); checkEffects(hz.onFail, `${w} 危険 ${hz.id}`);
+    }
     for (const x of listOf(l.exits)) {
       if (!locIds.has(x.to)) errors.push(`${w}: 出口の行き先 "${x.to}" が未定義`);
       checkCond(x.condition, `${w} 出口→${x.to}`);
@@ -334,6 +419,7 @@ export function checkScenario(ctx, scenario, world) {
     const w = `NPC ${n.id}`;
     if (!['npc', 'monster'].includes(n.kind)) errors.push(`${w}: kind は npc / monster`);
     for (const it of listOf(n.inventory)) if (!itemIds.has(it)) errors.push(`${w}: 所持品 "${it}" が未定義`);
+    for (const it of listOf(n.inventory)) if (ctx.items?.get(it)?.signature) errors.push(`${w}: 所持品 "${it}" は特徴で持つ品なので、NPCには持たせられない`);
     if (n.attitude && !ATTITUDES.includes(n.attitude)) errors.push(`${w}: 態度 "${n.attitude}" が不正`);
     if (n.follow && !condFlags(n.follow).length) errors.push(`${w}: follow（一行について歩く条件）にフラグがない`);
     checkCond(n.follow, w);

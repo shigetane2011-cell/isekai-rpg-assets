@@ -87,14 +87,6 @@ export function contest(effA, effB, rules = DEFAULT_CHECK, rng = defaultRng) {
   return { a, b, winner };
 }
 
-/** 反応判定（上方）：3d6 + 修正を表に当てる。 */
-export function reaction(modifier, table, rng = defaultRng) {
-  const dice = [rollDie(6, rng), rollDie(6, rng), rollDie(6, rng)];
-  const total = dice[0] + dice[1] + dice[2] + modifier;
-  const row = table.find((r) => total <= r.max) ?? table[table.length - 1];
-  return { dice, modifier, total, result: row.result, label: row.label };
-}
-
 /** 実効値ごとの成功確率（自動成功・自動失敗込み）を厳密に数える。 */
 export function successProbability(effective, rules = DEFAULT_CHECK) {
   let ok = 0;

@@ -6,15 +6,17 @@ import { loadRules } from '../rules-loader.mjs';
 import { createStore, makerSeen } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
 import { listScenarios, getScenario, getWorld } from '../catalog.mjs';
-import { createFor } from '../charcreator/main.mjs';
+import { createFor, openCharacter } from '../charcreator/main.mjs';
 import { setHero } from '../hero.mjs';
 import { looksModern } from '../../engine/fate.mjs';
 import { incidentsOf, incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { thumbImg, characterArt, PAGE_ART } from '../art.mjs';
-import { validateCharacter, derivedValues } from '../../engine/points.mjs';
+import { validateCharacter, checkAs, derivedValues } from '../../engine/points.mjs';
 import { rulesFor, initSession, currentLocation, presentNpcs, exitsOf, follows, wakeParty } from '../../engine/resolve.mjs';
+import { gearFacts, lostRelics, coins } from '../../engine/gear.mjs';
 import { powersOf, markLine } from '../../engine/powers.mjs';
-import { buildGrowthPrompt, growthBonus } from './prompts.mjs';
+import { createHome } from './homecoming.mjs';
+import { pastOf, worldNews } from '../../engine/chronicle.mjs';
 import { playTurn, summarize, SUMMARY_EVERY } from './turn.mjs';
 import { openTable, createTable, writeError } from './table.mjs';
 import { renderTables, renderRoom, partyPanel, talkPanel, othersLive, tableInput } from './party.mjs';
@@ -49,7 +51,8 @@ const st = {
   ctl: null,
   live: null, // 処理中の表示 { action, phase, adj, rolls, narration }
   error: '',
-  growth: null,
+  home: null, // 終わった冒険の後始末 { key, home }
+  sentAt: 0, // 卓で行動を送った時刻
   follow: false, // 行動した後は、最後の記録を画面の上端に寄せて読ませる
   resume: null,
 };
@@ -95,7 +98,7 @@ export function restorePlay(saved) {
 
 async function openLobby(msg = '') {
   st.table?.close();
-  Object.assign(st, { table: null, sid: null, s: null, log: [], growth: null, error: '', live: null, busy: false, lobbyMsg: msg });
+  Object.assign(st, { table: null, sid: null, s: null, log: [], home: null, error: '', live: null, busy: false, lobbyMsg: msg });
   st.sessions = await st.store.sessions.list().catch(() => []);
   await loadCharacters();
   await pickCharacter(st.pickChar);
@@ -118,8 +121,7 @@ async function loadCharacters() {
     if (!worlds.has(wid)) worlds.set(wid, await getWorld(wid));
     const world = worlds.get(wid);
     if (!world) { issues.set(i, [`世界「${wid}」が見つかりません`]); continue; }
-    const phase = ch.history?.length ? 'play' : 'creation';
-    issues.set(i, validateCharacter(rulesFor(st.data, world, null), ch, { phase }).errors);
+    issues.set(i, validateCharacter(rulesFor(st.data, world, null), ch, checkAs(ch)).errors);
   }
   Object.assign(st, { issues, worlds });
 }
@@ -153,6 +155,7 @@ function renderLobby() {
       thumbImg(characterArt(ch, world)),
       h('span', { class: 'pick-title' }, radio, ch.name || '名前なし', ch._sample ? h('span', { class: 'meta' }, '見本') : null),
       h('span', { class: 'meta' }, `世界：${world?.title ?? ch.worldId ?? '不明'}${ch.worldId ? '' : '（未設定のためアストラとして扱う）'}`),
+      ch.chronicle?.length ? h('span', { class: 'meta' }, `冒険 ${ch.chronicle.length}回。前回は「${ch.chronicle.at(-1).title}」`) : null,
       h('span', { class: 'pick-desc' }, (ch.concept || '').slice(0, 60)),
       issues.length ? h('span', { class: 'pick-warn' }, `作成ルール上の問題 ${issues.length}件（登録票で直してください）`) : null);
   });
@@ -167,6 +170,7 @@ function renderLobby() {
       thumbImg(sc.cover),
       h('span', { class: 'pick-title' }, radio, sc.title, h('span', { class: 'meta' }, `${sc.players.min}〜${sc.players.max}人`)),
       incident ? h('span', { class: 'meta' }, `起きている異変：${incident}`) : null,
+      st.characters[st.pickChar]?.chronicle?.some((r) => r.scenarioId === sc.id) ? h('span', { class: 'meta' }, 'このキャラクターで遊んだことのあるシナリオです（前回の記録は、今回のGMには渡しません）') : null,
       makerSeen.has(sc.id) ? h('span', { class: 'pick-warn' }, '制作者として中身を見たシナリオです') : null,
       h('span', { class: 'pick-desc' }, sc.summary));
   });
@@ -188,7 +192,7 @@ function renderLobby() {
       h('section', { class: 'sheet' }, h('div', { class: 'sec' },
         h('h2', {}, '新しい冒険'),
         h('h3', {}, 'キャラクター'),
-        h('p', { class: 'hint' }, '登録票で保存したキャラクターから選びます。冒険中の変化（HPや持ち物）は冒険の記録の中だけに残り、登録票は変わりません。'),
+        h('p', { class: 'hint' }, '登録票で保存したキャラクターから選びます。冒険が終わると、持ち物・お金・成長ポイント・冒険の記録が登録票に戻り、次の冒険へ引き継がれます。'),
         h('div', { class: 'picks' }, chars),
         h('h3', {}, `シナリオ（${chosenWorld?.title ?? ''}）`),
         scenarios.length ? h('div', { class: 'picks' }, scenarios)
@@ -239,7 +243,7 @@ async function startTable() {
 
 async function enterTable(sid) {
   st.table?.close();
-  Object.assign(st, { table: null, s: null, sid: null, log: [], growth: null, follow: false, joinPick: null, error: '' });
+  Object.assign(st, { table: null, s: null, sid: null, log: [], home: null, follow: false, joinPick: null, error: '' });
   let first = true;
   st.table = openTable({
     store: st.store, data: st.data, gm: st.gm, sid,
@@ -247,7 +251,7 @@ async function enterTable(sid) {
     onChange: (t) => {
       const grew = st.s && t.shown && t.shown.length > st.log.length;
       const began = t.live && !st.live; // この端末で解決が始まった
-      const watching = (grew || began) && lastInView();
+      const watching = (grew || began) && (lastInView() || (began && Date.now() - st.sentAt < 5000)); // 送った直後なら、記録の途中を見ていても結果のところへ送る
       syncTable(t);
       render();
       if (first && t.s) { first = false; if (st.log.length > 1) showLast(); } else if (watching) showLast();
@@ -287,6 +291,7 @@ async function submitToTable() {
   const text = input?.value.trim();
   if (!text) { needAction(); return; }
   st.follow = true;
+  st.sentAt = Date.now();
   input.value = '';
   await st.table.submit(text);
   if (st.table?.error) { const a = $('#act'); if (a && !a.value) a.value = text; }
@@ -321,12 +326,15 @@ async function startSession() {
     const { _sample, ...pc } = ch;
     pc.worldId ??= w.id;
     const s = initSession(rules, w, scenario, pc);
+    const news = worldNews(st.characters, w.id, scenario.id, [ch.id]);
+    if (news.length) s.news = news;
     const loc = currentLocation(s);
-    const log = [{ i: 0, type: 'intro', at: new Date().toISOString(), narration: `${scenario.start.introduction}\n\n${loc.public}`, location: loc.id }];
+    const last = pastOf(pc, w.id, scenario.id).recent[0];
+    const log = [...(last ? [{ i: 0, type: 'recap', at: new Date().toISOString(), title: last.title, narration: [last.summary, last.place ? `終わりにいた場所：${last.place}` : ''].filter(Boolean).join('\n') }] : []), { i: last ? 1 : 0, type: 'intro', at: new Date().toISOString(), narration: `${scenario.start.introduction}\n\n${loc.public}`, location: loc.id }];
     s.logCount = log.length;
     const sid = await st.store.sessions.create(s);
     await st.store.sessions.saveLog(sid, log, 0);
-    Object.assign(st, { sid, s, rules, log, error: '', growth: null, follow: false });
+    Object.assign(st, { sid, s, rules, log, error: '', home: null, follow: false });
     render();
     window.scrollTo({ top: 0 });
   } catch (e) {
@@ -343,7 +351,7 @@ async function openSession(id) {
       const { source: _s, updatedAt: _u, ...w } = (await getWorld(state.scenario.worldId ?? DEFAULT_WORLD)) ?? {};
       state.world = w.id ? withIncidents(w, incidentIdsOf(w, state.scenario)) : null;
     }
-    Object.assign(st, { sid: id, s: state, rules: rulesFor(st.data, state.world, state.scenario), log, error: '', growth: null, follow: false });
+    Object.assign(st, { sid: id, s: state, rules: rulesFor(st.data, state.world, state.scenario), log, error: '', home: null, follow: false });
     render();
     if (log.length > 1) showLast(); else window.scrollTo({ top: 0 });
   } catch (e) {
@@ -358,15 +366,19 @@ function render() {
   if (composing) { renderLater = true; return; }
   const el = root();
   const focus = document.activeElement?.closest?.('#view-play') ? document.activeElement : null;
-  const typing = focus && ['act', 'say'].includes(focus.id) ? { id: focus.id, from: focus.selectionStart, to: focus.selectionEnd } : null;
+  const typing = focus?.id && /^(TEXTAREA|INPUT)$/.test(focus.tagName) && focus.type !== 'radio' ? { id: focus.id, from: focus.selectionStart, to: focus.selectionEnd } : null;
   const kept = ['act', 'say'].map((id) => [id, $(`#${id}`)?.value ?? '']);
   // 記録の要素は使い回すので、描き直す途中で一瞬ページが縮む。読んでいる位置がずれないよう、その間だけ高さを保つ
   el.style.minHeight = st.s ? `${el.offsetHeight}px` : '';
+  const open = [...el.querySelectorAll('details[data-key][open]')].map((x) => x.dataset.key); // 開いて読んでいる説明を閉じない
+  const side = $('.play-side')?.scrollTop ?? 0;
   paint(el);
+  for (const x of open.length ? el.querySelectorAll('details[data-key]') : []) if (open.includes(x.dataset.key)) x.open = true;
+  if (side && $('.play-side')) $('.play-side').scrollTop = side;
   el.style.minHeight = '';
   for (const [id, value] of kept) { const a = $(`#${id}`); if (a && !a.value) a.value = value; }
   const a = typing && !st.busy ? $(`#${typing.id}`) : null;
-  if (a && !a.disabled) { a.focus({ preventScroll: true }); a.setSelectionRange?.(typing.from, typing.to); }
+  if (a && !a.disabled) { a.focus({ preventScroll: true }); if (typeof typing.from === 'number') a.setSelectionRange(typing.from, typing.to); }
 }
 
 function paint(el) {
@@ -477,6 +489,25 @@ function actForm({ send = submit, label = '行動する', note = null, extra = n
     st.error ? h('p', { class: 'status error' }, st.error) : null);
 }
 
+/** 持ち物の一覧。押すと効き目が読める。身に着けている物を先に出す。 */
+function bagRows(pc) {
+  const item = (e) => {
+    const def = st.rules.equipment.get(e.id);
+    const left = def?.uses ? def.uses - (pc.state.used?.[`gear:${e.id}`] ?? 0) : null;
+    const tags = [e.equipped ? (def?.kind === 'weapon' ? '手に持っている' : '身に着けている') : null, e.away ? '投げて手元にない' : null, left !== null ? `残り${left}回` : null, def?.cursed ? '呪われている' : null].filter(Boolean);
+    const facts = def ? gearFacts(st.rules, { ...def, notes: null }) : [];
+    return h('li', {}, h('details', { 'data-key': `bag-${e.id}` },
+      h('summary', {}, `${def?.name ?? e.id}${(e.qty ?? 1) > 1 ? ` ×${e.qty}` : ''}`, tags.length ? h('span', { class: 'meta' }, ` ${tags.join('・')}`) : null),
+      h('p', {}, [facts.join('、') || '数値の効き目はない', def?.notes].filter(Boolean).join('。'))));
+  };
+  const lost = lostRelics(st.rules, pc);
+  return [
+    ...[...(pc.equipment ?? [])].sort((a, b) => !!b.equipped - !!a.equipped).map(item),
+    lost.length ? h('li', { class: 'hint' }, `失くしている：${lost.map((x) => x.item.name).join('、')}`) : null,
+    pc.keepsakes?.length ? h('li', { class: 'hint' }, `思い出の品：${pc.keepsakes.join('、')}`) : null,
+  ];
+}
+
 function renderSide() {
   const s = st.s;
   const pc = s.pc;
@@ -498,8 +529,7 @@ function renderSide() {
       states.length ? h('p', { class: 'hint' }, `状態：${states.join('、')}`) : null,
       powers.length ? [h('h3', {}, special), h('ul', { class: 'plain powers' }, powers)] : null,
       h('h3', {}, '持ち物'),
-      h('ul', { class: 'plain' }, (pc.equipment ?? []).map((e) => h('li', {}, `${st.rules.equipment.get(e.id)?.name ?? e.id}${(e.qty ?? 1) > 1 ? ` ×${e.qty}` : ''}${e.equipped ? '（装備中）' : ''}`)),
-        h('li', { class: 'hint' }, `所持金 ${pc.money ?? 0} 銀貨`))),
+      h('ul', { class: 'plain powers bag' }, bagRows(pc), h('li', { class: 'hint' }, `所持金 ${coins(s.world, pc.money ?? 0)}`))),
     h('div', { class: 'sec' },
       h('h3', {}, 'この場にいる者'),
       npcs.length ? h('ul', { class: 'plain' }, npcs.map(({ def, rt }) => h('li', {}, def.name, ' ',
@@ -520,23 +550,30 @@ function renderSide() {
 
 function renderEnd() {
   const s = st.s;
-  const g = st.growth;
-  const applied = st.table ? st.table.seats[st.table.mySeat]?.growth : s.growthApplied;
-  const max = st.rules.core.growth.perSessionMax;
+  const home = homeNow();
   return h('div', { class: 'act-box end' },
-    h('p', {}, `冒険は終わった。結末「${s.ending?.title ?? ''}」`),
-    applied !== undefined ? h('p', { class: 'hint' }, `成長ポイント ${applied} を登録票のキャラクターに反映済みです。`)
-      : g?.points !== undefined ? h('div', {},
-        h('p', {}, `GMの提案：成長ポイント ${g.points}（${g.bonus ? `経験加速の+${g.bonus}を含む。` : ''}GMが付けられるのは${max}まで）`),
-        h('p', { class: 'hint' }, g.reason),
-        h('div', { class: 'row-actions' },
-          h('button', { type: 'button', class: 'btn primary', onclick: applyGrowth, disabled: !s.pc.id }, '登録票のキャラクターに反映する'),
-          !s.pc.id ? h('span', { class: 'hint' }, '見本キャラクターは保存されていないため反映できません。') : null))
-        : h('div', { class: 'row-actions' },
-          h('button', { type: 'button', class: 'btn primary', disabled: !!g?.busy || !st.gm?.available, onclick: suggestGrowth }, g?.busy ? '考えています…' : '成長ポイントを提案してもらう')),
-    !st.gm?.available && applied === undefined && g?.points === undefined ? h('p', { class: 'hint' }, `いまはGMのAIを使えないので、提案してもらえません。${st.gm?.reason ?? ''}`) : null,
-    g?.error ? h('p', { class: 'status error' }, g.error) : null,
-    h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn', onclick: () => openLobby() }, '冒険の一覧に戻る')));
+    h('p', { class: 'end-title' }, `冒険は終わった。結末「${s.ending?.title ?? ''}」`),
+    home.view(),
+    h('div', { class: 'row-actions' },
+      home.done ? h('button', { type: 'button', class: 'btn', id: 'btn-to-sheet', onclick: () => { location.hash = '#create'; openCharacter(home.characterId); } }, '登録票で成長させる') : null,
+      h('button', { type: 'button', class: 'btn', onclick: () => openLobby() }, '冒険の一覧に戻る')));
+}
+
+/** 終わった冒険の後始末（homecoming.mjs）。開いている冒険ごとに1つ作り、最初に見せるときに登録票へ戻す。 */
+function homeNow() {
+  const key = st.table?.sid ?? st.sid;
+  if (st.home?.key !== key) {
+    const home = createHome({
+      store: st.store, data: st.data, sid: key,
+      gm: () => st.gm, s: () => st.s, rules: () => st.rules, log: () => st.log,
+      growth: () => (st.table ? st.table.seats[st.table.mySeat]?.growth : st.s.growthApplied),
+      markGrowth: async (points) => { if (st.table) await st.table.markGrowth(points); else { st.s.growthApplied = points; await persist(st.log.length); } },
+      render: () => { if (st.home?.key === key && st.s?.status === 'ended') render(); },
+    });
+    st.home = { key, home };
+    queueMicrotask(home.settle);
+  }
+  return st.home.home;
 }
 
 // ---------- 進行 ----------
@@ -598,37 +635,5 @@ async function wakeUp() {
   const start = st.log.length;
   pushLog({ type: 'system', narration: 'しばらくたってから、あなたは地面の上で目を覚ました。襲ってきた相手はもういない。体じゅうが痛い。' });
   await persist(start);
-  render();
-}
-
-async function suggestGrowth() {
-  st.growth = { busy: true };
-  render();
-  try {
-    const raw = await st.gm.json(buildGrowthPrompt(st.rules, st.s, st.log), { tier: 'default', effort: 'low' });
-    const bonus = growthBonus(st.rules, st.s.pc);
-    const max = st.rules.core.growth.perSessionMax;
-    st.growth = { points: Math.max(0, Math.min(max, Math.round(Number(raw?.points) || 0))) + bonus, bonus, reason: String(raw?.reason ?? '').slice(0, 300) };
-  } catch (e) {
-    st.growth = { error: e.message };
-  }
-  render();
-}
-
-async function applyGrowth() {
-  const s = st.s;
-  const pts = st.growth.points;
-  try {
-    const lib = await st.store.characters.list();
-    const ch = lib.find((c) => c.id === s.pc.id);
-    if (!ch) throw new Error('登録票に元のキャラクターが見つかりません');
-    ch.pointsTotal = (ch.pointsTotal ?? 0) + pts;
-    ch.history = [...(ch.history ?? []), { scenario: s.scenario.title, ending: s.ending?.title, points: pts, at: new Date().toISOString() }];
-    await st.store.characters.save(ch);
-    if (st.table) await st.table.markGrowth(pts);
-    else { s.growthApplied = pts; await persist(st.log.length); }
-  } catch (e) {
-    st.growth.error = `反映できませんでした：${e.message ?? e.code}`;
-  }
   render();
 }

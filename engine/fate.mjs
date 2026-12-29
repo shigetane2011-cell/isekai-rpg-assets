@@ -114,6 +114,7 @@ export function fateRecord(opts, fate) {
     method: { id: d.method.id, origin: d.method.origin, ...short(d.method) }, race: short(d.race), job: short(d.job),
     traits: [...new Set([...d.job.traits, ...d.race.traits, ...d.method.traits])],
     skills: d.job.skills ?? [],
+    ...(d.job.kit ? { kit: d.job.kit } : {}),
   };
 }
 
@@ -121,7 +122,7 @@ export function fateRecord(opts, fate) {
 export const fateTotal = (opts) => opts.methods.reduce((n, m) => n + (m.races === 'animals' ? opts.animals.length : opts.races.length) * opts.jobs.length * (opts.canCheat(m) ? opts.cheats.length : 1), 0);
 
 /** 抽選表の点検。 */
-export function checkFateTemplate(template, { origins, encounterIds, traitIds, skillIds, cheatCount }) {
+export function checkFateTemplate(template, { origins, encounterIds, traitIds, skillIds, kits = [], cheatCount }) {
   const errors = [];
   const originIds = new Set(origins.map((o) => o.id));
   for (const [key, label] of [['methods', '転生方法'], ['races', '種族'], ['animals', '動物'], ['jobs', '境遇']]) {
@@ -137,6 +138,7 @@ export function checkFateTemplate(template, { origins, encounterIds, traitIds, s
       if (o.who && !encounterIds.has(o.who)) errors.push(`${w}: 会った相手 "${o.who}" が未定義`);
       if (key === 'races' && !o.match?.length) errors.push(`${w}: match がない`);
       if (key === 'jobs' && (!o.modern?.name || !o.modern?.note)) errors.push(`${w}: 現代での言い換え（modern）がない`);
+      if (key === 'jobs') for (const [id, era] of [[o.kit, 'old'], [o.modern?.kit, 'modern']]) if (!kits.some((k) => k.id === id && (!k.era || k.era === era))) errors.push(`${w}: 初期セット "${id}" が、${era === 'modern' ? '現代' : '昔'}のセットにない`);
     }
     if (ids.size < 2) errors.push(`${label}: 候補が足りない`);
   }

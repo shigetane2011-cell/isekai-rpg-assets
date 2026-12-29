@@ -32,6 +32,7 @@
 | `difficulty` | `easy` `average` `hard` |
 | `default` | 未修得で使えるか。難技能は必ず `false` |
 | `requires` | 習得に必要な特徴のid（魔法技能は `magery`） |
+| `charm` | NPCを相手にした判定に、反応の修正が付く技能（交渉、弁舌など）なら `true` |
 | `tags` | 分類。`tags` に定義したものだけ使える。特徴の「分類まとめて+1」や天賦の才が参照する |
 
 ### traits.json と reincarnation.json
@@ -52,7 +53,7 @@
 
 欠点のコストは負の数で書く。内容を自分で書く必要があるもの（誓い、宿敵など）には `requiresDetail: true` をつける。他の特徴が前提のもの（魔力過多には魔法適性が要る）には `requiresTrait`、一緒に取れないものには `excludes`（idの配列）を書く。
 
-特徴と欠点の `group` は、登録票で絞り込むための分類（ファイル先頭の `groups` のid）。数値には関わらない。
+特徴と欠点の `group` は、登録票で絞り込むための分類（ファイル先頭の `groups` のid）。数値には関わらない。`era` に `old`（昔の世界）か `modern`（現代の世界）を書くと、その時代の世界でだけ取れる。どちらの世界かは、ワールドの設定の言葉から決まる（`engine/fate.mjs` の `looksModern`）。
 
 転生技能は、このほかに分類 `group`（ファイル先頭の `groups` のid）、元になった記事のチート `cheat: { name, note }`、PVPでの扱い `pvp` を持つ。相手のPCに効くものは `pvp` が必須。代償は説明文に「代償：…」と書く（画面はここで区切って色を変える）。装備で `summonOnly: true` のものは、技能で呼び出したときだけ手に入り、作成時には買えない。
 
@@ -77,20 +78,46 @@
 | `skillFloor` | 分類の技能すべてを、最低でも決まった値で使える（武器マスター） | コード |
 | `growthBonus` | 成長ポイントの増加 | コード |
 | `unlock` | 分類（`magic`）か技能（`flight`）を習得可能にする。技能の側にも `requires` を書く | コード |
-| `check` | コードが振る判定に±値。`target` は `stun`（大けがの朦朧）・`awake`（意識）・`survive`（死亡）・`hazard`（場所の危険）・`urge`（欠点の衝動） | コード |
+| `check` | コードが振る判定に±値。`target` は `stun`（大けがの朦朧）・`pain`（傷の痛みを軽くする）・`awake`（意識）・`survive`（死亡）・`hazard`（場所の危険）・`urge`（欠点の衝動） | コード |
 | `restless` | 一晩休むたびに `check` で判定し、失敗すると `lose`（hp / mp）が半分しか戻らない | コード |
-| `situational` | 条件（`applies`）に当てはまる判定で±値 | **AIが該当を判断**し、数値はコードが足す |
+| `situational` | 条件（`applies`）に当てはまる判定で±値。`against` に耐える相手（下の言葉）を書いておくと、場所の危険や魔法・対決に抵抗するときは、AIに頼らずコードが足す | **AIが該当を判断**し、数値はコードが足す |
+| `gear` | 店で買えない品を1つ持つ（`item`、選択式なら `itemByOption`）。有利な特徴なら `signature` の品、欠点なら `cursed` の品を指す | コード |
+| `twin` | 片手の近接武器を2つ手にしている間、受けに `parry` を足す | コード |
 | `urge` | 決まった場面（`when`）で衝動判定を求める | **AIが場面を判断**し、判定はコードが振る |
 | `companion` | 同行するNPC（契約精霊） | AIがNPCとして動かす |
 | `narrative` | 数値を持たない効果 | AIが描写で扱う（説明文をそのままGMに渡すので、回数や条件は説明文に書く） |
 
 `power` の主な項目：`uses`（1つの冒険での回数）、`mp` / `hp` / `money`（支払い）、`bonus`（添えた行動への修正）、`skill`（力の判定に使う技能か能力値）、`target`（any／monster／defeated）、`resist`（相手の抵抗）、`onSuccess`（成功したときに起きることの列）、`backlash`（反動）、`versus`（PC相手のときの置き換え）、`when`（AIに渡す使いどころ）。帳簿（残り回数・支払い・印）は `engine/powers.mjs`、解決は `engine/resolve.mjs` が受け持つ。
 
+`against` に書ける言葉は `poison`（毒）・`disease`（病気）・`mind`（心を操る）・`fear`（恐怖）・`food`（傷んだ食べ物）・`weather`（悪天候）・`cold`（寒さ）・`magic`（魔法）。
+
 `perLevel: true` なら値にレベルを掛ける。選択式の特徴は `valueByOption` で選択肢ごとに値を書ける。
 
 ### equipment.json
 
-武器（`weapon`）、鎧（`armor`）、盾（`shield`）、道具（`gear`）、消耗品（`consumable`）。武器は `skill`・`damage`（ダイス式）・`reach`（届く距離帯）を持ち、鎧は `dr`（防護点）と回避・隠密への修正を持つ。
+`groups`（店の分類）、`tools`（ないと不利になる道具）、`equipment`（品物）、`kits`（初期セット）の4つを持つ。効き目の計算は `engine/gear.mjs` が受け持つ。
+
+品物の種類 `kind` は、武器 `weapon`、鎧 `armor`、盾 `shield`、道具 `gear`、消耗品 `consumable` の5つ。書ける項目は次のとおりで、ここにない項目は点検でエラーになる。書き間違えた項目は、効き目がないまま誰も気づかないからである。
+
+| 項目 | 内容 |
+|---|---|
+| `group` / `era` | 店の分類と、並ぶ時代（`old` / `modern`。省略すると両方） |
+| `price` / `notes` | 値段（銀貨）と、どんな品かの一言。数値の効き目は `notes` に書かず、下の項目で書く |
+| `skill` / `damage` / `hands` / `minSt` | 武器の技能、ダメージ式、片手か両手か、必要な筋力 |
+| `reach` / `ranged` / `throwSkill` / `reload` | 届く距離（説明用）、射撃武器か、投げるときの技能、撃った後の装填にかかる行動の数 |
+| `parry` / `pierce` | 受けの修正、相手の防護点を無視する量 |
+| `dr` / `location` / `dodgePenalty` / `stealthPenalty` | 鎧の防護点、`head` なら兜、回避と隠密の不利 |
+| `blockBonus` / `dodgeBonus` | 盾の修正 |
+| `bonus` | 判定への修正の列。`{ skill, value }` はいつも付く（+2まで）。`{ when, value }` は場面に合えば付く（+3まで。合うかどうかはAIが判断する）。`against` は特徴と同じ |
+| `mods` | 身に着けている間の派生値の修正（`hp` `mp` `will` `per` `dodge` `parry` `dr` `reaction` など） |
+| `tool` | `tools` のどれとして使えるか（錠前道具、治療道具） |
+| `effect` / `uses` | 使ったときの効果（`heal` `mp` `cure` `buff`）と、1つの冒険で使える回数 |
+| `expend` | 消耗品でなくても、使うと1つ減る |
+| `summonOnly` | 技能で呼び出したときだけ手に入る |
+| `signature` | 特徴で持つ品。売り買いも、人に渡すこともできない |
+| `cursed` / `curse` | 呪われた品。`curse` は `{ lift: 解けそうな手がかり, after?: 解けたあとに残る品のid }` |
+
+初期セットは `{ id, name, era, note, items: [{ id, qty }], skills }`。`skills` は、おすすめの順に並べるときに、習得した技能と比べるために使う。代金の合計が、最初の所持金（`core.json` の `startingMoney`）に収まっていなければならない。どの境遇がどのセットを持って始まるかは、転生ガチャの抽選表の `kit`（現代は `modern.kit`）に書く。
 
 ### backgrounds.json
 
@@ -116,6 +143,34 @@
 }
 ```
 
+`money` は、まだ冒険に出ていないうちは「最初の所持金 − 持ち物の代金」で、画面が計算して入れる（`engine/gear.mjs` の `ledger`）。
+
+初期セットや冒険のあとの引き継ぎのために、次の項目を持つことがある。どれも、なければ付いていないものとして扱う。
+
+| 項目 | 内容 |
+|---|---|
+| `kit` / `autoGear` | 選んだ初期セットのidと、入れたときの持ち物の並び。並びが同じうちは「手を加えていない」とみなし、AIの案や転生ガチャが入れ替えてよい |
+| `purse` / `carried` | 冒険から持ち帰ったお金と持ち物。これがあれば、買い物はこのお金でする |
+| `returned` | 持ち帰りが済んだ冒険のid。同じ冒険から2度は受け取らない |
+| `before` | 初めて冒険から帰ったときの特徴と転生技能。「作成時だけ」の決まりは、これと比べて確かめる |
+| `traits[].lost` | ゆかりの品を失くしている印。効き目が止まる |
+| `gaveUp` | 失くして、あきらめた品の特徴。もう取れない |
+| `freed` / `pointsDebt` | 解けた呪いの特徴と、成長ポイントで返す残り |
+| `keepsakes` | その冒険にしかない品の名前（数値の効き目はない） |
+| `history` | 成長ポイントを受け取った冒険 `{ sid, scenario, ending, points, at }` |
+| `chronicle` | 冒険の記録（下） |
+
+冒険の記録は、新しい順ではなく遊んだ順に並ぶ。作り方と読み方は `engine/chronicle.mjs` にまとめてある。
+
+```json
+{ "sid": "...", "at": "2026-12-29T00:00:00Z", "title": "星落ちの祭壇", "scenarioId": "...", "worldId": "astra", "world": "星降る大陸アストラ",
+  "ending": "結末の題名", "summary": "何が起き、どう終わったか", "place": "終わりにいた場所", "route": ["村", "森", "遺跡"],
+  "people": [{ "name": "グレタ", "relation": "命の恩人", "change": "この冒険で何があってそうなったか" }],
+  "threads": ["残っている約束や謎"], "facts": ["このあと世界で変わったこと"], "gains": ["回復薬−1", "銀貨+30"], "auto": true }
+```
+
+`auto` は、まだAIにまとめてもらっていない（機械が書ける分だけの）記録に付く。`gains` 以外は本人が書き直せる。
+
 `origin` は転生の経緯で、ポイントには影響しない。
 
 ```json
@@ -137,7 +192,7 @@
 
 `skills` には技能値ではなく**使ったポイント**を書く。技能値は毎回コードが計算する（`engine/points.mjs` の `skillValue`）。こうしておけば、ルールデータのコストを調整したときにキャラクターを書き直さずに済む。`state` のHP・MPが `null` なら最大値として扱う。
 
-成長でキャラクターを更新するときは、更新前のキャラクターを `previous` として `validateCharacter` に渡す。転生技能が新しく増えていたらエラーになる。
+冒険に出たあとのキャラクターを点検するときは、`checkAs(ch)` が返すもの（`before` を `previous` にしたもの）を `validateCharacter` に渡す。転生技能や欠点が新しく増えていたらエラーになる。
 
 ## 3. ワールド
 
@@ -214,7 +269,6 @@
 | `worldId` | ○ | 舞台のワールドのid |
 | `rulesVersion` | ○ | 前提とするルールの版 |
 | `players` | ○ | `{ min, max }` |
-| `startingPoints` | | 初期ポイント（省略時は120） |
 | `pvp` | ○ | `{ mode: "off" \| "zones" \| "always", zones?: [場所id] }` |
 | `gmGuide` | | AIへのシナリオ固有の指示（雰囲気、題材、禁止事項） |
 | `incidents` | | 起きている異変のid（1つか2つ。異変のある世界だけ）。省略すると、世界の `defaultIncident` |
@@ -243,7 +297,7 @@
 }
 ```
 
-手がかりの `discover` が `null` なら、その場所を調べれば判定なしで見つかる。手がかりに `setsFlag` を書くと、見つけたときにそのフラグが立つ（道標を見つけると遺跡への出口が開く、など）。危険（`hazards`）は、その場所に初めて入ったときに1回だけ判定される。条件（`condition`）を満たさない出口は、参加者の画面に出ない。隠し通路は、フラグを条件にした出口で表す。閉じた門のように、通れなくても在ることが見て分かる出口には `"hidden": false` を書く。すると「まだ通れない」と添えて表示する。
+手がかりの `discover` が `null` なら、その場所を調べれば判定なしで見つかる。手がかりに `setsFlag` を書くと、見つけたときにそのフラグが立つ（道標を見つけると遺跡への出口が開く、など）。危険（`hazards`）は、その場所に初めて入ったときに1回だけ判定される。`kinds` に、それが何に耐える判定か（`poison`、`fear` など、特徴の `against` と同じ言葉）を書いておくと、毒や恐怖に強い特徴が自動で足される。条件（`condition`）を満たさない出口は、参加者の画面に出ない。隠し通路は、フラグを条件にした出口で表す。閉じた門のように、通れなくても在ることが見て分かる出口には `"hidden": false` を書く。すると「まだ通れない」と添えて表示する。
 
 ### NPC・魔物
 

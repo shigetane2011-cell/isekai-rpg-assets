@@ -13,7 +13,6 @@
     "min": 1,
     "max": 2
   },
-  "startingPoints": 120,
   "pvp": {
     "mode": "off"
   },

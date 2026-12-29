@@ -1,7 +1,9 @@
 // AI GM に渡すプロンプトの組み立てと、返答の読み取り（docs/ai-gm.md の実装）。
 // ブラウザ・Node 両対応。将来サーバーへ移すときも、このファイルはそのまま使う。
 import { derivedValues, skillValue, skillDef, detailText } from '../../engine/points.mjs';
-import { currentLocation, presentNpcs, exitsOf, follows, situationalTraits, urgeTraits, pcCombat, borrowable, isParty, partyOf, pvpHere, standing } from '../../engine/resolve.mjs';
+import { currentLocation, presentNpcs, exitsOf, follows, situationalTraits, urgeTraits, pcCombat, borrowable, isParty, partyOf, pvpHere, standing, playValue, hasHostile } from '../../engine/resolve.mjs';
+import { knownTo, metPeople, pastOf } from '../../engine/chronicle.mjs';
+import { gearFacts, relicItem, lostRelics, cursesOf, isGoods, sellPrice } from '../../engine/gear.mjs';
 import { powersOf, costLine, markLine, ownedEffect } from '../../engine/powers.mjs';
 
 const ATTR_NAME = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
@@ -61,8 +63,8 @@ function othersBlock(rules, s) {
 function foeLine(rules, pc) {
   const d = derivedValues(rules, pc);
   const prof = pcCombat(rules, pc);
-  const skills = Object.keys(pc.skills ?? {}).map((id) => [id, skillDef(rules, pc, id)?.name, skillValue(rules, pc, id)]).filter((x) => x[2] !== null).sort((a, b) => b[2] - a[2]).slice(0, 8);
-  const loose = (pc.equipment ?? []).filter((e) => !e.equipped && (e.qty ?? 1) > 0).map((e) => `${e.id}(${rules.equipment.get(e.id)?.name ?? e.id})`);
+  const skills = Object.keys(pc.skills ?? {}).map((id) => [id, skillDef(rules, pc, id)?.name, playValue(rules, pc, id)]).filter((x) => x[2] !== null).sort((a, b) => b[2] - a[2]).slice(0, 8);
+  const loose = (pc.equipment ?? []).filter((e) => !e.equipped && (e.qty ?? 1) > 0 && !rules.equipment.get(e.id)?.signature).map((e) => `${e.id}(${rules.equipment.get(e.id)?.name ?? e.id})`);
   return `
   身を守る値: 回避${prof.dodge}${prof.parry !== null ? ` 受け${prof.parry}` : ''} 意志${d.will} 知覚${d.per} 体力${d.ht} 筋力${d.st}　主な技能: ${skills.map(([id, n, v]) => `${id}(${n})=${v}`).join('、') || 'なし'}
   身に着けていない持ち物: ${loose.join('、') || 'なし'}　所持金 ${pc.money ?? 0}銀貨`;
@@ -73,7 +75,7 @@ function pcBlock(rules, data, s) {
   const d = derivedValues(rules, pc);
   const prof = pcCombat(rules, pc);
   const skills = Object.keys(pc.skills ?? {})
-    .map((id) => ({ id, def: skillDef(rules, pc, id), v: skillValue(rules, pc, id) }))
+    .map((id) => ({ id, def: skillDef(rules, pc, id), v: playValue(rules, pc, id) }))
     .filter((x) => x.def && x.v !== null)
     .sort((a, b) => b.v - a.v)
     .map((x) => `${x.id}(${x.def.name})=${x.v}`);
@@ -81,8 +83,8 @@ function pcBlock(rules, data, s) {
   // 数値だけでは効き目が決まらない特徴は、GMが守れるように説明ごと渡す
   const told = (pc.traits ?? []).map((e) => [e, rules.traits.get(e.id)]).filter(([, def]) => def?.effects?.some((x) => ['narrative', 'companion', 'power'].includes(x.type)))
     .map(([e, def]) => `- ${def.name}${e.level && def.costPerLevel ? ` Lv${e.level}` : ''}${e.detail ? `（${detailText(rules, def, e)}）` : ''}：${def.description}`);
-  // 習得していなくても試せる技能（特徴の修正込みの値）
-  const untrained = [...rules.skills.values()].filter((x) => !(pc.skills?.[x.id] > 0)).map((x) => [x, skillValue(rules, pc, x.id)]).filter(([, v]) => v !== null)
+  // 習得していなくても試せる技能（特徴と持ち物の修正込みの値）
+  const untrained = [...rules.skills.values()].filter((x) => !(pc.skills?.[x.id] > 0)).map((x) => [x, playValue(rules, pc, x.id)]).filter(([, v]) => v !== null)
     .map(([x, v]) => `${x.id}(${x.name})=${v}`);
   // 転生技能は、できることと代償が分かるように説明ごと渡す
   const powers = new Map(powersOf(rules, pc).map((p) => [p.id, p]));
@@ -96,7 +98,21 @@ function pcBlock(rules, data, s) {
   const marks = [...(pc.state.marks ?? []).map(markLine), pc.state.borrowed ? `${pc.state.borrowed.from}から得た技能「${pc.state.borrowed.name}」` : null].filter(Boolean);
   const sit = situationalTraits(rules, pc).map((t) => `${t.id}（${t.name} ${t.value > 0 ? '+' : ''}${t.value}：${t.applies}）`);
   const urges = urgeTraits(rules, pc).map((t) => `${t.id}（${t.name}：${t.when}）`);
-  const items = (pc.equipment ?? []).map((e) => `${e.id}(${rules.equipment.get(e.id)?.name ?? e.id}${(e.qty ?? 1) > 1 ? `×${e.qty}` : ''}${e.equipped ? '・装備中' : ''})`);
+  const items = (pc.equipment ?? []).map((e) => {
+    const def = rules.equipment.get(e.id);
+    const left = def?.uses ? def.uses - (pc.state.used?.[`gear:${e.id}`] ?? 0) : null;
+    const state = [(e.qty ?? 1) > 1 ? `×${e.qty}` : null, e.equipped ? '身に着けている' : null, e.away ? '投げて手元にない' : null, left !== null ? `残り${left}回` : null].filter(Boolean).join('・');
+    return `- ${e.id}: ${def?.name ?? e.id}${state ? `（${state}）` : ''}${def ? `　${gearFacts(rules, def).join('、')}` : ''}`;
+  });
+  const relics = (pc.traits ?? []).filter((t) => !t.lost && relicItem(rules.traits.get(t.id), t) && !rules.equipment.get(relicItem(rules.traits.get(t.id), t))?.cursed).map((t) => rules.equipment.get(relicItem(rules.traits.get(t.id), t))?.name).filter(Boolean);
+  const curses = cursesOf(rules, pc);
+  const lost = lostRelics(rules, pc);
+  const bonds = [
+    relics.length ? `ゆかりの品（本人だけの大事な品）: ${relics.join('、')}。盗まれる・失くすのは、行動に失敗した流れでだけ起こしてよい（takeItem）。人には渡せず、ほかの人には力を貸さない。` : null,
+    curses.length ? `呪われた品: ${curses.map((c) => `${c.item.name}（lift に書くid: ${c.entry.id}。解けそうな手がかり: ${c.item.curse?.lift ?? '決まっていない。もっともなやり方なら認める'}）`).join('、')}。外す・捨てる・渡す・盗まれることはない。` : null,
+    lost.length ? `失くしているゆかりの品: ${lost.map((x) => `${x.item.id}(${x.item.name})`).join('、')}。いまは効き目がない。この冒険の中で、取り返す手がかりか機会を一度は出す（取り返したら giveItem にそのidを書く）。` : null,
+    pc.keepsakes?.length ? `前の冒険から持っている思い出の品（数値の効き目はない）: ${pc.keepsakes.join('、')}` : null,
+  ].filter(Boolean);
   const og = pc.origin ?? {};
   const ot = data.origins?.origins.find((o) => o.id === og.type);
   const past = ot?.reincarnated !== false;
@@ -121,11 +137,13 @@ HP ${pc.state.hp}/${d.hp}　MP ${pc.state.mp}/${d.mp}　状態: ${[...(pc.state.
 技能（id=技能値）: ${skills.join('、') || 'なし'}
 習得していないが試せる技能（id=技能値）: ${untrained.join('、') || 'なし'}
 特徴: ${(pc.traits ?? []).map(traitName).join('、') || 'なし'}
-${told.length ? `そのうち、説明のとおりに扱うもの（回数や条件も守る）:\n${told.join('\n')}\n` : ''}${data.origins?.origins.find((o) => o.id === og.type)?.id === 'awakened' ? '覚醒スキル' : '転生技能'}（PCだけが持つ特別な力。書かれた効果と代償の範囲で認め、それ以上のことはさせない）:
+${d.reaction ? `初対面の受け取られ方（反応）: ${d.reaction > 0 ? `+${d.reaction}。人は初めから好意的に接しやすい` : `${d.reaction}。人は初めから冷たく接しやすい`}。交渉・弁舌・情報収集など、NPCを相手にした人づきあいの判定には、この数をシステムが足す
+` : ''}${told.length ? `そのうち、説明のとおりに扱うもの（回数や条件も守る）:\n${told.join('\n')}\n` : ''}${data.origins?.origins.find((o) => o.id === og.type)?.id === 'awakened' ? '覚醒スキル' : '転生技能'}（PCだけが持つ特別な力。書かれた効果と代償の範囲で認め、それ以上のことはさせない）:
 ${special.join('\n') || '- なし'}
-状況依存の特徴（判定に当てはまれば appliedTraits に id を入れる）: ${sit.join('、') || 'なし'}
+状況依存の特徴と持ち物（判定に当てはまれば appliedTraits に id を入れる。使い切りの品は、行動文で使うと読めるときだけ）: ${sit.join('、') || 'なし'}
 欠点の衝動（場面に当てはまれば urges に id を入れる）: ${urges.join('、') || 'なし'}
-持ち物（id）: ${items.join('、') || 'なし'}　所持金 ${pc.money ?? 0}銀貨`;
+持ち物（id: 名前　効き目）。「技能+n」や道具がないときの不利は、上の技能値にもう入っている。所持金 ${pc.money ?? 0}銀貨
+${items.join('\n') || '- なし'}${bonds.length ? `\n${bonds.join('\n')}` : ''}`;
 }
 
 /** ワールドの要約。シナリオより上の層の事実で、どのシナリオでも共通。 */
@@ -168,6 +186,7 @@ function sceneBlock(rules, s) {
     const hpMax = sb?.hp ?? '?';
     const now = [rt.tamed ? `${nameOf(s, rt.tamer)}の配下` : null, follows(s, def) ? '一行について歩いている' : null, rt.stunned > 0 ? `動きを封じられている（あと${rt.stunned}回分）` : null].filter(Boolean);
     const skills = canBorrow ? Object.entries(borrowable(rules, def)).map(([k, v]) => `${k}=${v}`) : [];
+    if (rt.crippled) now.push('手足を傷めて動きが鈍い');
     return `- ${id}: ${def.name}（${def.kind === 'monster' ? '魔物' : '人物'}・${[ATTITUDE_NAME[rt.attitude] ?? rt.attitude, ...now].join('・')}・HP ${rt.hp}/${hpMax}）
   見た目: ${def.public}
   ${rt.secretKnown ? `【${isParty(s) ? rt.secretKnown.map((id) => nameOf(s, id)).join('と') : 'PC'}は心を読んで知っている】` : '【GMのみ】'}秘密: ${def.secret ?? 'なし'}　動機: ${def.motivation ?? '不明'}　知っていること: ${(def.knows ?? []).join('、') || 'なし'}${def.inventory?.length ? `　持ち物id: ${def.inventory.join('、')}` : ''}${sb?.attacks?.length ? `　攻撃: ${sb.attacks.map((a) => a.name).join('、')}` : ''}${skills.length ? `　技能: ${skills.join('、')}` : ''}`;
@@ -196,6 +215,30 @@ ${pacts.length ? `\n## 破れない契約（どちらも背く行動をとれな
 ${flags.join('\n') || '- なし'}`;
 }
 
+/** 前の冒険までに起きたこと。登録票に残した記録から作り、PCが知っていることとしてGMに渡す。 */
+export function pastBlock(s) {
+  const worldId = s.worldId ?? s.world?.id;
+  const scenarioId = s.scenarioId ?? s.scenario.id;
+  const told = new Set();
+  const person = (p) => `- ${p.name}：${[p.relation, p.change].filter(Boolean).join('。')}（「${p.title}」）`;
+  const blocks = partyOf(s).map(({ id, pc }) => {
+    const past = pastOf(pc, worldId, scenarioId);
+    const actor = !isParty(s) || id === s.actor;
+    const fresh = (rs) => rs.filter((r) => !told.has(r.sid) && told.add(r.sid));
+    const recent = fresh(past.recent.slice(0, actor ? 3 : 1)).map((r) => `- 「${r.title}」（結末：${r.ending || '—'}）${r.summary}　終わりにいた場所: ${r.place || '—'}　たどった場所: ${(r.route ?? []).join(' → ') || '—'}${r.threads?.length ? `\n  残っている約束や謎: ${r.threads.join('／')}` : ''}${r.facts?.length ? `\n  このあと世界で変わったこと: ${r.facts.join('／')}` : ''}`);
+    const older = actor ? fresh(past.older).map((r) => `- 「${r.title}」${r.summary.slice(0, 120)}${r.threads?.length ? `　残っている約束や謎: ${r.threads.slice(0, 3).join('／')}` : ''}`) : [];
+    const away = actor ? fresh(past.elsewhere).map((r) => `- 別の世界「${r.world}」で「${r.title}」（結末：${r.ending || '—'}）${r.summary.slice(0, 120)}`) : [];
+    const people = past.people.slice(0, actor ? 24 : 6).map(person);
+    if (!recent.length && !older.length && !away.length && !people.length) return null;
+    return [`### ${isParty(s) ? `${pc.name || '名前なし'}の` : ''}過去（新しい順）`, ...recent, ...older, ...away, people.length ? `関わった人と、いまの関係:\n${people.join('\n')}` : null].filter(Boolean).join('\n');
+  }).filter(Boolean);
+  const news = (s.news ?? []).map((n) => `- ${n.facts.join('／')}（${n.who}の冒険「${n.title}」）`);
+  if (!blocks.length && !news.length) return '';
+  return `## 前の冒険までに起きたこと
+PCが覚えていること。同じ名前の人が出てきたら、この関係の続きとして接する。前の冒険から今の場所までの道のりは、聞かれたら短く補う。残っている約束や謎には、いまの筋を壊さない範囲で触れてよい。いまのシナリオの設定と食い違うときは、シナリオのほうを正しいものとする。
+${blocks.join('\n\n')}${news.length ? `\n### この世界で、ほかの冒険者が残した変化（うわさとして広まっている）\n${news.join('\n')}` : ''}`;
+}
+
 /** 記録の1件に出てくる行動者。 */
 const who = (e) => e.who ?? 'PC';
 const secretOf = (e) => (e.visibility === 'actor' && e.who ? `【${e.who}だけが知る】` : '');
@@ -204,7 +247,7 @@ const secretOf = (e) => (e.visibility === 'actor' && e.who ? `【${e.who}だけ�
 const clashActs = (e) => e.parts.filter((p) => !p.silent).map((p) => `${p.who}「${p.hold || p.missing ? '身を守る' : p.text}」→ ${[p.void, p.resultText].filter(Boolean).join('。') || '何も起きなかった'}`).join('　');
 
 function historyBlock(s, log) {
-  const recent = log.filter((e) => !['intro', 'duel-ask'].includes(e.type)).slice(isParty(s) ? -12 : -8).map((e) => {
+  const recent = log.filter((e) => !['intro', 'recap', 'duel-ask'].includes(e.type)).slice(isParty(s) ? -12 : -8).map((e) => {
     if (e.type === 'action') return `- ${secretOf(e)}${who(e)}「${e.action}」→ ${e.resultText ?? ''}\n  描写: ${(e.narration ?? '').slice(0, 220)}`;
     if (e.type === 'clash') return `- 【PC同士の対決】${clashActs(e)}\n  描写: ${(e.narration ?? '').slice(0, 320)}`;
     if (e.type === 'ooc') return `- ${who(e)}「${e.action}」→ GMの確認: ${e.question}`;
@@ -220,7 +263,7 @@ ${recent.join('\n') || '- まだない'}`;
 }
 
 export function buildContext(rules, data, s, log) {
-  return [worldBlock(s.world), sceneBlock(rules, s), othersBlock(rules, s), pcBlock(rules, data, s), historyBlock(s, log)].filter(Boolean).join('\n\n');
+  return [worldBlock(s.world), pastBlock(s), sceneBlock(rules, s), othersBlock(rules, s), pcBlock(rules, data, s), historyBlock(s, log)].filter(Boolean).join('\n\n');
 }
 
 // ---------- ① 裁定 ----------
@@ -243,6 +286,14 @@ ${order.map((id) => `<other_action pc="${id}（${nameOf(s, id)}）">${bare(acts[
 - 修正値の根拠は、場面の状況と、その行動の工夫だけにする。`;
 }
 
+/** 売り買いの話が出ているときだけ、品物の値段表を渡す（毎回渡すには長い）。 */
+const TRADE_WORDS = /買|売|購入|仕入|店|市場|露店|屋台|商人|値段|値切|代金|銀貨|注文|取引|支払|両替|質に/;
+function priceList(rules, s, text) {
+  if (hasHostile(s) || s.clash || !TRADE_WORDS.test(text)) return '';
+  const rows = [...rules.equipment.values()].filter(isGoods).map((e) => `${e.id}(${e.name})=${e.price}`);
+  return `\n\n## 品物の値段（銀貨。売るときは半額）\n${rows.join('、')}`;
+}
+
 export function buildAdjudicationPrompt(rules, data, s, log, actionText, problems = null, clash = null) {
   const ladder = rules.core.judging.ladder.map((l) => `${l.label} ${l.value > 0 ? '+' : ''}${l.value}`).join(' / ');
   const scales = rules.core.magic.scales.map((x) => `${x.id}=${x.name}（修正${x.modifier}、MP${x.mp}）`).join('、');
@@ -251,7 +302,7 @@ export function buildAdjudicationPrompt(rules, data, s, log, actionText, problem
   const retry = problems?.length ? `\n\n## 差し戻し\n前回の裁定には次の問題があった。直した裁定を返すこと。それでも無理なら kind を ooc か refuse にする。\n${problems.map((p) => `- ${p}`).join('\n')}` : '';
   return `${gmRules(s)}
 
-${buildContext(rules, data, s, log)}
+${buildContext(rules, data, s, log)}${priceList(rules, s, actionText)}
 
 ## 今回のPCの行動
 <player_action>
@@ -261,26 +312,30 @@ ${bare(actionText)}
 ## やること
 この行動をルール上の行為に振り分け、判定の仕方を決める（描写はまだ書かない）。
 kind は次のどれか。
-- no_roll: 判定なしで成立する（話しかける、見て回る、当然できること、失敗しても困らないこと）
-- check: 技能か能力値の判定。clue に、成功すれば見つかる未発見の手がかりのidを入れてよい
+- no_roll: 判定なしで成立する（話しかける、見て回る、当然できること、失敗しても困らないこと）。戦いの最中に守りだけに徹するなら "stance":"defend"、撃たずに狙いをつけるなら "stance":"aim" を足す
+- check: 技能か能力値の判定。clue に、成功すれば見つかる未発見の手がかりのidを入れてよい。傷の手当て（応急手当 first_aid・医術 medicine）でPCのHPを戻すなら、patient に${party ? '手当てを受けるPCのid（本人なら "self"）' : ' "self"'} を入れる（NPCの手当てには入れない）
 - contest: その場の相手との対抗判定（隠れる・騙す・脅す・逃げる）。opponent に相手のidと相手が使う能力（will / per / dodge / ht か技能id）
-- attack: 武器での攻撃。target はその場の相手のid、weapon は持ち物の武器id
-- spell: 魔法。school は魔法技能id、scale は ${scales}、form は attack / heal / other、resist は dodge / will / ht / none${party ? '。heal の target はPCのid（省けば本人）' : ''}
+- attack: 武器での攻撃。target はその場の相手のid、weapon は持ち物の武器id（身に着けていない武器でもよい。持ち替えはシステムが扱う。素手なら unarmed）。「投げても使える」武器を投げるなら thrown を true。捨て身で当てにいくと読めるときだけ maneuver を all_out_hit（命中+4）、捨て身で叩き込むときだけ all_out_damage（ダメージ+2）にする（どちらも直後の攻撃を防げなくなる）。体の一部を狙うと書いてあれば location を vitals（急所）/ head（頭）/ limb（腕・脚。大きく傷つければ動きが鈍る）にする。当てにくさはシステムが足す
+- spell: 魔法。school は魔法技能id、scale は ${scales}、form は attack（傷つける）/ heal（治す）/ hold（眠らせる・縛る・惑わすなど、相手の動きを封じる。resist は will か ht）/ support（強くする・守る。boost に ${rules.core.magic.supportStats.join(' / ')} のどれか1つ。roll は判定全般、str_bonus は近接ダメージ、dr は防護点）/ other（明かり、探知、物を動かすなど、それ以外）、resist は dodge / will / ht / none。その場の敵すべてに効かせるなら area を true${party ? '。heal と support の target はPCのid（省けば本人）' : ''}
 - move: 出口を通って移動する（通れる出口のidだけ）
 - rest: 休む（short=1時間、night=一晩）${party ? '。一行の全員が休む' : ''}
-- use_item: 持ち物の消耗品を使う${party ? '。ほかのPCに使うなら item の target にPCのidを入れる' : ''}
+- trade: 店や商人から買う・売る。この場に売り手・買い手がいて、その品を扱っていそうなときだけ。trade に buy と sell（{"id":"品物のid か名前","qty":数}の列）と、値切りに成功した・足もとを見られたなどの事情があれば rate（0.8〜1.5）と rateReason。値切る交渉そのものは check か contest。代金はシステムが計算する。宿代・食事代・謝礼のような品物でない支払いは no_roll
+- use_item: 回復薬など、効き目のある持ち物を使う（「○○する判定+n」の品は、使うのではなく、その判定の appliedTraits に入れる）${party ? '。ほかのPCに使うなら item の target にPCのidを入れる' : ''}
 - power: 転生技能そのものを使う（使い方に「kind を power にして使う」とあるものだけ）。power に、技能の id と、要るものだけ target（相手のid）、to（見る出口のid）、skill（奪う・真似る技能のid）、item（作る物に近い装備のid）、consent（相手が約束に同意しているか）、promise（約束の中身）、modifier と modifierReason を入れる${party && !clash ? '。約束を結ぶ力は、ほかのPCを target にしてもよい（promise に中身を書く。同意するかは、相手のプレイヤーが画面で決める）' : ''}
 - ooc: 行動の意図が曖昧で、プレイヤーに確認が必要（question に質問）
 - refuse: キャラクターにはできない（reason に理由）
+武器や鎧を身に着ける・外す・しまう・投げた武器を拾うだけの行動は、no_roll に "equip":{"on":["着ける・手に取る・拾う物のid"],"off":["外す物のid"]} を足す。
+呪われた品の呪いを解こうとする行動で、やり方がもっともなら、check か spell に "lift":${party ? '{"trait":"lift に書くid","who":"呪われているPCのid（本人なら省く）"}' : '"lift に書くid"'} を足す（難しさの−4はシステムが足す。成功すれば呪いは解ける）。
+appliedTraits は check / contest / attack / spell に書ける。同じ判定に効く持ち物が2つ以上あっても、効くのはいちばん良い1つだけ。
 skill には上の「技能」か「習得していないが試せる技能」の id、または能力値 st / dx / iq / ht / will / per を使う。行動に合う技能があれば、習得していなくてもその技能で判定する（値に不慣れな分がもう入っているので、そのための修正は足さない）。能力値は、合う技能がない単純な力比べや我慢に使う。どちらの一覧にもない技能は使えないので、代わりの技能か能力値（修正を厳しく）にする。
 転生技能は、行動文がその力を使うと読めるときだけ使う（書かれていないのに勝手に使わせない）。「有利にしたい行動に power を添える」とあるものは、check / contest / attack / spell / move / no_roll に "power":{"id":"技能id"} を足す。有利の数値はシステムが足すので、modifier には入れない。残り0回のものや、条件（暗がりがいるなど）に合わない場面では使えない。
-修正値の目安: ${ladder}（範囲 -6〜+4。距離や負傷などはシステムが別に足す）。
+修正値の目安: ${ladder}（範囲 -6〜+4。遠い的や暗さ、足場の悪さはここに入れる。負傷・持ち物・特徴・反応はシステムが別に足すので、入れない）。
 summary・modifierReason・question・reason は参加者の画面にそのまま出る。【GMのみ】の情報や、まだ見つけていないこと（隠し事・未発見の手がかり・見えていない道・フラグ）を書かない。隠れた事情で修正するときは「何かが引っかかる」のようにぼかす。
 visibility は通常 all。他者に知られずに行う行動だけ actor${party ? '（ほかのPCにも隠れて行うと読めるときだけ。結果はそのプレイヤーにしか見えない）' : ''}。${bound ? '\nこのPCは、ほかのPCとの破れない契約に縛られている。行動がそれに背くなら "breaksPact":true を足す。' : ''}${clash ? clashBlock(rules, s, clash) : ''}
 
 ## 返答
 次の形のJSONオブジェクトだけを返す（kind に必要な項目だけ）。
-{"kind":"check","summary":"行動の要約（30字以内）","check":{"skill":"observation","modifier":-2,"modifierReason":"理由","appliedTraits":[],"clue":null,"opponent":{"npc":"id","skill":"will"}${clash ? ',"aim":"hinder"' : ''}},"attack":{"target":"id","weapon":"dagger","maneuver":"normal","location":"torso","modifier":0,"modifierReason":""},"spell":{"school":"magic_fire","scale":"minor","form":"attack","area":false,"target":"id","resist":"dodge","modifier":0,"modifierReason":""},"move":{"to":"id"},"rest":{"kind":"short"},"item":{"id":"id"},"power":{"id":"転生技能id","target":"id","modifier":0,"modifierReason":""},"urges":[],"visibility":"all","question":"","reason":""}${retry}`;
+{"kind":"check","summary":"行動の要約（30字以内）","check":{"skill":"observation","modifier":-2,"modifierReason":"理由","appliedTraits":[],"clue":null,"opponent":{"npc":"id","skill":"will"}${clash ? ',"aim":"hinder"' : ''}},"attack":{"target":"id","weapon":"dagger","thrown":false,"maneuver":"normal","location":"torso","modifier":0,"modifierReason":"","appliedTraits":[]},"spell":{"school":"magic_fire","scale":"minor","form":"attack","area":false,"target":"id","resist":"dodge","boost":"dodge","modifier":0,"modifierReason":"","appliedTraits":[]},"move":{"to":"id"},"rest":{"kind":"short"},"item":{"id":"id"},"trade":{"buy":[{"id":"rope","qty":1}],"sell":[],"rate":1,"rateReason":""},"power":{"id":"転生技能id","target":"id","modifier":0,"modifierReason":""},"urges":[],"visibility":"all","question":"","reason":""}${retry}`;
 }
 
 // ---------- 結果の文章化 ----------
@@ -314,7 +369,7 @@ export function resultLines(rules, s, adj, res) {
   }
   for (const a of res.npcActions) {
     const name = s.scenario.npcs.find((n) => n.id === a.npc)?.name;
-    lines.push(`${name}の${a.attack}: ${a.hit ? `命中、${nameOf(s, a.target)}に${a.damage}ダメージ${a.stunned ? '（朦朧とした）' : ''}` : a.evaded ? `${nameOf(s, a.target)}の「${a.evaded}」が自動でかわした` : '当たらなかった'}`);
+    lines.push(`${name}の${a.attack}: ${a.hit ? `${a.head ? '頭に' : ''}命中、${nameOf(s, a.target)}に${a.damage}ダメージ${a.stunned ? '（朦朧とした）' : ''}` : a.evaded ? `${nameOf(s, a.target)}の「${a.evaded}」が自動でかわした` : '当たらなかった'}`);
   }
   for (const hz of res.hazards) lines.push(`${hz.text}: ${hz.success ? '切り抜けた' : '失敗した'}`);
   for (const c of res.revealed) {
@@ -363,11 +418,11 @@ ${PROSE}
 2. 本文の後に「${EFFECTS_MARK}」とだけ書いた行を置き、その次の行に、この結果によって起きた状態の変化をJSON配列で書く。なければ []。使えるのは次の形だけ。
    {"setFlag":"フラグid","value":true}（出来事でしか変わらないフラグは不可）
    {"revealClue":"この場所の手がかりid"}（判定なしで分かった手がかり）
-   {"giveItem":"アイテムid"}（その場のNPCの持ち物、または安価な一般の道具）
+   {"giveItem":"アイテムid"}（その場のNPCの持ち物、または安価な一般の道具。失くしていたゆかりの品が戻ったときも。買った品はシステムが渡すので書かない）
    {"takeItem":"PCの持ち物id"}
    {"npcAttitude":"その場のNPCのid","value":"hostile|unfriendly|neutral|favorable|friendly"}
    {"npcLeaves":"その場のNPCのid"}（立ち去った・逃げた）
-   {"money":±20以内の整数}${party ? `
+   {"money":±20以内の整数}（宿代・謝礼・拾ったお金など。品物の代金は書かない）${party ? `
    giveItem と money には "to":"PCのid" を足せる（省けば${name}が受け取る）
    {"handItem":"${name}の持ち物id","to":"PCのid"}（${name}がほかのPCに物を渡した）
    {"handMoney":銀貨の枚数,"to":"PCのid"}（${name}がほかのPCにお金を渡した）` : ''}
@@ -432,11 +487,21 @@ export function growthBonus(rules, pc) {
   return ownedEffect(rules, pc, 'growthBonus').reduce((n, { entry, eff }) => n + (eff.perLevel ? eff.value * (entry.level ?? 1) : eff.value), 0);
 }
 
-export function buildGrowthPrompt(rules, s, log) {
+/** 冒険の締めくくり：成長ポイントの提案と、次の冒険へ引き継ぐ記録を、1回でまとめて頼む。base は機械が書いた分の記録（engine/chronicle.mjs の draftRecord）。 */
+export function buildWrapPrompt(rules, s, log, base) {
   const max = rules.core.growth.perSessionMax;
-  const mine = log.flatMap((e) => (e.type === 'action' && (!isParty(s) || e.pid === s.actor) ? [{ text: e.action, result: e.resultText }]
+  const party = isParty(s);
+  const me = party ? nameOf(s, s.actor) : 'PC';
+  const known = knownTo(log, party ? s.actor : null);
+  const mine = known.flatMap((e) => (e.type === 'action' && (!party || e.pid === s.actor) ? [{ text: e.action, result: e.resultText }]
     : e.type === 'clash' ? e.parts.filter((p) => p.pid === s.actor && !p.silent).map((p) => ({ text: p.hold || p.missing ? '身を守る' : p.text, result: [p.void, p.resultText].filter(Boolean).join('。') })) : []));
-  return `TRPGのセッションが終わった。${isParty(s) ? `一行のうち、${nameOf(s)}` : 'PC'}の成長ポイントを0〜${max}で提案する。目安: 目標の達成、知恵や交渉で困難を切り抜けたこと、欠点や転生の経緯に沿ったロールプレイ、危険を冒したこと。シナリオの結末の目安は ${s.ending?.rewards?.growthHint ?? '—'}。
+  // あらすじに入っている分は短く、そのあとの出来事は詳しく渡す
+  const acts = known.filter((e) => ['action', 'clash'].includes(e.type));
+  const rest = acts.slice(Math.max(0, Math.min(acts.length - 10, s.summaryUpTo ?? 0))).slice(-24);
+  const met = metPeople(s, known).map((p) => `- ${p.name}：初めは${ATTITUDE_NAME[p.from] ?? p.from}、終わりは${p.state || (ATTITUDE_NAME[p.to] ?? p.to)}${p.relation.includes('配下') ? `（${p.relation}）` : ''}`);
+  return `TRPGのセッションが終わった。${party ? `一行のうち、${me}のために、` : ''}次の2つを書く。
+1. 成長ポイント（0〜${max}）。目安: 目標の達成、知恵や交渉で困難を切り抜けたこと、欠点や転生の経緯に沿ったロールプレイ、危険を冒したこと。シナリオの結末の目安は ${s.ending?.rewards?.growthHint ?? '—'}。
+2. 次の冒険のGMへ引き継ぐ記録。何か月かたってから別のGMが読んでも、続きを間違えずに進められるように、名前と事実をはっきり書く。下に書いてあることだけを使い、新しい出来事や人物を作らない。${me}が知り得なかったことは書かない。
 
 ## 結末
 ${s.ending?.title ?? ''}：${s.ending?.text ?? ''}
@@ -444,9 +509,20 @@ ${s.ending?.title ?? ''}：${s.ending?.text ?? ''}
 ## あらすじ
 ${s.summary || '（なし）'}
 
-## ${isParty(s) ? `${nameOf(s)}の` : ''}直近の行動
-${mine.slice(-12).map((e) => `- 「${e.text}」→ ${e.result ?? ''}`).join('\n')}
+## たどった場所
+${base.route.join(' → ') || '—'}
+
+## 会った人
+${met.join('\n') || '- なし'}
+${party ? `仲間: ${s.members.filter((id) => id !== s.actor).map((id) => nameOf(s, id)).join('、') || 'なし'}\n` : ''}
+## 終わりのほうの出来事
+${rest.map((e) => (e.type === 'clash' ? `- PC同士の対決：${clashActs(e)}\n  ${(e.narration ?? '').slice(0, 240)}` : `- ${who(e)}「${e.action ?? ''}」→ ${e.resultText ?? ''}\n  ${(e.narration ?? '').slice(0, 240)}`)).join('\n') || '- なし'}
+
+## ${party ? `${me}の` : ''}行動（成長ポイントの材料）
+${mine.slice(-14).map((e) => `- 「${e.text}」→ ${e.result ?? ''}`).join('\n') || '- なし'}
 
 ## 返答
-{"points":3,"reason":"理由を2〜3文で"} の形のJSONだけを返す。`;
+次の形のJSONオブジェクトだけを返す。文は日本語で、です・ます調にせず、ふだんの言葉で書く。
+{"points":3,"reason":"成長ポイントの理由を2〜3文で","summary":"何が起き、何を決め、どう終わったかを300〜500字で","place":"終わりにいた場所と、そのときの様子を40字以内で","people":[{"name":"人の名前","relation":"いまの関係を15字以内で（例：命の恩人、貸しがある、疑われている）","change":"この冒険で何があってそうなったかを60字以内で"}],"threads":["残っている約束・借り・謎・追っ手などを1つずつ"],"facts":["この冒険で世界に起きた、あとまで残る変化を1つずつ（例：橋が落ちた、村長が代わった）"]}
+people は関わりの深かった人を8人まで。threads と facts は5つまでで、なければ空配列。`;
 }
