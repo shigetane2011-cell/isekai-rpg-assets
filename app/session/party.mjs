@@ -44,22 +44,24 @@ function joinPanel(t, ctx) {
     const id = ch.worldId ?? 'astra';
     return id === world.id || sharedWorldId(id, t.me.id) === world.id;
   });
-  const pick = fits.find((x) => x.i === ctx.joinPick) ?? fits[0];
+  // 抜けた人が戻るときは、抜けたときのキャラクターを初めに選んでおく
+  const keyOf = (ch) => ch.id ?? '見本';
+  const pick = fits.find((x) => keyOf(x.ch) === ctx.joinPick) ?? fits.find((x) => t.leftPid && x.ch.id && x.ch.id === t.raw.pcs[t.leftPid].id) ?? fits[0];
   const issues = pick ? ctx.issues.get(pick.i) ?? [] : [];
   const claims = Object.entries(t.seats).filter(([, x]) => !x.left);
   return h('div', { class: 'sec join' },
-    h('h2', {}, 'この卓に加わる'),
+    h('h2', {}, t.leftPid ? 'もう一度加わる' : 'この卓に加わる'),
     seated.length >= max ? h('p', { class: 'hint' }, `この冒険は${max}人までです。いまは満席なので、読むことだけができます。`) : [
       fits.length ? h('div', { class: 'picks' }, fits.map(({ ch, i }) => {
         const radio = h('input', { type: 'radio', name: 'join-char', id: `join-${i}`, checked: pick.i === i });
-        radio.addEventListener('change', () => ctx.pickJoin(i));
+        radio.addEventListener('change', () => ctx.pickJoin(keyOf(ch)));
         return h('label', { class: `pick${pick.i === i ? ' selected' : ''}`, for: `join-${i}` }, thumbImg(characterArt(ch, world)),
           h('span', { class: 'pick-title' }, radio, nameOf(ch), ch._sample ? h('span', { class: 'meta' }, '見本') : null),
           h('span', { class: 'pick-desc' }, (ch.concept || '').slice(0, 60)));
       })) : h('p', { class: 'hint' }, `「${world.title}」のキャラクターが、まだ登録票にありません。`),
-      issues.length ? h('p', { class: 'pick-warn' }, `作成ルール上の問題が${issues.length}件あります（登録票で直してください）`) : null,
+      issues.length ? h('p', { class: 'pick-warn' }, `${issues[0]}${issues.length > 1 ? `（ほかに${issues.length - 1}件）` : ''}。登録票で直してください`) : null,
       h('div', { class: 'row-actions' },
-        pick ? btn('このキャラクターで加わる', () => t.join(pick.ch), 'btn primary', issues.length > 0) : null,
+        pick ? btn('このキャラクターで加わる', () => t.join(pick.ch, ctx.characters), 'btn primary', issues.length > 0 || ctx.homing) : null,
         btn('この世界のキャラクターを作る', () => ctx.createFor(world), pick ? 'btn' : 'btn primary'))],
     claims.length ? h('details', { class: 'record' }, h('summary', {}, '前に加わったのに、席が見つからないとき'),
       h('p', { class: 'hint' }, '別の端末やブラウザで開くと、別の人として扱われることがあります。自分のキャラクターを選んで名乗り直してください。'),
@@ -226,11 +228,13 @@ export function partyPanel(t, ctx) {
     h('h2', {}, '一行'),
     h('ul', { class: 'plain' }, rows),
     t.stale ? h('p', { class: 'hint' }, 'つながりが悪く、表示が古いかもしれません。') : null,
-    t.mySeat ? h('details', { class: 'record' }, h('summary', {}, 'この卓の操作'),
+    t.mySeat || host ? h('details', { class: 'record' }, h('summary', {}, 'この卓の操作'),
       h('div', { class: 'row-actions' },
-        s.status !== 'ended' ? twoStepButton('一行から抜ける', '本当に抜ける', () => t.leave(t.mySeat)) : null,
+        t.mySeat && s.status !== 'ended' ? twoStepButton('一行から抜ける', '本当に抜ける', () => t.leave(t.mySeat)) : null,
         host && s.status !== 'ended' ? seats.filter(([id]) => id !== t.mySeat).map(([id, x]) => twoStepButton(`${nameOf(x.pc)}を外す`, '本当に外す', () => t.leave(id))) : null,
-        host ? twoStepButton('卓を片づける', '本当に片づける（記録も消えます）', ctx.removeTable) : null)) : null);
+        host ? twoStepButton('卓を片づける', '本当に片づける（記録も消えます）', ctx.removeTable) : null),
+      host && t.notHome().length ? h('p', { class: 'hint', id: 'not-home' }, `${t.notHome().join('・')}は、この冒険の持ち物・お金・記録をまだ登録票に戻していません。${s.status === 'ended' ? '本人がこの卓を開くと戻ります。それまでは、片づけないでください。' : '終わる前に片づけると、戻らなくなります。'}`) : null,
+      s.status !== 'ended' ? h('p', { class: 'hint' }, '途中で抜けても、そこまでの持ち物・お金・記録は登録票に戻ります。同じキャラクターで、また加われます。') : null) : null);
 }
 
 /** 横の欄：GMを通さない、参加者どうしの相談。 */

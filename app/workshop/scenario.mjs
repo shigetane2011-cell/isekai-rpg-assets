@@ -12,7 +12,7 @@ import { buildScenarioPrompt } from './prompts.mjs';
 import { thumbImg } from '../art.mjs';
 
 const EXAMPLE = new URL('../../docs/examples/scenario-minimal.json', import.meta.url);
-const ATT = { hostile: '敵対', unfriendly: '威嚇', neutral: '中立', favorable: '好意的', friendly: '友好的' };
+const ATT = { hostile: '敵対', unfriendly: '冷たい', neutral: '中立', favorable: '好意的', friendly: '友好的' };
 
 const st = {
   ready: false, data: null, ctx: null, bgs: null, store: null, gm: null, example: null,

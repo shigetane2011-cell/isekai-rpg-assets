@@ -10,10 +10,10 @@ const TIERS = ['easy', 'average', 'hard'];
 const DERIVED = ['hp', 'mp', 'will', 'per', 'speed', 'dodge', 'str_bonus', 'parry', 'block', 'reaction', 'dr'];
 const CHECKS = ['stun', 'pain', 'awake', 'survive', 'hazard', 'urge'];
 /** 耐える判定の相手（場所の危険の kind と、特徴の against に書ける言葉）。 */
-export const PERILS = ['poison', 'disease', 'mind', 'fear', 'food', 'weather', 'cold', 'magic'];
+export const PERILS = ['poison', 'disease', 'mind', 'fear', 'food', 'weather', 'cold', 'magic', 'dark', 'footing', 'fall', 'numb'];
 const EFFECTS = ['narrative', 'situational', 'unlock', 'tag', 'skill', 'derived', 'derivedMultiplier',
   'reroll', 'resource', 'chosenSkill', 'urge', 'customSkill', 'growthBonus', 'skillCostTier', 'companion',
-  'power', 'rewind', 'evade', 'regen', 'income', 'skillFloor', 'appraise', 'check', 'restless', 'gear', 'twin'];
+  'power', 'rewind', 'evade', 'regen', 'income', 'skillFloor', 'appraise', 'check', 'restless', 'gear', 'twin', 'gmUse', 'craving', 'soften', 'sense'];
 /** 転生技能（type: power）が成功したときに起こせること。 */
 const POWER_RESULTS = ['narrate', 'slay', 'cow', 'damage', 'stun', 'create', 'mark', 'tame', 'secret', 'pact', 'scout', 'borrow', 'money', 'gacha', 'give', 'heal'];
 /** 相手がPCのときだけ起こせること（pc.onSuccess）。行動を失わせる・即死させるものは入れない。 */
@@ -72,6 +72,10 @@ function checkTraitList(list, kinds, ctx, errors) {
       if (e.type === 'unlock' && !ctx.tagSet.has(e.target) && !ctx.skillIds.has(e.target)) errors.push(`${w}: unlock の対象 "${e.target}" が未定義`);
       if (e.type === 'check' && !(CHECKS.includes(e.target) && Number.isInteger(e.value))) errors.push(`${w}: check には target（${CHECKS.join(' / ')}）と value が必要`);
       if (e.type === 'restless' && !(ATTRS.includes(e.check) && ['hp', 'mp'].includes(e.lose))) errors.push(`${w}: restless には check（能力値）と lose（hp / mp）が必要`);
+      if (e.type === 'urge' && !e.when) errors.push(`${w}: urge には when（どんなときに出るか）が必要`);
+      if (e.type === 'gmUse' && !(Number.isInteger(e.uses) && e.uses > 0 && ['scene', 'day', 'session'].includes(e.per) && e.what)) errors.push(`${w}: gmUse には uses（回数）・per（scene / day / session）・what（GMがすること）が必要`);
+      if (e.type === 'craving' && !(Number.isInteger(e.value) && e.value < 0 && Number.isInteger(e.max) && e.max > 0)) errors.push(`${w}: craving には value（負の数）と max（何段階まで悪くなるか）が必要`);
+      if (e.type === 'soften' && !e.against?.length) errors.push(`${w}: soften には against（どんな危険を軽くするか）が必要`);
       if (e.type === 'situational' && !e.applies) errors.push(`${w}: situational には applies（適用条件）が必要`);
       for (const k of e.against ?? []) if (!PERILS.includes(k)) errors.push(`${w}: against "${k}" が不正（${PERILS.join(' / ')}）`);
       if (e.type === 'twin' && !Number.isInteger(e.parry)) errors.push(`${w}: twin には parry（受けの修正）が必要`);
@@ -150,7 +154,7 @@ function checkReincarnationList(data, errors) {
 
 /** 装備の項目として書けるもの。書き間違いは、効き目のないまま気づかれないので、ここで止める。 */
 const EQUIP_KEYS = ['id', 'name', 'kind', 'group', 'era', 'price', 'notes', 'skill', 'damage', 'hands', 'minSt', 'reach', 'ranged', 'throwSkill', 'reload', 'parry', 'pierce', 'dr', 'location',
-  'dodgePenalty', 'stealthPenalty', 'blockBonus', 'dodgeBonus', 'bonus', 'mods', 'expend', 'tool', 'effect', 'uses', 'summonOnly', 'signature', 'cursed', 'curse', 'description'];
+  'dodgePenalty', 'stealthPenalty', 'blockBonus', 'dodgeBonus', 'bonus', 'mods', 'expend', 'tool', 'effect', 'uses', 'summonOnly', 'signature', 'cursed', 'curse', 'worn', 'modern', 'shop', 'description'];
 
 function checkEquipment(list, skillIds, ids, bandIds, errors, rule = {}) {
   const int = (v) => Number.isInteger(v);
@@ -174,6 +178,9 @@ function checkEquipment(list, skillIds, ids, bandIds, errors, rule = {}) {
     if (e.price !== undefined && !(int(e.price) && e.price >= 0)) errors.push(`${w}: price は0以上の整数`);
     for (const k of ['minSt', 'reload', 'pierce', 'uses']) if (e[k] !== undefined && !(int(e[k]) && e[k] > 0)) errors.push(`${w}: ${k} は1以上の整数`);
     if (e.parry !== undefined && !(int(e.parry) && Math.abs(e.parry) <= 2)) errors.push(`${w}: parry は−2〜+2`);
+    if (e.worn !== undefined && !(e.worn === true && e.kind === 'weapon')) errors.push(`${w}: worn（手にはめる武器）は、武器に true とだけ書く`);
+    if (e.shop !== undefined && e.shop !== false) errors.push(`${w}: shop は false（店に並ばない）だけ`);
+    for (const k of Object.keys(e.modern ?? {})) if (!['name', 'notes', 'shop'].includes(k)) errors.push(`${w}: modern の "${k}" は使えない（name / notes / shop だけ）`);
     if (e.hands !== undefined && ![1, 2].includes(e.hands)) errors.push(`${w}: hands は1か2`);
     if (e.bonus !== undefined && !Array.isArray(e.bonus)) errors.push(`${w}: bonus は配列`);
     for (const b of Array.isArray(e.bonus) ? e.bonus : []) {
@@ -183,6 +190,7 @@ function checkEquipment(list, skillIds, ids, bandIds, errors, rule = {}) {
       if (b.skill && b.value > 2) errors.push(`${w}: いつも付く bonus は+2まで`);
       if (b.skill && isExpendable(e)) errors.push(`${w}: 使うとなくなる品の bonus は when（場面に合えば付く形）で書く`);
       for (const k of b.against ?? []) if (!PERILS.includes(k)) errors.push(`${w}: bonus の against "${k}" が不正`);
+      if (b.carried !== undefined && !(b.carried === true && b.when)) errors.push(`${w}: bonus の carried（手に持っていなくても効く）は true だけで、when と一緒に書く`);
     }
     for (const [k, v] of Object.entries(e.mods ?? {})) if (!GEAR_MODS.includes(k) || !int(v)) errors.push(`${w}: mods の "${k}" が不正`);
     for (const k of ['heal', 'mp']) if (e.effect?.[k]) diceOk(e.effect[k], w, errors);
@@ -245,6 +253,10 @@ export function checkRuleData(data, backgrounds) {
   for (const e of data.equipment.equipment) if (!e.group && e.id !== 'unarmed') errors.push(`装備 ${e.id}: 分類（group）がない`);
   for (const [id, t] of Object.entries(data.equipment.tools ?? {})) for (const x of t.skills) if (!ctx.skillIds.has(x)) errors.push(`道具 ${id}: 技能 "${x}" が未定義`);
   ctx.kitIds = checkKits(data, errors);
+  // 「〜への抵抗」「〜に耐える」と書いた効き目は、against がないとコードが振る判定（毒・恐怖・場所の危険）に届かない
+  const resists = /抵抗|耐える|恐怖/;
+  for (const t of [...data.traits.traits, ...data.reincarnation.reincarnation]) for (const e of t.effects ?? []) if (e.type === 'situational' && resists.test(e.applies ?? '') && !e.against) errors.push(`${t.id}: 「${e.applies}」に against（${PERILS.join(' / ')}）がない`);
+  for (const e of data.equipment.equipment) if (!isExpendable(e)) for (const b of e.bonus ?? []) if (resists.test(b.when ?? '') && !b.against) errors.push(`装備 ${e.id}: 「${b.when}」に against がない`);
 
   const selectable = data.traits.traits.filter((t) => !t.grantedBy);
   const adv = selectable.filter((t) => t.kind === 'advantage').length;

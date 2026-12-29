@@ -1,4 +1,4 @@
-// 登録票の「装備」の欄：お金、特徴で持つ品、初期セット、持っている品、店の品。
+// 登録票の「持ち物」の欄：お金、特徴で持つ品（ゆかりの品と呪われた品）、初期セット、持っている品、店の品。
 // 値段も効き目も engine/gear.mjs が計算する。ctx は登録票の側の値と操作（main.mjs の gearCtx）。
 import { h } from '../dom.mjs';
 import { skillValue, skillDef, traitCost } from '../../engine/points.mjs';
@@ -20,15 +20,15 @@ function relicRows(ctx) {
   const rows = (ch.traits ?? []).map((t) => ({ t, def: rules.traits.get(t.id), item: rules.equipment.get(relicItem(rules.traits.get(t.id), t)) })).filter((x) => x.item);
   if (!rows.length) return null;
   const lost = lostRelics(rules, ch).map((x) => x.trait.id);
-  return [h('h3', {}, '特徴で持っている品'), h('div', { class: 'list' }, rows.map(({ t, def, item }) => {
+  return [h('h3', {}, 'ゆかりの品と呪われた品'), h('div', { class: 'list' }, rows.map(({ t, def, item }) => {
     const gone = lost.includes(t.id);
     const back = traitCost(def, t);
     const btn = gone ? h('button', { type: 'button', class: 'btn small', id: `give-up-${t.id}` }, 'あきらめて手放す') : null;
-    btn?.addEventListener('click', () => twoStep(`give-up-${t.id}`, btn, 'あきらめて手放す', `本当に手放す（${back}pt戻る）`, () => {
+    btn?.addEventListener('click', () => twoStep(`give-up-${t.id}`, btn, 'あきらめて手放す', `本当に手放す（${back}ポイント戻る）`, () => {
       ch.traits = ch.traits.filter((x) => x !== t);
       ch.gaveUp = [...(ch.gaveUp ?? []), t.id];
       commit();
-      note(`「${item.name}」をあきらめました。${back}ポイントがほかのことに使えます。この品を、もう一度取ることはできません。`);
+      note(`「${item.name}」をあきらめました。${back}ポイントを、ほかのことに使えます。この品を、もう一度取ることはできません。`);
     }));
     return h('div', { class: `item owned reinc${gone ? ' locked' : ''}`, 'data-relic': item.id },
       h('div', { class: 'title' }, item.name, h('span', { class: 'meta' }, `${def.kind === 'disadvantage' ? '欠点' : '特徴'}「${def.name}」`), gone ? h('span', { class: 'pill bad' }, '失くしている') : item.cursed ? h('span', { class: 'pill bad' }, '呪われている') : null),
@@ -42,20 +42,20 @@ function kitCards(ctx) {
   const { rules, ch, world, ui, twoStep, commit, renderPanel, jobKit, note } = ctx;
   if (ch.purse !== undefined || !(rules.kits ?? []).length) return null;
   const list = kitsFor(rules, ch, jobKit);
-  const best = list[0].score;
+  const best = Math.max(0, ...list.filter((x) => x.kit.id !== jobKit).map((x) => x.score));
   const shown = ui.allKits ? list : list.slice(0, 4);
   const now = ch.autoGear && isAutoGear(ch) ? ch.kit : null;
   return [h('h3', {}, '初期セット'),
-    h('p', { class: 'hint' }, '職業ごとに、最初に要る物をまとめました。武器は、習得した技能と筋力に合う物に替わります。選んだあとで足したり減らしたりもできます。'),
+    h('p', { class: 'hint' }, '職業ごとに、最初に要る物をまとめました。武器は、習得した技能と筋力に合い、お金の足りる物が店にあれば、それに替わります。選んだあとで足したり減らしたりもできます。'),
     h('div', { class: 'kits' }, shown.map(({ kit, items, left, cost, score }) => {
       const label = now === kit.id ? '入れ直す' : 'このセットにする';
-      const btn = h('button', { type: 'button', class: `btn small${now === kit.id ? '' : ' primary'}`, id: `kit-${kit.id}` }, label);
+      const btn = h('button', { type: 'button', class: `btn small${now === kit.id ? '' : ' primary'}`, id: `kit-${kit.id}`, disabled: !items.length }, label);
       const put = () => { const out = takeKit(rules, ch, kit); ch.kit = kit.id; commit(); note(`初期セット「${kit.name}」を持ち物に入れました。${out.length ? `お金が足りないので、${out.map((id) => rules.equipment.get(id).name).join('、')}は外しました。` : ''}`); };
       btn.addEventListener('click', () => { if (isAutoGear(ch)) put(); else twoStep(`kit-${kit.id}`, btn, label, 'いまの持ち物と入れ替える', put); });
       return h('article', { class: `kit${now === kit.id ? ' selected' : ''}` },
-        h('h4', {}, kit.name, best > 0 && score === best ? h('span', { class: 'pill good' }, 'いまの技能に合う') : null, now === kit.id ? h('span', { class: 'pill' }, '選択中') : null),
+        h('h4', {}, kit.name, kit.id === jobKit ? h('span', { class: 'pill good' }, '引いた境遇に合う') : best > 0 && score === best ? h('span', { class: 'pill good' }, 'いまの技能に合う') : null, now === kit.id ? h('span', { class: 'pill' }, '選択中') : null),
         h('p', { class: 'desc' }, kit.note),
-        h('p', {}, items.map((x) => itemName(rules, x)).join('、')),
+        h('p', {}, items.map((x) => itemName(rules, x)).join('、') || 'いまの所持金では、どれも買えません'),
         left.length ? h('p', { class: 'hint' }, `お金が足りないので外れる物：${left.map((id) => rules.equipment.get(id).name).join('、')}`) : null,
         h('div', { class: 'kit-foot' }, h('span', { class: 'meta num' }, coins(world, cost)), btn));
     })),
@@ -89,7 +89,7 @@ function row(ctx, def, shop = false) {
   if (!shop && entry && WEARABLE.includes(def.kind)) {
     const cb = h('input', { type: 'checkbox', id: `eq-${def.id}`, checked: !!entry.equipped });
     cb.addEventListener('change', () => { const why = cb.checked ? wear(rules, ch, def.id) : takeOff(rules, ch, def.id); commit(); if (why) note(why, true); });
-    equip = h('label', { class: 'check', for: `eq-${def.id}` }, cb, def.kind === 'weapon' ? '手に持つ' : '身に着ける');
+    equip = h('label', { class: 'check', for: `eq-${def.id}` }, cb, def.kind === 'weapon' && !def.worn ? '手に持つ' : '身に着ける');
   }
   const learn = def.skill && skillDef(rules, ch, def.skill);
   const locked = learn && skillValue(rules, ch, def.skill) === null;
@@ -97,7 +97,8 @@ function row(ctx, def, shop = false) {
   return h('div', { class: `item${qty ? ' owned' : ''}`, 'data-item': def.id },
     h('div', { class: 'title' }, def.name, def.price ? h('span', { class: 'cost' }, coins(world, def.price)) : null,
       locked ? h('span', { class: 'meta' }, `技能「${learn.name}」を習得しないと扱えない`) : null,
-      weak ? h('span', { class: 'meta' }, `筋力が${def.minSt - ch.attributes.st}足りない${def.kind === 'armor' ? '' : `（命中−${def.minSt - ch.attributes.st}）`}`) : null),
+      def.foreign ? h('span', { class: 'meta' }, 'この世界では売っていない品') : null,
+      weak ? h('span', { class: 'meta' }, `筋力が${def.minSt - ch.attributes.st}足りない（${{ weapon: '命中', shield: '回避・盾防御' }[def.kind] ?? '回避'}−${def.minSt - ch.attributes.st}）`) : null),
     h('div', { class: 'controls' }, equip, isGoods(def) || qty ? stepper(`${shop ? 's' : 'q'}-${def.id}`, qty, 0, isGoods(def) ? 99 : qty, setQty, `${def.name}の数`) : null),
     describe(rules, def),
     !shop && learn && qty ? h('div', { class: 'sub-controls' }, skillLink(ctx, def.skill)) : null);
@@ -131,7 +132,7 @@ export function gearPanel(ctx) {
       h('div', { class: 'controls' }, h('button', { type: 'button', class: 'btn small', onclick: () => { ch.equipment = ch.equipment.filter((x) => x !== e); commit(); } }, '持ち物から外す')),
       h('p', { class: 'desc' }, '冒険には持っていけません。元の世界に戻すと、また使えます。'))))
       : h('p', { class: 'empty' }, 'まだ何も持っていません'),
-    ch.keepsakes?.length ? h('p', { class: 'hint' }, `思い出の品（数値の効き目はありません）：${ch.keepsakes.join('、')}`) : null,
+    ch.keepsakes?.length ? h('p', { class: 'hint' }, `思い出の品（数値の効き目はありません）：${ch.keepsakes.map((k) => k.name).join('、')}`) : null,
     h('h3', {}, '店の品'),
     h('div', { class: 'filters' }, [...groups, ['all', 'すべて', goods.length]].map(([id, name, n]) => h('button', { type: 'button', class: 'filter', 'data-gear': id, 'aria-pressed': String(ui.gearGroup === id), onclick: () => { ui.gearGroup = id; ui.gearQuery = ''; renderPanel(); } }, `${name} ${n}`)), search),
     shop,

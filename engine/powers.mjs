@@ -2,7 +2,7 @@
 // 使った回数、残っている反動（印）、借りた技能は pc.state に置き、ここの関数だけが書き換える。
 // AIは「どの技能を使ったか」を答えるだけで、残り回数も代償もここで確かめる。ブラウザ・Node 両対応の純粋なES module。
 
-import { activeGear, isExpendable } from './gear.mjs';
+import { activeGear, isExpendable, coins } from './gear.mjs';
 
 /** キャラクターが持つ特徴・転生技能のうち、指定の種類の効果を持つもの。 */
 export function ownedEffect(rules, pc, type) {
@@ -29,6 +29,9 @@ export function resistBonus(rules, pc, kinds = []) {
     .reduce((n, { def, entry, eff }) => n + eff.value * (eff.perLevel ? entry.level ?? def.minLevel ?? 1 : 1), 0) + Math.max(0, ...items);
 }
 
+/** 落下などの傷を軽くする特徴（身軽）を持つか。kinds は、その危険の種類。 */
+export const softens = (rules, pc, kinds = []) => ownedEffect(rules, pc, 'soften').some(({ eff }) => eff.against.some((k) => kinds.includes(k)));
+
 /** 1つの冒険での残り回数。回数の決まりがなければ null。 */
 export function usesLeft(pc, id, eff) {
   if (!eff.uses) return null;
@@ -44,32 +47,64 @@ export function powersOf(rules, pc) {
   return ownedEffect(rules, pc, 'power').map(({ def, eff }) => ({ id: def.id, name: def.name, def, eff, left: usesLeft(pc, def.id, eff) }));
 }
 
+// ---------- GMが使う、回数のある特徴 ----------
+// 直感・神の加護・不運のように、効き目はGMの描写で出るが、回数に決まりがあるもの。裁定の used に id が来たら数える。
+
+const PER = { scene: 'この場面', day: '今日', session: 'この冒険' };
+/** 回数のある特徴の一覧 [{ id, name, what, left, span }]。 */
+export function gmUses(rules, pc) {
+  return ownedEffect(rules, pc, 'gmUse').map(({ def, eff }) => ({ id: def.id, name: def.name, what: eff.what, span: PER[eff.per], per: eff.per, left: Math.max(0, eff.uses - (pc.state?.used?.[`gm:${def.id}`] ?? 0)) }));
+}
+/** 場面が変わった・一晩たったときに、使った回数を戻す。 */
+export function renewGmUses(rules, pc, spans) {
+  for (const x of gmUses(rules, pc)) if (spans.includes(x.per) && pc.state.used?.[`gm:${x.id}`]) pc.state.used = { ...pc.state.used, [`gm:${x.id}`]: 0 };
+}
+
+/** 断っている物（依存症）。断って一晩たつごとに行動の判定が−1、最大で−3。使えば元に戻り、その晩は数えない。 */
+const cravingName = (def, entry) => `${entry.detail || def.name}を断っている`;
+export function crave(rules, pc) {
+  if (pc.state.satisfied) { delete pc.state.satisfied; return; }
+  for (const { def, entry, eff } of ownedEffect(rules, pc, 'craving')) {
+    const name = cravingName(def, entry);
+    const n = Math.min(eff.max, 1 - ((pc.state.marks ?? []).find((m) => m.name === name)?.mods.roll ?? 0));
+    addMark(pc, { name, until: 'use', mods: { roll: -n } });
+  }
+}
+/** 断っていた物を使った。消えた印の名前を返す。 */
+export function satisfy(rules, pc) {
+  const names = ownedEffect(rules, pc, 'craving').map(({ def, entry }) => cravingName(def, entry)).filter((n) => (pc.state.marks ?? []).some((m) => m.name === n));
+  pc.state.marks = (pc.state.marks ?? []).filter((m) => !names.includes(m.name));
+  pc.state.satisfied = true;
+  return names;
+}
+
 /** 代償と回数を短い文にする。 */
-export function costLine(eff) {
-  return [eff.uses ? `1つの冒険で${eff.uses}回` : null, eff.mp ? `MP${eff.mp}` : null, eff.hp ? `HP${eff.hp}` : null, eff.money ? `銀貨${eff.money}枚` : null].filter(Boolean).join('・');
+export function costLine(eff, world) {
+  return [eff.uses ? `1つの冒険で${eff.uses}回` : null, eff.mp ? `MP${eff.mp}` : null, eff.hp ? `HP${eff.hp}` : null, eff.money ? coins(world, eff.money) : null].filter(Boolean).join('・');
 }
 
 /** 使えない理由。使えるなら null。extraMp は同じ行動で使う魔法のMP。 */
-export function whyNot(pc, p, extraMp = 0) {
+export function whyNot(pc, p, extraMp = 0, world = null) {
   const { eff } = p;
   if (p.left === 0) return `「${p.name}」はこの冒険ではもう使えない`;
   if ((eff.mp ?? 0) + extraMp > pc.state.mp) return `「${p.name}」を使うMPが足りない（必要 ${(eff.mp ?? 0) + extraMp}、残り ${pc.state.mp}）`;
   if (eff.hp && pc.state.hp <= eff.hp) return `「${p.name}」の代償に体が耐えられない（HPが${eff.hp}より多く必要）`;
-  if (eff.money && (pc.money ?? 0) < eff.money) return `「${p.name}」に使う銀貨が足りない（必要 ${eff.money}）`;
+  if (eff.money && (pc.money ?? 0) < eff.money) return `「${p.name}」に使うお金が足りない（${coins(world, eff.money)}要る）`;
   return null;
 }
 
 /** 代償を払い、回数を数える。 */
-export function pay(pc, p, res) {
+export function pay(pc, p, res, world = null) {
   const { eff } = p;
   if (eff.uses) markUsed(pc, p.id);
   if (eff.mp) { pc.state.mp -= eff.mp; res.mpChanges.push({ who: 'pc', delta: -eff.mp }); }
   if (eff.hp) { pc.state.hp -= eff.hp; res.hpChanges.push({ who: 'pc', delta: -eff.hp, why: `${p.name}の代償` }); }
-  if (eff.money) { pc.money -= eff.money; res.notes.push(`銀貨${eff.money}枚を払った`); }
+  if (eff.money) { pc.money -= eff.money; res.notes.push(`${coins(world, eff.money)}を払った`); }
 }
 
 // ---------- 印（反動や一時的な強化） ----------
-// { name, until: 'next' | 'rounds' | 'night' | 'session', left, mods: { roll, will, ... } }
+// { name, until: 'next' | 'rounds' | 'night' | 'session' | 'use', left, mods: { roll, will, ... } }
+// use は、断っている物を使うまで残る印（依存症）。
 // roll は自分の行動の判定に、ほかは同じ名前の派生値に足す（engine/points.mjs が読む）。
 
 export function addMark(pc, { name, until, rounds, mods }) {
@@ -102,9 +137,9 @@ export function passNight(rules, pc) {
 
 /** 印を1行の文にする。 */
 export function markLine(m) {
-  const NAME = { roll: '行動の判定', will: '意志', per: '知覚', str_bonus: '近接ダメージ', dodge: '回避', parry: '受け', block: '盾防御', dr: '防護点', reaction: '反応', aim: '次の射撃' };
-  const mods = Object.entries(m.mods ?? {}).map(([k, v]) => `${NAME[k] ?? k}${v > 0 ? '+' : ''}${v}`).join('・');
-  const span = m.until === 'night' ? '一晩たつまで' : m.until === 'session' ? 'この冒険が終わるまで' : `あと${m.left}回の行動`;
+  const NAME = { roll: '行動の判定', will: '意志', per: '知覚', str_bonus: '近接ダメージ', dodge: '回避', parry: '受け', block: '盾防御', dr: '防護点', reaction: '人づきあいの判定', aim: '次の射撃' };
+  const mods = Object.entries(m.mods ?? {}).map(([k, v]) => `${NAME[k] ?? k}${v > 0 ? '+' : '−'}${Math.abs(v)}`).join('・');
+  const span = m.until === 'night' ? '一晩たつまで' : m.until === 'session' ? 'この冒険が終わるまで' : m.until === 'use' ? '次に使うまで' : `あと${m.left}回の行動`;
   return `${m.name}（${[mods, span].filter(Boolean).join('、')}）`;
 }
 

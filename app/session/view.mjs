@@ -3,14 +3,21 @@
 // （シナリオを作った人が開いても同じ。中身を確かめるのは工房の「制作者として」の表示）。
 // 描く前に useView で「いまの状態・ルール・自分のPC」を渡しておく。
 import { h } from '../dom.mjs';
-import { ownedEffect, usesLeft, costLine } from '../../engine/powers.mjs';
+import { ownedEffect, usesLeft, costLine, gmUses } from '../../engine/powers.mjs';
+import { coins, silverNote } from '../../engine/gear.mjs';
+import { wornText } from '../../engine/resolve.mjs';
 
 const none = { me: null, onReveal: null, onDuel: null, onAudit: null };
 const view = { s: null, rules: null, ...none };
 export const useView = (v) => Object.assign(view, none, v);
 
 const ATTR = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
-export const ATTITUDE = { hostile: ['敵対', 'bad'], unfriendly: ['威嚇', 'warn'], neutral: ['中立', ''], favorable: ['好意的', 'good'], friendly: ['友好的', 'good'] };
+const signed = (n) => (n < 0 ? `−${-n}` : `+${n}`);
+/** 1人用の判定の記録にある「PC」を「あなた」にする（GMに渡す文と同じものを使っているため）。 */
+const toYou = (e, text) => (e.who ? text : String(text ?? '').replace(/[A-Za-z]PC|PC(?=[のにはがをだ])/g, (m) => (m === 'PC' ? 'あなた' : m)));
+export const ATTITUDE = { hostile: ['敵対', 'bad'], unfriendly: ['冷たい', 'warn'], neutral: ['中立', ''], favorable: ['好意的', 'good'], friendly: ['友好的', 'good'] };
+/** 態度の札の文。魔物の unfriendly は、近づけば襲ってくる手前の構え。 */
+export const attitudeName = (def, value) => (def?.kind === 'monster' && value === 'unfriendly' ? '警戒している' : ATTITUDE[value]?.[0] ?? value);
 
 
 /** サイコロの目。1〜6を点の並びで描く。 */
@@ -25,18 +32,21 @@ export function rollChips(rolls) {
     h('b', { class: 'roll-out' }, r.forced ? '成功に変えた' : r.critical === 'success' ? '決定的成功' : r.critical === 'failure' ? '致命的失敗' : r.success ? '成功' : '失敗'))));
 }
 
-const AIM = { hinder: '勝てば体勢を崩す', stop: '勝てば相手の行動を止める', take: '勝てば奪う', escape: '勝てば争いから身を引く' };
+const AIM = { hinder: '勝てば体勢を崩す', stop: '勝てば相手の行動を止める', draw: '勝てば注意を引きつける', take: '勝てば奪う', escape: '勝てば争いから身を引く' };
 
 export function adjLine(adj) {
   if (!adj) return null;
   if (['refuse', 'ooc'].includes(adj.kind)) return h('p', { class: 'adj' }, `GMの裁定：できない（${adj.reason || adj.question || '理由なし'}）`);
   const parts = [];
   const foe = [adj.attack?.target, adj.check?.opponent?.npc, adj.spell?.target, adj.power?.target, ...(adj.power?.targets ?? [])].filter((id) => view.s.pcs?.[id]).map((id) => view.s.pcs[id].name || '名前なし');
+  const npcName = (id) => view.s.scenario.npcs.find((n) => n.id === id)?.name;
+  const mod = (x) => (x.modifier ? `修正 ${signed(x.modifier)}` : null);
+  const whom = (id) => npcName(id) ?? (view.s.pcs?.[id] ? view.s.pcs[id].name || '名前なし' : null);
   const name = (id) => view.rules.skills.get(id)?.name ?? ATTR[id] ?? id;
   const used = (list) => (list ?? []).map((id) => id.split('#')[0]).map((id) => view.rules.traits.get(id)?.name ?? view.rules.reincarnation.get(id)?.name ?? view.rules.equipment.get(id)?.name).filter(Boolean).map((n) => `「${n}」`).join('');
-  if (adj.check) parts.push(`${name(adj.check.skill)}で判定`, adj.check.modifier ? `修正 ${adj.check.modifier > 0 ? '+' : ''}${adj.check.modifier}` : '修正なし', adj.check.modifierReason, used(adj.check.appliedTraits), adj.check.patient ? `${view.s.pcs?.[adj.check.patient]?.name ?? '自分'}の手当て` : null);
-  if (adj.attack) parts.push(`${view.rules.equipment.get(adj.attack.weapon)?.name}${adj.attack.thrown ? 'を投げる' : 'で攻撃'}`, adj.attack.modifier ? `修正 ${adj.attack.modifier > 0 ? '+' : ''}${adj.attack.modifier}` : null, adj.attack.modifierReason, used(adj.attack.appliedTraits));
-  if (adj.spell) parts.push(`${name(adj.spell.school)}（${view.rules.core.magic.scales.find((x) => x.id === adj.spell.scale)?.name}）`, adj.spell.modifierReason, used(adj.spell.appliedTraits));
+  if (adj.check) parts.push(`${name(adj.check.skill)}で判定`, mod(adj.check) ?? '修正なし', adj.check.modifierReason, used(adj.check.appliedTraits), adj.check.patient ? `${whom(adj.check.patient) ?? '自分'}の手当て` : null);
+  if (adj.attack) parts.push(`${view.rules.equipment.get(adj.attack.weapon)?.name}${adj.attack.thrown ? 'を投げる' : 'で攻撃'}`, mod(adj.attack), adj.attack.modifierReason, used(adj.attack.appliedTraits));
+  if (adj.spell) parts.push(`${name(adj.spell.school)}（${view.rules.core.magic.scales.find((x) => x.id === adj.spell.scale)?.name}）`, mod(adj.spell), adj.spell.modifierReason, used(adj.spell.appliedTraits));
   if (adj.stance) parts.push(adj.stance === 'defend' ? '守りに徹する' : '狙いをつける');
   if (adj.attack?.maneuver?.startsWith('all_out')) parts.push('捨て身の攻撃（直後は防げない）');
   if (['vitals', 'head', 'limb'].includes(adj.attack?.location)) parts.push(`${view.rules.core.combat.hitLocations.find((x) => x.id === adj.attack.location).name}を狙う`);
@@ -45,14 +55,15 @@ export function adjLine(adj) {
   if (adj.power) {
     const def = view.rules.reincarnation.get(adj.power.id);
     parts.unshift(`「${def?.name}」を使う`);
-    if (adj.power.modifier) parts.push(`修正 ${adj.power.modifier > 0 ? '+' : ''}${adj.power.modifier}`, adj.power.modifierReason);
+    if (adj.power.modifier) parts.push(mod(adj.power), adj.power.modifierReason);
   }
   if (foe.length) parts.push(`相手は${[...new Set(foe)].join('と')}`);
   if (AIM[adj.check?.aim]) parts.push(AIM[adj.check.aim]);
   if (adj.kind === 'move') parts.push('移動');
   if (adj.kind === 'rest') parts.push(adj.rest?.kind === 'night' ? '一晩休む' : '少し休む');
-  if (adj.kind === 'use_item') parts.push(`${view.rules.equipment.get(adj.item?.id)?.name}を使う`);
-  if (adj.kind === 'trade') parts.push('売り買い', adj.trade.rate !== 1 ? `代金${Math.round(adj.trade.rate * 100)}%` : null, adj.trade.reason);
+  if (adj.kind === 'use_item') parts.push(`${whom(adj.item?.npc ?? adj.item?.target) ? `${whom(adj.item.npc ?? adj.item.target)}に` : ''}${view.rules.equipment.get(adj.item?.id)?.name}を使う`);
+  if (adj.used?.length) parts.push(`${used(adj.used)}の力がはたらく`);
+  if (adj.kind === 'trade') parts.push('売り買い', adj.trade.rate !== 1 ? `代金は${Math.round(Math.abs(adj.trade.rate - 1) * 100) / 10}割${adj.trade.rate < 1 ? '引き' : '増し'}` : null, adj.trade.reason);
   return h('p', { class: 'adj' }, `GMの裁定：${parts.filter(Boolean).join('・')}`);
 }
 
@@ -84,7 +95,7 @@ function buildEntry(e) {
   if (e.type === 'pass') {
     return h('article', { class: 'entry system' }, h('p', {}, e.narration),
       e.rolls?.length ? rollChips(e.rolls) : null,
-      e.resultText ? h('p', { class: 'after' }, e.resultText) : null);
+      e.resultText ? h('p', { class: 'after' }, toYou(e, e.resultText)) : null);
   }
   if (e.type === 'clash') return clashEntry(e);
   if (e.type === 'duel-ask') return duelAsk(e);
@@ -101,7 +112,7 @@ function buildEntry(e) {
     e.rolls?.length ? rollChips(e.rolls) : null,
     h('div', { class: 'narration' }, paragraphs(e.narration)),
     h('details', { class: 'record' }, h('summary', {}, '判定の記録'),
-      h('p', {}, e.resultText ?? ''),
+      h('p', {}, toYou(e, e.resultText ?? '')),
       changesLine(e.effects)));
 }
 
@@ -143,16 +154,16 @@ function clashEntry(e) {
     clashBody(e),
     e.ended ? h('p', { class: 'clash-end' }, ENDED[e.ended]) : null,
     h('details', { class: 'record' }, h('summary', {}, '判定の記録'),
-      e.parts.filter((p) => p.resultText || p.again).map((p) => h('p', {}, h('b', {}, `${p.silent ? '巡の終わり' : p.who}　`), p.resultText, p.again ? `（異議：${p.again.map((x) => e.parts.find((q) => q.pid === x.by)?.who).join('・')}。最初の裁定は ${mod(p.first)}、裁定し直しは ${p.again.map((x) => mod(x.adj)).join('、')}）` : null)),
+      e.parts.filter((p) => p.resultText || p.again).map((p) => h('p', {}, h('b', {}, `${p.silent ? '巡の終わり' : p.who}　`), p.resultText, p.again ? `（異議：${p.again.map((x) => e.parts.find((q) => q.pid === x.by)?.who).join('・')}。最初の裁定は ${ruling(p.first)}、裁定し直しは ${p.again.map((x) => ruling(x.adj)).join('、')}）` : null)),
       changesLine(e.effects),
       h('div', { class: 'row-actions' }, check), line));
 }
 /** 裁定の技能と修正値を短く。 */
-function mod(adj) {
+function ruling(adj) {
   const r = adj.check ?? adj.attack ?? adj.spell ?? adj.power ?? {};
   const skill = r.skill ?? r.school ?? r.weapon;
   const label = view.rules.skills.get(skill)?.name ?? view.rules.equipment.get(skill)?.name ?? ATTR[skill] ?? '';
-  return `${label}${r.modifier > 0 ? '+' : ''}${r.modifier ?? 0}`;
+  return `${label}${r.modifier ? signed(r.modifier) : '（修正なし）'}`;
 }
 
 /** 起きた変化のうち、PCに分かるもの。 */
@@ -165,13 +176,14 @@ function changesLine(effects) {
 function effectText(e) {
   if ('revealClue' in e) return '手がかりを得た';
   const to = e.to ? `${view.s.pcs?.[e.to]?.name ?? e.to}が` : '';
-  if ('giveItem' in e) return `${to}${view.rules.equipment.get(e.giveItem)?.name ?? e.giveItem}を得た`;
+  if ('giveItem' in e) return `${to}${view.rules.equipment.get(e.giveItem)?.name ?? e.giveItem}を${e.back ? '取り戻した' : `手に入れた${e.worn ? `（${wornText(view.rules.equipment.get(e.giveItem))}）` : ''}`}`;
   if ('handItem' in e) return `${view.rules.equipment.get(e.handItem)?.name ?? e.handItem}を${view.s.pcs?.[e.to]?.name ?? e.to}に渡した`;
-  if ('handMoney' in e) return `銀貨${e.handMoney}枚を${view.s.pcs?.[e.to]?.name ?? e.to}に渡した`;
+  if ('handMoney' in e) return `${coins(view.s.world, e.handMoney)}を${view.s.pcs?.[e.to]?.name ?? e.to}に渡した`;
   if ('takeItem' in e) return `${view.rules.equipment.get(e.takeItem)?.name ?? e.takeItem}を失った`;
-  if ('npcAttitude' in e) return `${view.s.scenario.npcs.find((n) => n.id === e.npcAttitude)?.name}の態度：${ATTITUDE[e.value]?.[0] ?? e.value}`;
+  const npc = (id) => view.s.scenario.npcs.find((n) => n.id === id);
+  if ('npcAttitude' in e) return `${npc(e.npcAttitude)?.name}の態度：${attitudeName(npc(e.npcAttitude), e.value)}`;
   if ('npcLeaves' in e) return `${view.s.scenario.npcs.find((n) => n.id === e.npcLeaves)?.name}が去った`;
-  if ('money' in e) return `${to ? `${to.slice(0, -1)}の` : ''}所持金 ${e.money > 0 ? '+' : ''}${e.money}`;
+  if ('money' in e) return `${to}${coins(view.s.world, Math.abs(e.money))}を${e.money > 0 ? '受け取った' : '払った'}`;
   return '';
 }
 
@@ -183,13 +195,14 @@ export function powerRows() {
     if (!def) return null;
     const limited = ['power', 'reroll', 'evade', 'rewind'].flatMap((t) => ownedEffect(view.rules, { reincarnation: [e] }, t))[0]?.eff;
     const left = limited ? usesLeft(pc, e.id, limited) : null;
-    const cost = limited ? costLine({ ...limited, uses: null }) : '';
+    const cost = limited ? costLine({ ...limited, uses: null }, view.s.world) : '';
     return h('li', { class: left === 0 ? 'closed' : '' }, h('details', {},
       h('summary', {}, def.name, left !== null ? h('span', { class: `pill ${left ? 'good' : ''}` }, `残り${left}回`) : null, cost ? h('span', { class: 'meta' }, cost) : null),
-      h('p', { class: 'hint' }, def.description)));
+      h('p', { class: 'hint' }, def.description, silverNote(view.s.world, def.description))));
   }).filter(Boolean);
   const luck = ownedEffect(view.rules, { traits: pc.traits }, 'reroll').map(({ def, eff }) => h('li', {}, def.name, ' ', h('span', { class: `pill ${usesLeft(pc, def.id, eff) ? 'good' : ''}` }, `残り${usesLeft(pc, def.id, eff)}回`)));
-  return [...rows, ...luck];
+  const by = gmUses(view.rules, pc).map((x) => h('li', {}, x.name, ' ', h('span', { class: `pill ${x.left ? 'good' : ''}` }, `${x.span}は残り${x.left}回`)));
+  return [...rows, ...luck, ...by];
 }
 
 export function bar(label, cur, max, cls) {

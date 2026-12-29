@@ -17,7 +17,9 @@ export function recordView(r) {
     part('関わった人', r.people?.length ? list(r.people.map((p) => [h('b', {}, p.name), p.relation ? `　${p.relation}` : '', p.change ? h('span', { class: 'meta' }, `　${p.change}`) : null])) : null),
     part('残っている約束や謎', r.threads?.length ? list(r.threads) : null),
     part('世界で変わったこと', r.facts?.length ? list(r.facts) : null),
-    part('持ち帰った物', r.gains?.length ? r.gains.join('、') : null));
+    part('人に知られていないこと', r.secrets?.length ? list(r.secrets) : null),
+    part('片づいた約束や謎', r.closed?.length ? list(r.closed) : null),
+    part('持ち物とお金の変化', r.gains?.length ? `${r.gains.join('。')}。` : null));
 }
 
 const FIELDS = [
@@ -25,15 +27,16 @@ const FIELDS = [
   ['place', '終わりにいた場所', 1, LIMIT.place, ''],
   ['people', '関わった人', 5, 2400, '1行に1人。「名前：いまの関係。何があったか」'],
   ['threads', '残っている約束や謎', 3, 1200, '1行に1つ'],
-  ['facts', '世界で変わったこと', 2, 1200, '1行に1つ。同じ世界で遊ぶ、あなたのほかのキャラクターの冒険にも、うわさとして伝わります'],
+  ['facts', '世界で変わったこと', 2, 1200, '1行に1つ。同じ世界で遊ぶ、自分の別のキャラクターの冒険にも、うわさとして伝わります'],
+  ['secrets', '人に知られていないこと', 2, 1200, '1行に1つ。みんなで遊ぶときも、ほかの参加者には見せずに、GMだけへ渡します'],
 ];
 
 /** 手直しの欄に入れる文。 */
-export const draftOf = (r) => ({ summary: r.summary ?? '', place: r.place ?? '', people: peopleText(r.people), threads: linesText(r.threads), facts: linesText(r.facts) });
+export const draftOf = (r) => ({ summary: r.summary ?? '', place: r.place ?? '', people: peopleText(r.people), threads: linesText(r.threads), facts: linesText(r.facts), ...(r.secrets?.length ? { secrets: linesText(r.secrets) } : {}) });
 
 /** 手直しの欄。draft（draftOf の形）を書き換えていく。 */
 export function recordEditor(draft, prefix = 'rec') {
-  return h('div', { class: 'chron-edit' }, FIELDS.map(([key, name, rows, max, hint]) => {
+  return h('div', { class: 'chron-edit' }, FIELDS.filter(([key]) => key in draft).map(([key, name, rows, max, hint]) => {
     const el = h('textarea', { id: `${prefix}-${key}`, rows, maxlength: max });
     el.value = draft[key];
     el.addEventListener('input', () => { draft[key] = el.value; });
@@ -43,6 +46,6 @@ export function recordEditor(draft, prefix = 'rec') {
 
 /** 手直しした文を、記録に戻す。空にした欄は空になる。 */
 export function applyDraft(r, draft) {
-  const next = cleanRecord({ summary: draft.summary, place: draft.place, people: readPeople(draft.people, r.people), threads: readLines(draft.threads), facts: readLines(draft.facts) }, r);
+  const next = cleanRecord({ summary: draft.summary, place: draft.place, people: readPeople(draft.people, r.people), threads: readLines(draft.threads), facts: readLines(draft.facts), ...('secrets' in draft ? { secrets: readLines(draft.secrets) } : {}) }, r, true);
   return { ...next, summary: draft.summary.trim() ? next.summary : '', place: draft.place.trim() ? next.place : '' };
 }

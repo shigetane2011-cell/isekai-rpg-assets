@@ -3,7 +3,7 @@ import { worldBlock, PLAIN } from '../session/prompts.mjs';
 import { describeDraw } from '../../engine/gacha.mjs';
 
 /** 店で扱う品か、呼び出して使う品。特徴で持つ品（ゆかりの品・呪われた品）は、世界やシナリオには置けない。 */
-const equipList = (rules) => [...rules.equipment.values()].filter((e) => !e.signature).map((e) => `${e.id}(${e.name})`).join('、');
+const equipList = (rules) => [...rules.equipment.values()].filter((e) => !e.signature && !e.foreign).map((e) => `${e.id}(${e.name})`).join('、');
 /** 品物の効き目の書き方。notes に書いただけの数値は効かない。 */
 const EFFECT_SHAPE = '判定への効き目は "bonus":[{"skill":"技能id","value":1か2}]（いつも付く）か "bonus":[{"when":"どんな判定か","value":1〜3}]（場面に合えば付く。消耗品は必ずこちら）で書く。飲み食いして効く消耗品は "effect":{"heal":"1d6+2"} か {"mp":"1d6"}。notes にはどんな品かを一言だけ書き、数値は書かない';
 
@@ -90,7 +90,7 @@ const SCENARIO_RULES = (rules, backgrounds) => `## シナリオの書き方
 ${PLAIN}
 - 導入（start.introduction）は、PCがいまどこにいて、まわりで誰が何をしているかを書く。gmText は描写の材料なので、起きることだけを書く。結末（endings）の text は、そのあと何がどうなったかを書いて終わる。
 - 1人でも遊べるようにする。戦闘だけでなく、交渉・隠密・知恵・技能で切り抜けられる道を必ず用意する。
-- 場所（locations）は各場所に public（PCに見える描写）と secret（GMだけが知ること）を書く。出口（exits）の condition でフラグによる通行条件を付けられる。通れない間は参加者の画面に出ない（隠し道になる）。閉じた門のように、通れなくても在ることが見て分かる出口だけ "hidden": false を付ける。手がかり（clues）の discover は {"skill":"技能id","modifier":数}、判定なしで分かるなら null。setsFlag で見つけたときにフラグを立てられる（道が開く、など）。危険（hazards）はその場所に初めて入ったときに1回だけ判定される。毒・病気・恐怖・心を操る力などに耐える危険には "kinds":["poison"|"disease"|"mind"|"fear"|"food"|"weather"|"cold"|"magic"] を書くと、それに強い特徴が効く。
+- 場所（locations）は各場所に public（PCに見える描写）と secret（GMだけが知ること）を書く。出口（exits）の condition でフラグによる通行条件を付けられる。通れない間は参加者の画面に出ない（隠し道になる）。閉じた門のように、通れなくても在ることが見て分かる出口だけ "hidden": false を付ける。手がかり（clues）の discover は {"skill":"技能id","modifier":数}、判定なしで分かるなら null。setsFlag で見つけたときにフラグを立てられる（道が開く、など）。危険（hazards）はその場所に初めて入ったときに1回だけ判定される。毒・病気・恐怖・暗がり・足場の悪さなどの危険には "kinds":["poison"|"disease"|"mind"|"fear"|"food"|"weather"|"cold"|"magic"|"dark"|"footing"|"fall"] を書くと、それに強い特徴が効く（dark は暗がりで物が見えない、footing は足場が悪い、fall は高い所から落ちる）。
 - NPC・魔物（npcs）は public / secret / motivation / knows / attitude（hostile / unfriendly / neutral / favorable / friendly）を持つ。戦う可能性があるものには statblock を書く：{"hp":数,"dr":数,"speed":数,"dodge":数,"will":数,"per":数,"ht":数,"attacks":[{"name":"","skill":命中の技能値（整数）,"damage":"1d6+1","reach":["engaged"]}],"skills":{"技能id":数},"tags":[]}。目安：一般人HP10・回避8、手強い敵HP15〜20・技能値12〜14、ボスHP20〜30・防護点2〜4。最初から襲ってくる敵は少なくし、威嚇（unfriendly）から始めて、PCの行動で敵対に変わる形を好む。助けた子どもや道案内のように、途中から一行について歩く人には "follow":条件 を書く（条件を満たしている間、一行と一緒に場所を移る）。
 - フラグ（flags）は {"id":"","type":"boolean","initial":false,"description":""}。物語の要所で、AIに勝手に変えさせたくないものは "eventOnly": true にする。
 - 出来事（events）は {"id":"","trigger":{"type":"enterLocation","location":"場所id"}|{"type":"flag","condition":条件}|{"type":"npcDefeated","npc":"npcid"},"once":true,"gmText":"GMへの説明（描写の材料）","effects":[効果]}。

@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "id": "starfall_altar",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "title": "星落ちの祭壇",
   "worldId": "astra",
   "summary": "辺境の村ハルネに転生者が現れた。村の北の森には、願いをひとつだけ叶えてくれる祭壇があるらしい。何人で行っても、叶うのは一人分だけ。",
@@ -179,6 +179,10 @@
         {
           "id": "dark_roots",
           "text": "暗くて木の根につまずく",
+          "kinds": [
+            "dark",
+            "footing"
+          ],
           "check": {
             "skill": "dx",
             "modifier": 0

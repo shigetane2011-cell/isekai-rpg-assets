@@ -108,14 +108,16 @@ export const allVoters = (s, rulings) => [...new Set(Object.entries(rulings).fla
 export const objectionsLeft = (rules, s, id) => Math.max(0, rules.core.pvp.objectionsPerSession - (s.objections?.[id] ?? 0));
 
 const ruled = (adj) => adj.check ?? adj.attack ?? adj.spell ?? (adj.kind === 'power' ? adj.power : null);
-/** 修正値と理由を除いた、裁定の骨組み。これが違えば「技能が食い違った」とみなす。 */
+/** 修正値・理由・当てはまる特徴を除いた、裁定の骨組み。これが違えば「技能が食い違った」とみなす。 */
 function shapeOf(adj) {
   const { modifier: _m, modifierReason: _r, appliedTraits: _t, summary: _s, clue: _c, ...rest } = ruled(adj) ?? {};
+  if (rest.opponent) rest.opponent = { npc: rest.opponent.npc, skill: rest.opponent.skill };
   return JSON.stringify([adj.kind, rest, adj.kind === 'power' ? null : adj.power?.id ?? null]);
 }
 
 /**
  * 最初の裁定と、異議で出た裁定をまとめる。骨組みが同じなら修正値を平均し（0の方向へ丸める）、違えば行動した側に選ばせる。
+ * 平均するとき、当てはまる特徴は、多く挙げた裁定のほうを採る（見落とされた特徴が、異議を出しても効かないままにならないように）。
  * again は [{ by, adj }]。返り値は { adj } か { options: [adj, …] }。どちらも元の裁定を first / again に残す。
  */
 export function mergeRulings(ruling, again) {
@@ -129,6 +131,10 @@ export function mergeRulings(ruling, again) {
     const m = Math.trunc(mods.reduce((x, y) => x + y, 0) / mods.length) || 0;
     const adj = structuredClone(list[0]);
     const r = ruled(adj);
+    const most = (get) => list.map((a) => get(ruled(a))).filter((x) => x?.length).sort((x, y) => y.length - x.length)[0];
+    const [mine, his] = [most((x) => x?.appliedTraits), most((x) => x?.opponent?.appliedTraits)];
+    if (mine) r.appliedTraits = structuredClone(mine);
+    if (his) r.opponent.appliedTraits = structuredClone(his);
     if (r && new Set(mods).size > 1) Object.assign(r, { modifier: m, modifierReason: `${mods.map((v) => (v > 0 ? `+${v}` : v)).join(' と ')} の平均${r.modifierReason ? `（${r.modifierReason}）` : ''}` });
     return adj;
   };
@@ -154,6 +160,7 @@ export function resolveClash(rules, s, acts, rng) {
   // 身を引いている人は、敵にも狙われない
   for (const id of s.clash.out) if (s.pcs[id]) s.pcs[id].state.stance = { guard: '身を引いたこと', defense: 0 };
   delete s.clash.stopped;
+  delete s.touched;
   const running = () => s.status === 'active' && s.round === round && s.clash;
   const add = (part) => { parts.push(part); if (part.res) texts.push(...runEvents(rules, s, part.res, rng)); };
   // 動かなかった人は、守りに徹したことになる

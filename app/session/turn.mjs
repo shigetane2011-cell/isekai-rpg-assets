@@ -11,7 +11,7 @@ export const SUMMARY_EVERY = 12;
 /** とれない行動の訳。内部のidや、まだ見つけていない道の名前が入ったものは、参加者には見せない。 */
 export function refusal(problems) {
   const open = problems.filter((p) => !/"|[a-z_]{4,}/.test(p) && !p.startsWith('出口'));
-  return open.length ? `今はその行動はとれません（${open.join('、')}）` : '今はその行動はとれません。相手や行き先、やり方を変えて試してください。';
+  return open.length ? `今はその行動はとれない。${open.join('。')}。` : '今はその行動はとれない。相手や行き先、やり方を変えて試してほしい。';
 }
 
 /**

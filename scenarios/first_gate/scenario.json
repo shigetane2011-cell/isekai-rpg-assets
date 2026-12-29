@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "id": "first_gate",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "title": "門の開いた朝",
   "worldId": "reiwa_tokyo",
   "incidents": [
@@ -45,7 +45,14 @@
         "id": "x_extinguisher",
         "name": "消火器",
         "kind": "gear",
-        "notes": "粉で前が見えなくなる。逃げる・追い払う・ひるませる判定+3。1回で使い切る",
+        "bonus": [
+          {
+            "when": "消火器の粉で逃げる・追い払う・ひるませる判定",
+            "value": 3
+          }
+        ],
+        "expend": true,
+        "notes": "白い粉が広がって、前が見えなくなる",
         "price": 0
       }
     ]
@@ -275,6 +282,10 @@
         {
           "id": "broken_step",
           "text": "階段の欠けたところを踏む",
+          "kinds": [
+            "footing",
+            "fall"
+          ],
           "check": {
             "skill": "dx",
             "modifier": 1

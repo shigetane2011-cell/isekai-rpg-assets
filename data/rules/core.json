@@ -79,7 +79,7 @@
       { "id": "torso", "name": "胴", "modifier": 0, "damageMultiplier": 1 },
       { "id": "vitals", "name": "急所", "modifier": -3, "damageMultiplier": 1.5 },
       { "id": "head", "name": "頭", "modifier": -5, "damageMultiplier": 2 },
-      { "id": "limb", "name": "腕・脚", "modifier": -2, "damageMultiplier": 1 }
+      { "id": "limb", "name": "腕か脚", "modifier": -2, "damageMultiplier": 1 }
     ],
     "majorWoundRatio": 0.5,
     "painPenaltyMax": 3,

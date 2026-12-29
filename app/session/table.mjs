@@ -9,6 +9,7 @@ import {
 } from '../../engine/resolve.mjs';
 import { makeSeal, whyNoClash, startClash, sealersOf, objectionsLeft, answerPact, auditClash } from '../../engine/pvp.mjs';
 import { incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
+import { worldNews, lineOf } from '../../engine/chronicle.mjs';
 import { makerSeen } from '../adapters/store.mjs';
 import { clashNeeds, stepClash, judgeClash, dropMoves, sealOf, STEP_LABEL } from './clash.mjs';
 import { playTurn, summarize } from './turn.mjs';
@@ -36,21 +37,30 @@ export function sharedWorldId(worldId, ownerId) {
   return `${worldId}_${n.toString(36).padStart(6, '0').slice(-6)}`;
 }
 
+/** 参加者が持ち寄った「この世界のうわさ」（ほかのキャラクターの冒険が残した変化）を、重ならないように足す。 */
+function addNews(s, news = []) {
+  const known = new Set((s.news ?? []).map((x) => x.sid));
+  const add = news.filter((x) => !known.has(x.sid) && x.scenarioId !== s.scenarioId);
+  if (add.length) s.news = [...(s.news ?? []), ...add].slice(-8);
+}
+
 /** 工房で制作者として中身を見た人の席に付ける印。控室で全員に見える。 */
 const peeked = (world, scenario) => (makerSeen.has(scenario?.id) || makerSeen.has(world?.id) ? { peeked: true } : {});
 
 /** 卓を立てる。世界とシナリオは丸ごと写すので、参加者は作り手の保管庫を読めなくても遊べる。 */
-export async function createTable(store, { world, scenario, character }) {
+export async function createTable(store, { world, scenario, character, characters = [] }) {
   const T = store.tables;
   const strip = ({ source: _s, updatedAt: _u, _sample: _p, ...x }) => structuredClone(x);
   const whole = strip(world);
   const sc = strip(scenario);
   if (world.source === 'mine') {
+    whole.originId = whole.id; // ひとり旅の記録と、同じ世界の話としてつなげるため
     whole.id = sharedWorldId(whole.id, T.me.id);
     await T.worlds.share(whole);
   }
   const w = withIncidents(whole, incidentIdsOf(whole, sc)); // 卓に写すのは、このシナリオで起きている異変を重ねた世界
   sc.worldId = w.id;
+  const news = worldNews(characters, lineOf({ world: w, scenario: sc }), [character.id]);
   return T.create({
     card: {
       status: 'lobby', title: sc.title, worldId: w.id, worldTitle: w.title, summary: sc.summary,
@@ -58,20 +68,20 @@ export async function createTable(store, { world, scenario, character }) {
     },
     state: { kind: 'party', status: 'lobby', world: w, scenario: sc, rev: 0, logCount: 0 },
     log: [],
-    seat: { by: [T.me.id], pc: { ...strip(character), worldId: w.id }, joinedAt: new Date().toISOString(), ...peeked(world, scenario) },
+    seat: { by: [T.me.id], pc: { ...strip(character), worldId: w.id }, joinedAt: new Date().toISOString(), ...(news.length ? { news } : {}), ...peeked(world, scenario) },
   });
 }
 
 /**
  * 卓を開く。変化があるたびに onChange(t) を呼ぶ。
- * t の主な中身：card / s（状態。s.pc は自分のPC）/ log / seats / talk / mySeat / myPid / rules / busy / live / error / notice
+ * t の主な中身：card / s（状態。s.pc は自分のPC）/ log / seats / talk / mySeat / myPid / leftSeat・leftPid（途中で別れた自分のPC）/ rules / busy / live / error / notice
  */
 export function openTable({ store, data, gm, sid, onChange, askReroll }) {
   const T = store.tables;
   const holder = `tab-${rnd()}${rnd()}`;
   const t = {
     sid, card: null, raw: null, s: null, log: [], seats: {}, moves: {}, sealed: {}, talk: {}, lock: null, rules: null,
-    mySeat: null, myPid: null, loading: true, stale: false, error: '', gone: false,
+    mySeat: null, myPid: null, leftSeat: null, leftPid: null, loading: true, stale: false, error: '', gone: false,
     busy: null, live: null, failed: new Map(),
     draft: null, prefilled: null, objecting: new Set(), voting: false, // 対決：封の欄に引き継ぐ文、それを写し終えた回、異議を出そうとしている裁定、再裁定の最中か
   };
@@ -112,7 +122,12 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
   function derive() {
     t.gone = confirmed && !t.card;
     if (t.gone) { t.s = null; return; }
-    t.mySeat = Object.entries(t.seats).find(([, x]) => x && !x.left && x.by?.includes(T.me.id))?.[0] ?? null;
+    const own = (seat) => !!t.seats[seat]?.by?.includes(T.me.id);
+    // 一行から抜けたPCの席は、「抜けた」の印を保存しそこねていても、もう使わない
+    const parted = (t.raw?.members ?? []).filter((id) => t.raw.pcs[id].away && own(t.raw.seatOf[id]));
+    t.mySeat = Object.entries(t.seats).find(([seat, x]) => x && !x.left && own(seat) && !parted.some((id) => t.raw.seatOf[id] === seat))?.[0] ?? null;
+    t.torn = parted.map((id) => t.raw.seatOf[id]).filter((seat) => !t.seats[seat].left);
+    if (!t.raw || t.raw.status === 'lobby') Object.assign(t, { leftSeat: null, leftPid: null });
     if (!t.raw) return;
     if (!t.rules || t.rulesOf !== t.raw.scenario?.id) { t.rules = rulesFor(data, t.raw.world, t.raw.scenario); t.rulesOf = t.raw.scenario?.id; }
     if (t.busy?.live) return; // 自分の端末で解決している間は、その途中の状態を見せる
@@ -120,7 +135,14 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
     watchStage();
     const s = structuredClone(t.raw);
     t.myPid = s.members.find((id) => s.seatOf[id] === t.mySeat && !s.pcs[id].away) ?? null;
-    t.s = setActor(s, t.myPid ?? partyOf(s)[0]?.id ?? s.members[0]);
+    Object.assign(t, { leftSeat: null, leftPid: null });
+    if (!t.myPid) { // 別れた自分のPC。何人もいれば、まだ登録票に戻していない人を先に、次に、あとで別れた人を選ぶ
+      const later = (a, b) => (s.left?.[b] ?? 0) - (s.left?.[a] ?? 0);
+      const owes = (id) => !!s.pcs[id].id && !t.seats[s.seatOf[id]].home; // 見本のキャラクターには、戻す先がない
+      t.leftPid = parted.sort((a, b) => Number(owes(b)) - Number(owes(a)) || later(a, b))[0] ?? null;
+      t.leftSeat = t.leftPid ? s.seatOf[t.leftPid] : null;
+    }
+    t.s = setActor(s, t.myPid ?? t.leftPid ?? partyOf(s)[0]?.id ?? s.members[0]);
     t.shown = t.log.slice(0, s.logCount);
   }
 
@@ -255,11 +277,35 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
 
   /** 自分の席がまだ一行にいなければ加わり、自分の行動の順番が来ていれば解決する。 */
   function auto() {
-    if (closed || paused || !confirmed || t.busy || t.gone || !t.raw || t.raw.status !== 'active') return;
+    if (closed || paused || !confirmed || t.busy || t.gone || !t.raw) return;
+    if (t.torn?.length) mendSeat(t.torn[0]);
+    if (!canJoin(t.raw)) return;
     if (t.raw.clash) { autoClash(); return; }
     if (t.mySeat && !everIn(t.raw)) { joinIn(); return; }
     const m = t.myPid && gm.available ? pending(t.myPid) : null;
     if (m && !t.failed.has(m.id) && canAct(t.rules, t.raw, t.myPid)) resolve(t.myPid);
+  }
+
+  /** 進行中か、全員が倒れたまま誰もいなくなった卓なら、加われる。 */
+  const canJoin = (s) => s.status === 'active' || (s.status === 'down' && !partyOf(s).length);
+  /** 抜けたときに席の印を保存できていなければ、付け直す。 */
+  let mending = false;
+  async function mendSeat(id) {
+    if (mending) return;
+    mending = true;
+    try { await partSeat(id); } catch { /* 次に開いたときに、また試す */ } finally { mending = false; }
+    derive();
+    changed();
+  }
+  /** 席の一部だけを書き換える。「抜けた」と「登録票へ戻し終えた」の印は、並んで書かれることがある。 */
+  async function patchSeat(id, x) {
+    await T.patchSeat(sid, id, x);
+    if (t.seats[id]) t.seats = { ...t.seats, [id]: { ...t.seats[id], ...x } };
+  }
+  /** 席に「抜けた」の印を付ける。席は、本人の持ち物を登録票へ戻すのに使うので残す。 */
+  async function partSeat(id) {
+    await patchSeat(id, { left: true });
+    await T.patchCard(sid, { people: { [id]: null } });
   }
 
   // ---------- PC同士の対決 ----------
@@ -314,7 +360,7 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
       return stepClash({
         rules: t.rules, data, gm, sid, s, log: cur.log, sealed: cur.sealed, moves: cur.moves, force, signal,
         onProgress: ({ state, ...x }) => {
-          if (state) { t.busy.live = true; t.s = setActor(structuredClone(state), t.myPid ?? s.members[0]); }
+          if (state) { t.busy.live = true; t.s = setActor(structuredClone(state), t.myPid ?? t.leftPid ?? s.members[0]); }
           Object.assign(t.live, x);
           changed();
         },
@@ -328,8 +374,9 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
   const joinIn = () => withTurn('一行に合流しています', (cur) => {
     const seat = cur.seats[t.mySeat];
     const s = cur.state;
-    if (!seat || s.status !== 'active' || s.clash || everIn(s)) return null;
-    setActor(s, joinParty(t.rules, s, seat.pc, t.mySeat));
+    if (!seat || !canJoin(s) || s.clash || everIn(s)) return null;
+    setActor(s, joinParty(t.rules, s, seat.pc, t.mySeat, 4, sid));
+    addNews(s, seat.news);
     return { s, entries: [{ type: 'system', narration: `${seat.pc.name || '名前なし'}が一行に加わった。` }] };
   });
 
@@ -350,7 +397,7 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
         rules: t.rules, data, gm, s, log: cur.log, text: move.text, signal,
         askReroll: own ? (options, rolls) => askReroll(options, rolls, signal) : null,
         onProgress: ({ state, ...x }) => {
-          if (state) t.s = setActor(structuredClone(state), t.myPid ?? id);
+          if (state) t.s = setActor(structuredClone(state), t.myPid ?? t.leftPid ?? id);
           Object.assign(t.live, x);
           changed();
         },
@@ -378,7 +425,7 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
   return Object.assign(t, {
     pending, othersWork, resolve,
     me: T.me,
-    isHost: () => !!t.mySeat && t.card?.host === t.mySeat,
+    isHost: () => !!t.seats[t.card?.host]?.by?.includes(T.me.id), // 立てた人が抜けて、別の席で戻っても変わらない
     canAct: (id) => !!t.s && canAct(t.rules, t.s, id),
     waiting: () => (t.s?.status === 'active' ? waitingFor(t.rules, t.s) : []),
     inFight: () => !!t.s && hasHostile(t.s),
@@ -423,14 +470,16 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
       const { world, scenario, rev } = cur.state;
       const seats = Object.entries(cur.seats).filter(([, x]) => !x.left).sort((a, b) => a[1].joinedAt.localeCompare(b[1].joinedAt)).slice(0, scenario.players?.max ?? 4);
       const s = initParty(t.rules, world, scenario, seats.map(([seat, x]) => ({ seat, character: x.pc })), { pvp: cur.state.pvp });
+      for (const [, x] of seats) addNews(s, x.news);
       s.rev = rev;
       return { s, entries: [{ type: 'intro', narration: `${scenario.start.introduction}\n\n${currentLocation(s).public}`, location: s.location }] };
     }),
 
     /** この卓に席を取る。進行中なら、このあと自動で合流する。 */
-    join: (character) => act(async () => {
+    join: (character, characters = []) => act(async () => {
       const seatId = T.newSeatId();
-      const seat = { by: [T.me.id], pc: { ...structuredClone(character), worldId: t.raw.world.id }, joinedAt: new Date().toISOString(), ...peeked(t.raw.world, t.raw.scenario) };
+      const news = worldNews(characters, lineOf({ world: t.raw.world, scenario: t.raw.scenario }), [character.id]);
+      const seat = { by: [T.me.id], pc: { ...structuredClone(character), worldId: t.raw.world.id }, joinedAt: new Date().toISOString(), ...(news.length ? { news } : {}), ...peeked(t.raw.world, t.raw.scenario) };
       delete seat.pc._sample;
       await T.saveSeat(sid, seatId, seat);
       await T.patchCard(sid, { people: { [seatId]: { name: seat.pc.name, by: seat.by } } });
@@ -445,24 +494,28 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
     }),
     /** 席を外す（自分が抜ける・卓を立てた人が外す）。 */
     async leave(seatId) {
-      const seat = t.seats[seatId];
-      if (!seat) return;
-      const id = t.raw.members?.find((m) => t.raw.seatOf[m] === seatId && !t.raw.pcs[m].away);
-      if (id) {
-        const ok = await withTurn('一行から離れています', (cur) => {
-          const s = cur.state;
-          if (s.pcs[id].away) return null;
-          const duel = !!s.clash;
-          const res = leaveParty(t.rules, s, id);
-          return { s, entries: [{ type: 'pass', narration: `${seat.pc.name || '名前なし'}は一行と別れた。${duel && !s.clash ? '向かい合う相手がいなくなり、対決は終わった。' : ''}`, rolls: res.rolls, resultText: resultLines(t.rules, s, {}, { ...res, rolls: [] }).join(' ／ ') }] };
-        });
-        if (!ok) return;
-      }
+      if (!t.seats[seatId]) return;
+      let seat = null;
+      let next = null; // 席をどうするか。part＝「抜けた」の印を付けて残す、drop＝消す、null＝そのまま
+      // 押したのと同時に、冒険が始まったり終わったりしているかもしれない。手番ロックを取って、最新の状態を見てから決める
+      const ok = await withTurn('一行から離れています', (cur) => {
+        const s = cur.state;
+        seat = cur.seats[seatId];
+        const id = s.members?.find((m) => s.seatOf[m] === seatId);
+        if (!seat || s.status === 'ended') return null;
+        next = id ? 'part' : 'drop';
+        if (!id || s.pcs[id].away) return null;
+        const duel = !!s.clash;
+        const res = leaveParty(t.rules, s, id);
+        return { s, entries: [{ type: 'pass', narration: `${seat.pc.name || '名前なし'}は一行と別れた。${duel && !s.clash ? '向かい合う相手がいなくなり、対決は終わった。' : ''}`, rolls: res.rolls, resultText: resultLines(t.rules, s, {}, { ...res, rolls: [] }).join(' ／ ') }] };
+      });
+      if (!next || (!ok && t.error)) return;
       await act(async () => {
-        if (id) await T.saveSeat(sid, seatId, { ...seat, left: true }); else await T.removeSeat(sid, seatId);
-        await T.patchCard(sid, { people: { [seatId]: null } });
+        if (next === 'part') { await partSeat(seatId); return; }
+        await T.removeSeat(sid, seatId);
         const { [seatId]: _gone, ...rest } = t.seats;
         t.seats = rest;
+        await T.patchCard(sid, { people: { [seatId]: null } });
       });
     },
 
@@ -573,12 +626,13 @@ export function openTable({ store, data, gm, sid, onChange, askReroll }) {
     talkList: () => Object.entries(t.talk).flatMap(([seat, x]) => (x.items ?? []).map((m) => ({ ...m, seat, who: t.seats[seat]?.pc?.name ?? '離れた参加者' })))
       .sort((a, b) => a.at.localeCompare(b.at)),
 
-    /** 成長を登録票へ反映したことを、自分の席に記す。 */
-    markGrowth: (points) => act(async () => {
-      const seat = { ...t.seats[t.mySeat], growth: points };
-      await T.saveSeat(sid, t.mySeat, seat);
-      t.seats = { ...t.seats, [t.mySeat]: seat };
+    /** 自分のPCの席に、成長ポイント { growth } や、登録票へ戻し終えた印 { home } を記す。 */
+    markSeat: (x, id) => act(async () => {
+      if (!t.seats[id] || Object.entries(x).every(([k, v]) => t.seats[id][k] === v)) return;
+      await patchSeat(id, x);
     }),
+    /** 冒険の結果を、まだ登録票へ戻していない人の名前。卓を片づけると、戻せなくなる。 */
+    notHome: () => (t.raw?.members ?? []).filter((id) => t.raw.seatOf[id] !== t.mySeat && t.raw.pcs[id].id && !t.seats[t.raw.seatOf[id]]?.home).map((id) => t.raw.pcs[id].name || '名前なし'),
 
     close() {
       closed = true;

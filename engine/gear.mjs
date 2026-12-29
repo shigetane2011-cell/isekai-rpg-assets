@@ -2,7 +2,7 @@
 // AIは「どの品を使うか」を答えるだけで、数値・代金・残りの数はここで決まる。ブラウザ・Node 両対応の純粋なES module。
 
 export const WEARABLE = ['weapon', 'armor', 'shield'];
-const MOD_NAME = { roll: '自分の判定', str_bonus: '近接ダメージ', hp: '最大HP', mp: '最大MP', will: '意志', per: '知覚', speed: '速度', dodge: '回避', parry: '受け', block: '盾防御', dr: '防護点', reaction: '反応' };
+const MOD_NAME = { roll: '自分の判定', str_bonus: '近接ダメージ', hp: '最大HP', mp: '最大MP', will: '意志', per: '知覚', speed: '速度', dodge: '回避', parry: '受け', block: '盾防御', dr: '防護点', reaction: '人づきあいの判定' };
 /** 品物の mods（身に着けている間の修正）に書けるもの。 */
 export const GEAR_MODS = Object.keys(MOD_NAME).filter((k) => k !== 'roll');
 export const BUFF_MODS = Object.keys(MOD_NAME).filter((k) => !['hp', 'mp', 'speed'].includes(k));
@@ -33,18 +33,37 @@ export function heldGear(rules, ch) {
   return list.map((entry) => ({ entry, def: rules.equipment.get(entry.id) })).filter((x) => x.def && (x.entry.qty ?? 1) > 0);
 }
 
+/** すぐに使える数（投げて手元にない分は除く）。own なら、一晩で消える作り物も除く。 */
+/** その品の行。同じ品が2行（本物と作り物）あれば、手元にあるほう、その中では身に着けているほうを選ぶ。なければ null。 */
+export function rowOf(pc, id) {
+  const rows = (pc.equipment ?? []).filter((e) => e.id === id && (e.qty ?? 1) > 0);
+  const near = rows.filter((e) => (e.away ?? 0) < (e.qty ?? 1));
+  return near.find((e) => e.equipped) ?? near[0] ?? rows[0] ?? null;
+}
+export const inHand = (pc, id, own = false) => (pc.equipment ?? []).filter((e) => e.id === id && !(own && e.temp)).reduce((n, e) => n + (e.qty ?? 1) - (e.away ?? 0), 0);
+
 /** いま効き目のある品。武器・鎧・盾は、身に着けているものだけ。 */
 export function activeGear(rules, ch) {
   return heldGear(rules, ch).filter(({ def, entry }) => !WEARABLE.includes(def.kind) || entry.equipped);
 }
 
+/** かっこの中を省いた品の名前（「ロープ（15m）」→「ロープ」）。 */
+export const plainName = (def) => def.name.replace(/[（(].*$/, '');
+
 /** id か名前で品物を探す（AIは名前で書くことがある）。 */
 export function findGear(rules, q) {
   const s = String(q ?? '').trim();
-  return rules.equipment.get(s) ?? [...rules.equipment.values()].find((e) => e.name === s || e.name.replace(/[（(].*$/, '') === s) ?? null;
+  const named = [...rules.equipment.values()].filter((e) => e.name === s || plainName(e) === s);
+  return rules.equipment.get(s) ?? named.find((e) => !e.foreign) ?? named[0] ?? null;
 }
 
 // ---------- 判定への効き目 ----------
+
+const bestBonus = (gear, skill) => gear.flatMap(({ def }) => (def.bonus ?? []).filter((b) => b.skill === skill && b.value > 0).map((b) => ({ name: plainName(def), value: b.value })))
+  .reduce((a, b) => (b.value > (a?.value ?? 0) ? b : a), null);
+
+/** 場面に合った品の修正のうち、自動で付いている分を超えるぶん。同じ判定に効く品は、いちばん良い1つだけが効くため。 */
+export const overAuto = (rules, ch, skill, value) => (value > 0 ? Math.max(0, value - (bestBonus(activeGear(rules, ch), skill)?.value ?? 0)) : value);
 
 /**
  * その技能の判定に、持ち物から自動で付く修正 { value, parts: [{ name, value }] }。
@@ -53,14 +72,12 @@ export function findGear(rules, q) {
 export function gearBonus(rules, ch, skill) {
   const gear = activeGear(rules, ch);
   const parts = [];
-  let best = null;
+  const best = bestBonus(gear, skill);
   for (const { def } of gear) {
     for (const b of def.bonus ?? []) {
-      if (b.skill !== skill) continue;
-      if (b.value < 0) parts.push({ name: def.name, value: b.value });
-      else if (b.value > (best?.value ?? 0)) best = { name: def.name, value: b.value };
+      if (b.skill === skill && b.value < 0) parts.push({ name: plainName(def), value: b.value });
     }
-    if (skill === 'stealth' && def.stealthPenalty) parts.push({ name: def.name, value: def.stealthPenalty });
+    if (skill === 'stealth' && def.stealthPenalty) parts.push({ name: plainName(def), value: def.stealthPenalty });
   }
   const need = Object.entries(rules.tools ?? {}).find(([, t]) => t.skills.includes(skill));
   if (need && !gear.some(({ def }) => def.tool === need[0])) parts.push({ name: `${need[1].name}なし`, value: need[1].penalty });
@@ -68,10 +85,15 @@ export function gearBonus(rules, ch, skill) {
   return { value: parts.reduce((n, p) => n + p.value, 0), parts };
 }
 
-/** 場面に合えば効く品 [{ id, name, value, applies, gear, expend }]。1つの品に2つ以上あれば、2つ目からは id に #2 を付ける。 */
+/**
+ * 場面に合えば効く品 [{ id, name, value, applies, gear, expend }]。1つの品に2つ以上あれば、2つ目からは id に #2 を付ける。
+ * 武器・鎧・盾は身に着けているときだけ。ただし carried の付いた効き目（隠し持つ、怪しまれずに持ち歩くなど）は、しまってあっても効く。
+ */
 export function gearSituations(rules, ch) {
-  return activeGear(rules, ch).flatMap(({ def }) => (def.bonus ?? []).filter((b) => b.when)
-    .map((b, i) => ({ id: i ? `${def.id}#${i + 1}` : def.id, name: def.name, value: b.value, applies: b.when, gear: def.id, expend: isExpendable(def) })));
+  const on = new Set(activeGear(rules, ch).map((x) => x.entry));
+  return heldGear(rules, ch).flatMap(({ def, entry }) => (def.bonus ?? []).filter((b) => b.when)
+    .map((b, i) => ({ b, id: i ? `${def.id}#${i + 1}` : def.id })).filter(({ b }) => on.has(entry) || b.carried)
+    .map(({ b, id }) => ({ id, name: def.name, value: b.value, applies: b.when, gear: def.id, expend: isExpendable(def) })));
 }
 
 export const isExpendable = (def) => !!def.expend || def.kind === 'consumable';
@@ -82,23 +104,24 @@ export const strainOf = (def, st) => Math.min(0, st - (def.minSt ?? 0));
 // ---------- 身に着ける ----------
 
 const slotOf = (def) => (def.kind === 'armor' ? (def.location === 'head' ? 'head' : 'body') : def.kind);
-const handsOf = (def) => def.hands ?? 1;
+/** ふさがる手の数。はめる武器（籠手）は、物を持つ手をふさがない。 */
+export const handsOf = (def) => (def.worn ? 0 : def.hands ?? 1);
 
 /**
  * 武器を手に取る・鎧や盾を身に着ける。両手がふさがる物、同じ場所に着ける物は外す。
  * 呪われた品とぶつかって身に着けられなければ、その理由を返す。できたら null。
  */
-export function wear(rules, pc, id) {
-  const entry = (pc.equipment ?? []).find((e) => e.id === id);
+export function wear(rules, pc, id, entry = rowOf(pc, id)) {
   const def = rules.equipment.get(id);
   if (!entry || !def || !WEARABLE.includes(def.kind)) return `${def?.name ?? id}は身に着ける物ではない`;
   const others = pc.equipment.filter((e) => e !== entry && e.equipped).map((e) => ({ e, d: rules.equipment.get(e.id) })).filter((x) => x.d && WEARABLE.includes(x.d.kind));
   const weapons = others.filter((x) => x.d.kind === 'weapon');
   const shields = others.filter((x) => x.d.kind === 'shield');
   let off;
-  if (def.kind === 'armor') off = others.filter((x) => slotOf(x.d) === slotOf(def));
+  if (def.worn) off = weapons.filter((x) => x.d.worn);
+  else if (def.kind === 'armor') off = others.filter((x) => slotOf(x.d) === slotOf(def));
   else if (def.kind === 'shield') off = [...shields, ...weapons.filter((x) => handsOf(x.d) === 2), ...weapons.filter((x) => handsOf(x.d) === 1).slice(1)];
-  else if (handsOf(def) === 2) off = [...weapons, ...shields];
+  else if (handsOf(def) === 2) off = [...weapons.filter((x) => !x.d.worn), ...shields];
   else off = [...weapons.filter((x) => handsOf(x.d) === 2), ...(weapons.filter((x) => handsOf(x.d) === 1).length + shields.length > 1 ? weapons.filter((x) => handsOf(x.d) === 1) : [])];
   const stuck = off.find((x) => x.d.cursed);
   if (stuck) return `${stuck.d.name}が離れないので、${def.name}を${def.kind === 'armor' ? '着られない' : '持てない'}`;
@@ -109,7 +132,7 @@ export function wear(rules, pc, id) {
 
 /** 外す・しまう。外せなければ理由を返す。 */
 export function takeOff(rules, pc, id) {
-  const entry = (pc.equipment ?? []).find((e) => e.id === id);
+  const entry = rowOf(pc, id);
   const def = rules.equipment.get(id);
   if (!entry || !def) return `${def?.name ?? id}を持っていない`;
   if (def.cursed) return `${def.name}は呪われていて外せない`;
@@ -119,31 +142,72 @@ export function takeOff(rules, pc, id) {
 
 /** 盾を構えられるか。両手の武器しか手にしていなければ使えない。 */
 export function shieldReady(rules, ch) {
-  const w = activeGear(rules, ch).filter((x) => x.def.kind === 'weapon');
+  const w = activeGear(rules, ch).filter((x) => x.def.kind === 'weapon' && !x.def.worn);
   return !w.length || w.some((x) => handsOf(x.def) === 1);
 }
 
-/** 品を受け取る。手が空いている・その場所に何も着けていないなら、そのまま身に着ける（calm=false の戦いの最中は、鎧は着けない）。 */
-export function gain(rules, pc, id, qty = 1, calm = true) {
-  const def = rules.equipment.get(id);
-  const have = pc.equipment.find((e) => e.id === id && !e.temp);
-  if (have) { have.qty = (have.qty ?? 1) + qty; return false; }
-  pc.equipment.push({ id, qty });
-  if (!def || !WEARABLE.includes(def.kind)) return false;
+/** いまの格好のまま身に着けられるか。手がふさがっている、同じ場所に着けている、使い切りの武器、力の足りない鎧なら false。 */
+function fitsNow(rules, pc, def, calm) {
+  if (!def || !WEARABLE.includes(def.kind) || isExpendable(def)) return false;
   const on = activeGear(rules, pc);
-  const free = def.kind === 'weapon' ? !on.some((x) => x.def.kind === 'weapon') && !(handsOf(def) === 2 && on.some((x) => x.def.kind === 'shield'))
-    : def.kind === 'shield' ? shieldReady(rules, pc) && !on.some((x) => x.def.kind === 'shield') && on.filter((x) => x.def.kind === 'weapon').length < 2
-      : calm && !on.some((x) => slotOf(x.def) === slotOf(def) && (x.def.dr ?? 0) >= (def.dr ?? 0));
-  return free ? wear(rules, pc, id) === null : false;
+  const held = on.filter((x) => x.def.kind === 'weapon' && !x.def.worn);
+  if (def.worn) return !on.some((x) => x.def.worn);
+  if (def.kind === 'weapon') return !held.length && !(handsOf(def) === 2 && on.some((x) => x.def.kind === 'shield'));
+  if (def.kind === 'shield') return shieldReady(rules, pc) && !on.some((x) => x.def.kind === 'shield') && held.length < 2;
+  return calm && !strainOf(def, pc.attributes?.st ?? 10) && !on.some((x) => slotOf(x.def) === slotOf(def) && (x.def.dr > 0 || x.def.mods || x.def.bonus?.length));
 }
 
-/** 品を1つ減らす。 */
-export function spend(pc, id, qty = 1) {
-  const e = (pc.equipment ?? []).find((x) => x.id === id);
-  if (!e) return false;
-  e.qty = (e.qty ?? 1) - qty;
-  if (e.qty <= 0) pc.equipment = pc.equipment.filter((x) => x !== e);
+/**
+ * 品を受け取る。手が空いている・その場所に何も着けていないなら、そのまま身に着ける（calm=false の戦いの最中は、鎧は着けない）。
+ * temp は一晩で消える作り物。身に着けたら true。
+ */
+export function gain(rules, pc, id, qty = 1, calm = true, temp = false) {
+  const have = pc.equipment.find((e) => e.id === id && !!e.temp === temp);
+  if (have) { have.qty = (have.qty ?? 1) + qty; return false; }
+  pc.equipment.push({ id, qty, ...(temp ? { temp } : {}) });
+  return fitsNow(rules, pc, rules.equipment.get(id), calm) ? wear(rules, pc, id) === null : false;
+}
+
+/** 品を減らし、減らせた数を返す。一晩で消える作り物から先に減る。own なら、作り物は減らさない（売るとき）。 */
+export function spend(pc, id, qty = 1, own = false) {
+  let left = qty;
+  for (const e of (pc.equipment ?? []).filter((x) => x.id === id && !(own && x.temp)).sort((a, b) => Number(!!b.temp) - Number(!!a.temp))) {
+    const n = Math.min(left, e.qty ?? 1);
+    e.qty = (e.qty ?? 1) - n;
+    left -= n;
+    if (!e.away) continue;
+    // 投げて手元にない分は、残った数を超えない
+    e.away = Math.min(e.away, e.qty);
+    if (e.away >= e.qty && e.equipped) Object.assign(e, { equipped: false, held: true });
+  }
+  pc.equipment = (pc.equipment ?? []).filter((x) => (x.qty ?? 1) > 0);
+  return qty - left;
+}
+
+/** 手元の品を1つ、ほかのPCに移す。作り物は、渡しても作り物のまま（一晩で消える）。渡せたら true。 */
+export function handOver(rules, from, to, id, calm = true) {
+  if (inHand(from, id) < 1) return false;
+  const temp = from.equipment.some((e) => e.id === id && e.temp);
+  spend(from, id);
+  gain(rules, to, id, 1, calm, temp);
   return true;
+}
+
+/** 空いている手の数。 */
+const freeHands = (rules, pc) => activeGear(rules, pc).reduce((n, { def }) => n - (def.kind === 'shield' ? 1 : def.kind === 'weapon' ? handsOf(def) : 0), 2);
+
+/** 投げた武器を拾い、拾った品のidを返す。手に持っていた物なら、手が空いていれば持ち直す。only なら、その品を1つだけ拾う。 */
+export function pickUp(rules, pc, only = null) {
+  const got = [];
+  for (const e of pc.equipment ?? []) {
+    if (!e.away || (only && e.id !== only)) continue;
+    e.away = only ? e.away - 1 : 0;
+    got.push(e.id);
+    if (e.held && freeHands(rules, pc) >= handsOf(rules.equipment.get(e.id)) && wear(rules, pc, e.id, e) === null) delete e.held;
+    if (!e.away) { delete e.away; delete e.held; }
+    if (only) break;
+  }
+  return got;
 }
 
 // ---------- 説明 ----------
@@ -155,13 +219,19 @@ const effectText = (e) => [
   e.buff ? `${Object.entries(e.buff.mods).map(([k, v]) => `${MOD_NAME[k] ?? k}${signed(v)}`).join('・')}（${e.buff.until === 'night' ? '一晩' : `${e.buff.rounds}回の行動の間`}）` : null,
 ];
 
-/** 効き目を短い言葉の列にする。登録票・冒険の画面・AIへの依頼文が同じものを使う。 */
-export function gearFacts(rules, def) {
+/** 道具が要る判定と、ないときの不利。 */
+function toolText(rules, id) {
+  const t = rules.tools?.[id];
+  return t ? `${t.skills.map((x) => rules.skills.get(x)?.name ?? x).join('と')}の判定に要る（ないと${signed(t.penalty)}）` : `${id}として使える`;
+}
+
+/** 効き目を短い言葉の列にする。登録票・冒険の画面・AIへの依頼文が同じものを使う。plain なら、品物の一言（notes）は付けない。 */
+export function gearFacts(rules, def, plain = false) {
   const skill = (id) => rules.skills.get(id)?.name ?? id;
   const range = def.reach && !def.reach.includes('engaged') ? (def.reach.includes('far') ? '遠くまで届く' : '離れた相手に届く') : null;
   return [
     def.damage ? `ダメージ ${def.damage}` : null,
-    def.skill && def.kind === 'weapon' ? skill(def.skill) : null,
+    def.skill && def.kind === 'weapon' ? `技能は${skill(def.skill)}` : null,
     def.kind === 'weapon' && def.hands === 2 ? '両手' : null,
     range,
     def.throwSkill ? '投げても使える' : null,
@@ -176,11 +246,11 @@ export function gearFacts(rules, def) {
     def.minSt ? `筋力${def.minSt}以上` : null,
     ...Object.entries(def.mods ?? {}).map(([k, v]) => `${MOD_NAME[k] ?? k}${signed(v)}`),
     ...(def.bonus ?? []).map((b) => `${b.skill ? skill(b.skill) : b.when}${signed(b.value)}`),
-    def.tool ? `${rules.tools?.[def.tool]?.name ?? def.tool}として使える` : null,
+    def.tool ? toolText(rules, def.tool) : null,
     ...(def.effect ? effectText(def.effect) : []),
     def.uses ? `1つの冒険で${def.uses}回` : null,
-    def.kind !== 'consumable' && def.expend ? '使うとなくなる' : null,
-    def.notes ?? null,
+    isExpendable(def) && !def.uses ? '1回使うとなくなる' : null,
+    plain ? null : def.notes ?? null,
   ].filter(Boolean);
 }
 
@@ -194,8 +264,8 @@ export function startMoney(rules, ch) {
 }
 
 export const sellPrice = (def) => Math.floor((def?.price ?? 0) / 2);
-/** 店で扱う品か（素手、呼び出し専用、ゆかりの品、値段のない品は売り買いできない）。 */
-export const isGoods = (def) => !!def && def.id !== 'unarmed' && !def.summonOnly && !def.signature && def.price > 0;
+/** 店で扱う品か（素手、呼び出し専用、ゆかりの品、値段のない品、この世界の時代に合わない品は売り買いできない）。 */
+export const isGoods = (def) => !!def && def.id !== 'unarmed' && !def.summonOnly && !def.signature && !def.foreign && def.shop !== false && def.price > 0;
 
 const countOf = (list) => (list ?? []).reduce((m, e) => ({ ...m, [e.id]: (m[e.id] ?? 0) + (e.qty ?? 1) }), {});
 
@@ -227,56 +297,88 @@ export const kitCost = (rules, items) => items.reduce((n, x) => n + (rules.equip
 
 /**
  * セットを、そのキャラクターが使える形に合わせる。
- * 武器は、ポイントを使った武器の技能で扱えて、もとの武器より高くない物に替える。力が足りない武器・鎧も軽い物にする。
- * すでに武器を特徴で持っているなら、セットの武器は省く。
+ * 武器は、ポイントを使った武器の技能で扱える物に替える（もとの武器より高くない物、なければいちばん安い物）。力が足りない武器・鎧も軽い物にする。
+ * すでに武器や鎧を特徴で持っているなら、セットの分は省く。
  */
 export function fitKit(rules, ch, kit) {
   const st = ch.attributes?.st ?? 10;
   const learned = (id) => (ch.skills ?? {})[id] ?? 0;
-  const relics = relicEntries(rules, ch).map((e) => rules.equipment.get(e.id));
-  const all = [...rules.equipment.values()].filter((e) => isGoods(e));
+  const def = (x) => rules.equipment.get(x.id);
+  const relics = relicEntries(rules, ch).map(def);
+  const all = [...rules.equipment.values()].filter(isGoods);
+  const weapons = all.filter((e) => e.kind === 'weapon' && !isExpendable(e) && (e.minSt ?? 0) <= st);
+  const top = Math.max(0, ...all.filter((e) => e.kind === 'weapon').map((e) => learned(e.skill)));
   const items = [];
   let main = true;
   for (const x of kit.items) {
-    let def = rules.equipment.get(x.id);
-    if (!def) continue;
-    if (def.kind === 'weapon' && !isExpendable(def)) {
-      if (relics.some((r) => r.kind === 'weapon')) continue;
-      const top = Math.max(0, ...all.filter((e) => e.kind === 'weapon').map((e) => learned(e.skill)));
-      const fits = (e) => e.kind === 'weapon' && !isExpendable(e) && e.price <= def.price && (e.minSt ?? 0) <= st;
-      if (main && top > 0 && learned(def.skill) < top) {
-        const pick = all.filter((e) => fits(e) && learned(e.skill) === top).sort((a, b) => b.price - a.price)[0];
-        if (pick) def = pick;
-      } else if ((def.minSt ?? 0) > st) {
-        const pick = all.filter((e) => fits(e) && e.skill === def.skill).sort((a, b) => b.price - a.price)[0];
-        if (pick) def = pick;
-      }
+    let d = def(x);
+    if (!d) continue;
+    if (d.kind === 'weapon' && !isExpendable(d)) {
+      if (relics.some((e) => e.kind === 'weapon')) continue;
+      if (main && top > 0 && learned(d.skill) < top) d = nearest(weapons.filter((e) => learned(e.skill) === top), d.price) ?? d;
+      if ((d.minSt ?? 0) > st) d = nearest(weapons.filter((e) => e.skill === d.skill), d.price) ?? nearest(weapons, d.price) ?? d;
       main = false;
     }
-    if (def.kind === 'armor' && (def.minSt ?? 0) > st) def = all.filter((e) => e.kind === 'armor' && slotOf(e) === slotOf(def) && (e.minSt ?? 0) <= st && e.price <= def.price).sort((a, b) => b.price - a.price)[0] ?? def;
-    if (def.kind === 'armor' && relics.some((r) => r.kind === 'armor' && slotOf(r) === slotOf(def))) continue;
-    if (items.some((y) => y.id === def.id)) continue;
-    items.push({ id: def.id, qty: x.qty ?? 1 });
+    if (d.kind === 'armor') {
+      if (relics.some((e) => e.kind === 'armor' && slotOf(e) === slotOf(d))) continue;
+      if ((d.minSt ?? 0) > st) d = nearest(all.filter((e) => e.kind === 'armor' && slotOf(e) === slotOf(d) && (e.minSt ?? 0) <= st), d.price) ?? d;
+    }
+    if (!items.some((y) => y.id === d.id)) items.push({ id: d.id, qty: x.qty ?? 1 });
   }
-  const twoHanded = items.some((x) => rules.equipment.get(x.id).kind === 'weapon' && handsOf(rules.equipment.get(x.id)) === 2)
-    && !items.some((x) => rules.equipment.get(x.id).kind === 'weapon' && handsOf(rules.equipment.get(x.id)) === 1);
-  const out = { equipment: items.filter((x) => !(twoHanded && rules.equipment.get(x.id).kind === 'shield')) };
+  const held = [...items.map(def), ...relics].filter((e) => e.kind === 'weapon' && !isExpendable(e));
+  const full = held.some((e) => handsOf(e) === 2) && !held.some((e) => handsOf(e) === 1);
+  return dressed(rules, items.filter((x) => !(full && def(x).kind === 'shield')));
+}
+
+/** 値段が上限を超えない中で、いちばん高い物。なければ、いちばん安い物。 */
+const nearest = (list, price) => [...list].sort((a, b) => (a.price <= price) === (b.price <= price) ? (a.price <= price ? b.price - a.price : a.price - b.price) : a.price <= price ? -1 : 1)[0] ?? null;
+
+/** 並びの先頭を優先して、身に着けた状態にする。 */
+function dressed(rules, items) {
+  const out = { equipment: items.map(({ id, qty }) => ({ id, qty })) };
   for (const x of [...out.equipment].reverse()) if (WEARABLE.includes(rules.equipment.get(x.id).kind) && !isExpendable(rules.equipment.get(x.id))) wear(rules, out, x.id);
   return out.equipment;
 }
 
-/** 所持金に収まらない分を、道具の後ろのほうから外す。武器・鎧・盾と服は最後まで残す。{ items, left: 外した品のid } */
+/**
+ * 所持金に収まる形にする。道具（後ろのほうから）、盾の順に外し、それでも足りなければ、鎧はいちばん安い服に、武器は安い物に替える。
+ * 最後に、余ったお金で買える物を戻す。{ items, left: 買えなかった品のid }
+ */
 export function affordable(rules, ch, items) {
   const budget = startMoney(rules, ch);
-  const keep = [...items];
+  const def = (x) => rules.equipment.get(x.id);
+  const st = ch.attributes?.st ?? 10;
+  const over = (list) => kitCost(rules, list) > budget;
+  if (!over(items)) return { items, left: [] };
+  const goods = [...rules.equipment.values()].filter((e) => isGoods(e) && (e.minSt ?? 0) <= st && !isExpendable(e)).sort((a, b) => a.price - b.price);
+  let keep = [...items];
   const left = [];
-  while (keep.length && kitCost(rules, keep) > budget) {
-    const loose = keep.filter((x) => !WEARABLE.includes(rules.equipment.get(x.id).kind));
-    const out = (loose.length ? loose : keep).at(-1);
-    keep.splice(keep.indexOf(out), 1);
-    left.push(out.id);
+  const place = new Map(items.map((x, i) => [x, i])); // 替えた品は、元の品のあった所に置く
+  const out = (x) => { keep = keep.filter((y) => y !== x); left.push(x); };
+  const swap = (x, to) => {
+    if (!to || to.price >= def(x).price) return;
+    if (keep.some((y) => y !== x && y.id === to.id)) { out(x); return; }
+    const y = { id: to.id, qty: 1 };
+    place.set(y, place.get(x));
+    keep = keep.map((z) => (z === x ? y : z));
+    left.push(x);
+  };
+  while (over(keep) && keep.some((x) => !WEARABLE.includes(def(x).kind))) out(keep.filter((x) => !WEARABLE.includes(def(x).kind)).at(-1));
+  for (const x of keep.filter((y) => def(y).kind === 'shield' || (def(y).kind === 'armor' && slotOf(def(y)) === 'head'))) if (over(keep)) out(x);
+  for (const x of keep.filter((y) => def(y).kind === 'armor')) if (over(keep)) swap(x, goods.find((e) => e.kind === 'armor' && slotOf(e) === 'body'));
+  for (const x of keep.filter((y) => def(y).kind === 'weapon').reverse()) {
+    if (!over(keep)) break;
+    const room = budget - kitCost(rules, keep.filter((y) => y !== x));
+    const weapons = goods.filter((e) => e.kind === 'weapon');
+    swap(x, weapons.filter((e) => e.skill === def(x).skill && e.price <= room).at(-1) ?? weapons[0]);
   }
-  return { items: keep, left };
+  while (keep.length && over(keep)) out(keep.at(-1));
+  for (const x of [...left].sort((a, b) => items.indexOf(a) - items.indexOf(b))) {
+    if (['weapon', 'armor'].includes(def(x).kind) || over([...keep, x])) continue;
+    keep.push(x);
+    left.splice(left.indexOf(x), 1);
+  }
+  return { items: dressed(rules, keep.sort((a, b) => place.get(a) - place.get(b))), left: left.map((x) => x.id) };
 }
 
 /** 持ち物の並びを1つの文字列にする。セットから入れたままか、手で選び直したかを見分けるのに使う。 */
@@ -292,10 +394,14 @@ export function takeKit(rules, ch, kit) {
   return left;
 }
 
-/** その世界の言い方で書いた金額。世界の通貨に「銀貨1枚＝100円」のような換算が書いてあれば、それも添える。 */
+/** 説明文に「銀貨n枚」とあるのに、その世界では別のお金を使うとき、添える一言。 */
+export const silverNote = (world, text) => { const one = coins(world, 1); return one.startsWith('銀貨') || !String(text ?? '').includes('銀貨') ? '' : `（この世界では、銀貨1枚が${one}）`; };
+
+/** その世界の言い方で書いた金額。世界の通貨に「銀貨1枚＝100円」のような換算が書いてあれば、その世界のお金で書く。 */
 export function coins(world, n) {
-  const m = /銀貨1枚[＝=]\s*([\d,.]+)\s*([^\s\d（）()、。]+?)(?:として|$|[（）()、。])/.exec(world?.currency ?? '');
-  return `${n}銀貨${m ? `（${Math.round(n * Number(m[1].replace(/,/g, ''))).toLocaleString('ja-JP')}${m[2]}）` : ''}`;
+  const m = /銀貨1枚[＝=]\s*(?:約|およそ)?\s*([\d,.]+)\s*([^\s\d（）()、。]+?)(?:として|換算|相当|程度|くらい|ぐらい|ほど|に|で|と(?=[考しす同み見])|$|[（）()、。])/.exec(world?.currency ?? '');
+  const minus = n < 0 ? '−' : '';
+  return m ? `${minus}${Math.round(Math.abs(n) * Number(m[1].replace(/,/g, ''))).toLocaleString('ja-JP')}${m[2]}` : `銀貨${minus}${Math.abs(n)}枚`;
 }
 
 /** その世界で選べるセットを、向いている順に並べる。jobKit は転生ガチャの境遇に決めてあるセット。 */
@@ -308,11 +414,17 @@ export function kitsFor(rules, ch, jobKit = null) {
 
 // ---------- 冒険への出入り ----------
 
-/** 冒険に持っていく物を整える。この世界にない品は置いていく（登録票からは消えない）。 */
+/** いまの持ち物・お金・失くした品を数えたもの。登録票へ戻すとき、ここからの増え減りだけを写す。 */
+export function tally(rules, pc) {
+  const own = (pc.equipment ?? []).filter((e) => !e.temp && !rules.equipment.get(e.id)?.signature && (e.qty ?? 1) > 0);
+  return { money: pc.money ?? 0, items: countOf(own), lost: (pc.traits ?? []).filter((t) => t.lost).map((t) => t.id) };
+}
+
+/** 冒険に持っていく物を整える。このルールにない品は置いていく（登録票からは消えない）。 */
 export function packGear(rules, pc) {
   const known = (pc.equipment ?? []).filter((e) => rules.equipment.has(e.id) && !rules.equipment.get(e.id).signature && (e.qty ?? 1) > 0);
   const relics = relicEntries(rules, pc);
-  const brought = { money: pc.money ?? 0, items: countOf(known) };
+  const brought = tally(rules, pc);
   pc.equipment = [...known, ...relics.map((e) => ({ ...e, equipped: false }))];
   for (const e of relics) if (e.equipped) wear(rules, pc, e.id);
   return brought;
@@ -327,9 +439,12 @@ export function loseRelic(rules, pc, id) {
   return true;
 }
 
+/** その品を失くしている特徴。失くしていなければ undefined。 */
+export const lostTrait = (rules, pc, id) => (pc.traits ?? []).find((x) => x.lost && relicItem(rules.traits.get(x.id), x) === id);
+
 /** 失くしていたゆかりの品が戻った。 */
 export function regainRelic(rules, pc, id) {
-  const t = (pc.traits ?? []).find((x) => x.lost && relicItem(rules.traits.get(x.id), x) === id);
+  const t = lostTrait(rules, pc, id);
   if (!t) return false;
   delete t.lost;
   gain(rules, pc, id);
@@ -355,44 +470,55 @@ export function liftCurse(rules, pc, traitId, cost) {
 
 /**
  * 冒険から帰ったPCの持ち物・お金・失くした品・解けた呪いを、登録票のキャラクターに写す。{ ch, changes: 文の列 }
- * 増えた分・減った分だけを足し引きするので、出発のあとで登録票をいじっていても、ほかの冒険と並んで進めていても壊れない。
+ * その冒険で変わった分だけを写すので、出発のあとで登録票をいじっていても、ほかの冒険と並んで進めていても壊れない。
+ * 登録票にもう残っていない品をこの冒険で売っていたら、その代金は入らない（1つの品が、2つの冒険で売れてしまうため）。
  * 同じ冒険から2度は写さない（そのときは null）。rules はワールドまでのルール（シナリオだけの品は、思い出の品として名前だけ残す）。
+ * from は { nameOf(id), world, scenarioId, title }。
  */
-export function bringHome(rules, ch, pc, sid, nameOf = (id) => id) {
-  if (!pc.state?.brought || (ch.returned ?? []).includes(sid)) return null;
+export function bringHome(rules, ch, pc, key, { nameOf = (id) => id, world = null, scenarioId = null, title = '' } = {}) {
+  if (!pc.state?.brought || (ch.returned ?? []).includes(key)) return null;
   const out = markBefore(structuredClone(ch));
   const changes = [];
-  const mine = (pc.equipment ?? []).filter((e) => !e.temp && !rules.equipment.get(e.id)?.signature);
+  const last = { ...pc, equipment: structuredClone(pc.equipment ?? []).filter((e) => !e.temp) };
+  pickUp(rules, last); // 投げたままの武器は、拾って帰る
+  const mine = last.equipment.filter((e) => !rules.equipment.get(e.id)?.signature);
   const end = countOf(mine);
   const start = pc.state.brought.items;
+  let twice = 0;
   out.equipment = (out.equipment ?? []).filter((e) => !rules.equipment.get(e.id)?.signature);
   for (const id of new Set([...Object.keys(start), ...Object.keys(end)])) {
     const diff = (end[id] ?? 0) - (start[id] ?? 0);
     const def = rules.equipment.get(id);
     if (!def) {
-      if (diff > 0) { out.keepsakes = [...new Set([...(out.keepsakes ?? []), nameOf(id)])]; changes.push(`${nameOf(id)}（思い出の品）`); }
+      if (diff > 0) {
+        const name = nameOf(id);
+        if (!(out.keepsakes ?? []).some((k) => k.name === name && k.scenarioId === scenarioId)) out.keepsakes = [...(out.keepsakes ?? []), { name, scenarioId, title }];
+        changes.push(`${name}を思い出の品として持ち帰った`);
+      }
       continue;
     }
     const e = out.equipment.find((x) => x.id === id);
     if (diff) {
-      const q = Math.max(0, (e?.qty ?? 0) + diff);
-      if (!e && q) out.equipment.push({ id, qty: q }); else if (e) e.qty = q;
-      changes.push(`${def.name}${signed(diff)}`);
+      const q = (e?.qty ?? 0) + diff;
+      if (q < 0) twice += sellPrice(def) * Math.min(-q, pc.state.sold?.[id] ?? 0);
+      if (!e && q > 0) out.equipment.push({ id, qty: q }); else if (e) e.qty = Math.max(0, q);
+      changes.push(`${def.name}が${Math.abs(diff)}つ${diff > 0 ? '増えた' : '減った'}`);
     }
-    const last = mine.find((x) => x.id === id);
+    const kept = mine.find((x) => x.id === id);
     const cur = out.equipment.find((x) => x.id === id);
-    if (last && cur && WEARABLE.includes(def.kind)) cur.equipped = !!last.equipped;
+    if (kept && cur && WEARABLE.includes(def.kind)) cur.equipped = !!kept.equipped;
   }
   out.equipment = out.equipment.filter((e) => (e.qty ?? 1) > 0);
-  const gold = (pc.money ?? 0) - pc.state.brought.money;
-  if (gold) changes.push(`銀貨${signed(gold)}`);
+  const earned = (pc.money ?? 0) - pc.state.brought.money;
+  const gold = earned - twice;
+  if (gold) changes.push(`お金が${coins(world, Math.abs(gold))}${gold > 0 ? '増えた' : '減った'}`);
 
+  const lostBefore = pc.state.brought.lost ?? (ch.traits ?? []).filter((t) => t.lost).map((t) => t.id);
   for (const t of out.traits ?? []) {
     const p = (pc.traits ?? []).find((x) => x.id === t.id);
-    if (!p || !relicItem(rules.traits.get(t.id), t)) continue;
-    const name = rules.equipment.get(relicItem(rules.traits.get(t.id), t))?.name;
-    if (p.lost && !t.lost) { t.lost = true; changes.push(`${name}を失くした`); }
-    if (!p.lost && t.lost) { delete t.lost; changes.push(`${name}を取り戻した`); }
+    if (!p || !!p.lost === lostBefore.includes(t.id)) continue;
+    const name = rules.equipment.get(relicItem(rules.traits.get(t.id), t))?.name ?? rules.traits.get(t.id)?.name ?? t.id;
+    if (p.lost) { t.lost = true; changes.push(`${name}を失くした`); } else { delete t.lost; changes.push(`${name}を取り戻した`); }
   }
   for (const x of pc.state.lifted ?? []) {
     if (!(out.traits ?? []).some((t) => t.id === x.id)) continue;
@@ -401,10 +527,12 @@ export function bringHome(rules, ch, pc, sid, nameOf = (id) => id) {
     out.pointsDebt = (out.pointsDebt ?? 0) + x.points;
     changes.push(`${x.name}の呪いが解けた`);
   }
-  out.money = Math.max(0, ledger(rules, ch).money + gold);
+  // 並んで進めた冒険でお金を使いすぎても、0で止める（登録票で使いすぎて、もともと足りない分は、そのまま残す）
+  const was = ledger(rules, ch).money;
+  out.money = was < 0 ? was + gold : Math.max(0, was + gold);
   out.purse = out.money;
   out.carried = countOf(out.equipment);
-  out.returned = [...(out.returned ?? []), sid];
+  out.returned = [...(out.returned ?? []), key];
   return { ch: out, changes };
 }
 

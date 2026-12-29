@@ -4,11 +4,17 @@ import { activeGear } from './gear.mjs';
 
 const TIERS = ['easy', 'average', 'hard'];
 
+/** その時代での品物の姿。 */
+function inEra({ modern, ...e }, era, here) {
+  return { ...e, ...(era === 'modern' ? modern : null), ...(here ? {} : { foreign: true }) };
+}
+
 /**
  * ルールデータを索引化する。extensions はワールド・シナリオが足す技能・特徴・装備（上の層から順に、null 可）。
  * 拡張は { skills, traits, reincarnation, equipment, restrictions?, allowedOrigins? } の形。
  * restrictions に挙げたidは使えなくなる（ワールドが禁じる技能など）。allowedOrigins は選べる転生の型。
- * era は世界の時代（'old' か 'modern'）。その時代だけの品物・初期セット・特徴を選り分ける。
+ * era は世界の時代（'old' か 'modern'）。その時代だけの初期セット・特徴を選り分ける。時代に合わない品物には foreign を付け、店や候補に出さない
+ * （すでに持っている物は、そのまま使える）。品物に時代ごとの言い方（modern: { name, notes, shop }）があれば、それに替える。
  * @param {{core, skills, traits, reincarnation, equipment, origins}} data 各JSONの中身
  */
 export function buildRules(data, ...extensions) {
@@ -25,7 +31,7 @@ export function buildRules(data, ...extensions) {
     skills: new Map(merged('skills', data.skills.skills).map((s) => [s.id, s])),
     traits: new Map(merged('traits', data.traits.traits).filter(fits).map((t) => [t.id, t])),
     reincarnation: new Map(merged('reincarnation', data.reincarnation.reincarnation).map((t) => [t.id, t])),
-    equipment: new Map(merged('equipment', data.equipment.equipment).filter(fits).map((e) => [e.id, e])),
+    equipment: new Map(merged('equipment', data.equipment.equipment).map((e) => [e.id, inEra(e, era, fits(e))])),
     gearGroups: data.equipment.groups ?? {},
     tools: data.equipment.tools ?? {},
     kits: (data.equipment.kits ?? []).filter(fits),
@@ -325,12 +331,13 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
     for (const e of ch.reincarnation ?? []) {
       if (!before.has(e.id)) errors.push(`転生技能「${rules.reincarnation.get(e.id)?.name ?? e.id}」は作成時にしか取得できません`);
     }
-    const beforeTraits = new Set((previous.traits ?? []).map((e) => e.id));
+    const beforeTraits = new Map((previous.traits ?? []).map((e) => [e.id, e]));
     for (const e of ch.traits ?? []) {
       const def = rules.traits.get(e.id);
-      if (def?.kind === 'disadvantage' && !beforeTraits.has(e.id)) {
-        errors.push(`欠点「${def.name}」は成長の場面では新しく取れません`);
-      }
+      if (def?.kind !== 'disadvantage') continue;
+      const was = beforeTraits.get(e.id);
+      if (!was) errors.push(`欠点「${def.name}」は、冒険に出たあとは新しく取れません`);
+      else if (traitCost(def, e) < traitCost(def, was)) errors.push(`欠点「${def.name}」は、冒険に出たあとは重くできません`);
     }
   }
 

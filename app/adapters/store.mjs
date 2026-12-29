@@ -26,7 +26,7 @@
 //     watch(sid, onChange, onState) → unsubscribe  onChange(種類, 値)：card / state / log / seats / moves / talk / lock
 //     load(sid)                    → Promise<{ card, state, log, seats, moves }>   いまの値を1回読む
 //     save(sid, { state, log, fromIndex, card })   → Promise<void>   手番ロックを持っている間だけ呼ぶ
-//     saveSeat / saveMove / saveTalk(sid, seatId, 値)、removeSeat(sid, seatId) → Promise<void>   自分の席の分だけ書く
+//     saveSeat / patchSeat（一部だけ）/ saveMove / saveTalk(sid, seatId, 値)、removeSeat(sid, seatId) → Promise<void>   自分の席の分だけ書く
 //     newSeatId()                  → string
 //     patchCard(sid, 差分)          → Promise<void>
 //     rev(sid)                     → Promise<number|null>   状態の通し番号
@@ -368,6 +368,8 @@ async function createTables() {
     /** 状態の通し番号。書く直前に、ほかの端末が先に進めていないかを確かめる。 */
     async rev(sid) { return (await part(sid).get()).data()?.rev ?? null; },
     saveSeat: (sid, seatId, seat) => root(sid).collection('seats').doc(seatId).set(plainJson(seat)),
+    /** 席の一部だけを書く。同じ席への書き込みが並んでも、ほかの印を消さない。 */
+    patchSeat: (sid, seatId, x) => root(sid).collection('seats').doc(seatId).update(plainJson(x)),
     removeSeat: (sid, seatId) => root(sid).collection('seats').doc(seatId).delete(),
     saveMove: (sid, seatId, move) => root(sid).collection('moves').doc(seatId).set(plainJson(move)),
     saveSealed: (sid, seatId, x) => root(sid).collection('sealed').doc(seatId).set(plainJson(x)),

@@ -92,6 +92,7 @@
         {
           "id": "rotten_floor",
           "text": "床板が一部腐っている",
+          "kinds": ["footing", "fall"],
           "check": {
             "skill": "acrobatics",
             "modifier": 2

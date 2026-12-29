@@ -2,7 +2,7 @@
   "scenarios": [
     {
       "id": "starfall_altar",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "title": "星落ちの祭壇",
       "worldId": "astra",
       "summary": "辺境の村ハルネに転生者が現れた。村の北の森には、願いをひとつだけ叶えてくれる祭壇があるらしい。何人で行っても、叶うのは一人分だけ。",
@@ -16,7 +16,7 @@
     },
     {
       "id": "first_gate",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "title": "門の開いた朝",
       "worldId": "reiwa_tokyo",
       "incidents": [
