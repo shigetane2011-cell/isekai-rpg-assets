@@ -190,7 +190,7 @@ function ownClues(s, was, found, pid) {
 }
 
 /** 結果のうち、描写に要るものだけ。行動の前の状態などは大きいので落とす。 */
-function brief({ before: _b, boost: _p, reroll, steps, ...rest }) {
+function brief({ before: _b, boost: _p, first: _f, reroll, steps, ...rest }) {
   return { ...rest, reroll: reroll && { force: reroll.force, names: reroll.names }, ...(steps ? { steps: steps.map((x) => ({ adj: x.adj, res: brief(x.res) })) } : {}) };
 }
 

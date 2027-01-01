@@ -1248,6 +1248,9 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null, si
   const inFight = hasHostile(s) || !!s.clash;
   meet(s);
 
+  // 振り直しても、先に済ませた衝動と契約の判定はそのまま。記録にも残す
+  if (reroll?.first?.length) res.rolls.push(...reroll.first);
+  if (reroll) for (const id of adj.urges ?? []) pc.state.urged = { ...(pc.state.urged ?? {}), [id]: s.turns ?? 0 };
   // 欠点の衝動：失敗すると、その行動はとれない
   for (const id of reroll ? [] : adj.urges ?? []) {
     const u = urgeTraits(rules, pc).find((t) => t.id === id);
@@ -1263,6 +1266,7 @@ export function resolveAction(rules, s, adj, rng = defaultRng, reroll = null, si
     res.rolls.push(r);
     if (!r.success) { res.urgeFailed = 'pact'; res.outcome = 'urge'; }
   }
+  if (res.rolls.length) res.first = res.rolls.length;
 
   // 自分の行動の判定。転生技能の後押しと反動を足し、振り直しならその結果と比べて良い方を採る。base と mods は、技能値とそこに足す修正、skill は使う技能
   const mainRoll = (what, base, mods, tag, name, skill = null) => {
@@ -1374,7 +1378,7 @@ function forebode(rules, s, res, rng, secret) {
 
 /** 振り直すときに resolveAction へ渡す情報を作る。choice は rerollChoices の1つ。 */
 export function rerollFrom(res, choice) {
-  return { ids: [...(res.reroll?.ids ?? []), choice.id], names: [...(res.reroll?.names ?? []), choice.name], best: res.mainRoll, opposed: res.opposedRoll, force: choice.force };
+  return { ids: [...(res.reroll?.ids ?? []), choice.id], names: [...(res.reroll?.names ?? []), choice.name], best: res.mainRoll, opposed: res.opposedRoll, force: choice.force, first: res.rolls.slice(0, res.first ?? 0) };
 }
 
 /** 死に戻り：持ち主が倒れたら、行動の前の状態に戻す。使った回数と、すり減った心だけが残る。 */
