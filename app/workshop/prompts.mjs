@@ -29,7 +29,7 @@ const WORLD_SHAPE = `{
   "glossary": [{ "term": "", "meaning": "" }],
   "gmGuide": "GMへの指示（プレイヤーには見せない）", "secrets": "世界の秘密（プレイヤーには見せない）",
   "incidents": [{ "id": "", "name": "異変の短い名前", "summary": "何が起きたか（2文。プレイヤーに見せてよい）", "magic": "この異変での力の現れ方", "fromWorlds": "別の世界から来る者がいるなら、どこから", "commonKnowledge": "世間がどこまで知っていて、どう受け止めているか", "origins": ["この異変で主人公になりやすい転生の型のid"], "factions": [{ "id": "", "name": "", "description": "", "stance": "異変に関わった者への態度" }], "glossary": [{ "term": "", "meaning": "" }], "backgrounds": ["背景画像のid"], "gmGuide": "GMへの指示（プレイヤーには見せない）", "secrets": "この異変の真相（プレイヤーには見せない）" }],
-  "backgrounds": ["背景画像のid"], "startingPoints": 120,
+  "backgrounds": ["背景画像のid"], "startingPoints": 140,
   "ruleExtensions": { "skills": [], "equipment": [] }, "ruleRestrictions": { "equipment": [] }
 }`;
 

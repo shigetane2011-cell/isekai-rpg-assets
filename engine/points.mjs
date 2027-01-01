@@ -81,17 +81,29 @@ export function traitCost(def, entry) {
   return (def.cost ?? 0) + (def.costPerLevel ?? 0) * level;
 }
 
+/** 能力値や意志・知覚を、基準から n 段動かすのに使うポイント。下げて戻るのは、上げるときの半分ほど。 */
+export const stepCost = (x, n) => n * (n < 0 ? x.refundPerLevel ?? x.costPerLevel : x.costPerLevel);
+
 /** 技能に使えるポイント値か（1, 2, 4, 8, 12, ...）。 */
 export function isValidSkillPoints(p) {
   return p === 1 || p === 2 || (p >= 4 && p % 4 === 0);
 }
 
-/** ポイントと難度から、基準能力値への修正を出す。 */
+/** ポイントと難度から、基準能力値への修正を出す。1pt・2pt・4ptは表のとおりで、そのあとは4ptごとに+1。 */
 export function skillOffset(points, difficulty, core) {
-  const o = core.skillCost.offsetAtOnePoint[difficulty];
-  if (points === 1) return o;
-  if (points === 2) return o + 1;
-  return o + 2 + (points - 4) / 4;
+  const [one, two, four] = core.skillCost.offsets[difficulty];
+  return points === 1 ? one : points === 2 ? two : four + (points - 4) / 4;
+}
+
+/**
+ * 能力値 base から、習ったぶんだけで出せる技能値 { value, reach }。points が 0 なら、習わずに試すときの値。
+ * 能力値がどれだけ高くても、習いかたが浅いうちは reach までしか届かない（特徴や道具の修正は、このあとに足す）。届く所に限りがなければ null。
+ */
+export function taught(points, difficulty, base, core) {
+  const raw = base + (points > 0 ? skillOffset(points, difficulty, core) : core.skillCost.untrainedPenalty);
+  const r = core.skillCost.reach[points > 0 ? points : 0];
+  const reach = r === undefined ? null : Math.max(core.creation.skillValueCap, 16) + r;
+  return { value: reach === null ? raw : Math.min(raw, reach), reach };
 }
 
 function levelOf(def, entry) {
@@ -199,8 +211,8 @@ function ownSkillValue(rules, ch, id, derived) {
     .filter((e) => e.type === 'skillFloor' && e.tags.some((t) => (def.tags ?? []).includes(t)))
     .map((e) => Math.min(rules.core.creation.skillValueCap, base + e.offset));
   let value = floors.length ? Math.max(...floors) : null;
-  if (points > 0) value = Math.max(value ?? -Infinity, base + skillOffset(points, effectiveDifficulty(rules, ch, def), rules.core));
-  else if (def.default) value = Math.max(value ?? -Infinity, base + rules.core.skillCost.untrainedPenalty);
+  if (points > 0) value = Math.max(value ?? -Infinity, taught(points, effectiveDifficulty(rules, ch, def), base, rules.core).value);
+  else if (def.default) value = Math.max(value ?? -Infinity, taught(0, def.difficulty, base, rules.core).value);
   if (value === null) return null;
 
   for (const { def: t, entry, level } of owned) {
@@ -222,8 +234,11 @@ export function chosenParry(rules, ch, skillId) {
 /** ポイント内訳。前世の知識の無償ポイントは技能コストから差し引く。 */
 export function pointBreakdown(rules, ch) {
   const core = rules.core;
-  const attrs = core.attributes.reduce((s, at) => s + (ch.attributes[at.id] - at.base) * at.costPerLevel, 0);
-  const derived = core.derived.reduce((s, d) => s + ((ch.derivedBought ?? {})[d.id] ?? 0) * d.costPerLevel, 0);
+  const attrs = core.attributes.reduce((s, at) => s + stepCost(at, ch.attributes[at.id] - at.base), 0);
+  const derived = core.derived.reduce((s, d) => s + stepCost(d, (ch.derivedBought ?? {})[d.id] ?? 0), 0);
+
+  // 能力値・意志・知覚を下げて戻る分。欠点と合わせて、作成時の上限までにする
+  const lowered = core.attributes.reduce((s, at) => s + Math.min(0, stepCost(at, ch.attributes[at.id] - at.base)), 0) + core.derived.reduce((s, d) => s + Math.min(0, stepCost(d, (ch.derivedBought ?? {})[d.id] ?? 0)), 0);
 
   let skills = Object.values(ch.skills ?? {}).reduce((s, p) => s + p, 0);
   for (const e of ch.reincarnation ?? []) {
@@ -250,7 +265,7 @@ export function pointBreakdown(rules, ch) {
   const spent = attrs + derived + skills + advantages + disadvantages + reincarnation;
   // 解けた呪いの分（pointsDebt）は、成長ポイントで返し終えるまで持ち点に足しておく
   const total = ch.pointsTotal + (ch.pointsDebt ?? 0);
-  return { attrs, derived, skills, advantages, disadvantages, reincarnation, spent, total, unspent: total - spent };
+  return { attrs, derived, lowered, skills, advantages, disadvantages, reincarnation, spent, total, unspent: total - spent };
 }
 
 /** 冒険に出る前か後かで、確かめ方を変える（validateCharacter に渡すもの）。 */
@@ -359,7 +374,8 @@ export function validateCharacter(rules, ch, { phase = 'creation', previous = nu
 
   const bd = pointBreakdown(rules, ch);
   if (phase === 'creation') {
-    if (bd.disadvantages < cr.disadvantageLimit) errors.push(`欠点の合計 ${bd.disadvantages} が上限 ${cr.disadvantageLimit} を超えています`);
+    const back = -(bd.disadvantages + bd.lowered);
+    if (back > -cr.disadvantageLimit) errors.push(`${bd.disadvantages ? '欠点' : '能力値を下げること'}で戻るポイント ${back}${bd.disadvantages && bd.lowered ? `（能力値を下げた分の${-bd.lowered}を含む）` : ''} が上限 ${-cr.disadvantageLimit} を超えています`);
     if (bd.reincarnation > cr.reincarnationLimit) errors.push(`転生技能の合計 ${bd.reincarnation}pt が上限 ${cr.reincarnationLimit}pt を超えています`);
   }
   if (bd.unspent < 0) errors.push(`ポイントが ${-bd.unspent} 足りません（使用 ${bd.spent} / ${bd.total}）`);

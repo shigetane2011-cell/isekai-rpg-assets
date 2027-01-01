@@ -1,6 +1,6 @@
 // 登録票の、選ぶ欄：能力値・技能・特徴と欠点・転生技能。
 // 並べ方と探し方は3つとも同じ：取っているもの、おすすめ、畳んだ分類の順。探すと、分類に関係なく全体から出る。
-import { skillValue, derivedValues, skillDef, traitCost, pointBreakdown, hasPastLife, canTakeSpecial, effectiveDifficulty, targetsOf } from '../../engine/points.mjs';
+import { skillValue, derivedValues, skillDef, traitCost, pointBreakdown, hasPastLife, canTakeSpecial, effectiveDifficulty, targetsOf, taught, stepCost } from '../../engine/points.mjs';
 import { gearFacts, silverNote, isGoods } from '../../engine/gear.mjs';
 import { makePastKnowledgeSkill, PAST_KNOWLEDGE_SKILL_ID, originDefOf, capSkills } from './suggest.mjs';
 import { getWorld } from '../catalog.mjs';
@@ -51,7 +51,7 @@ export function placeToCut() {
   const cost = (map, list) => top(list.filter((e) => map.has(e.id)).map((e) => [`tr-${e.id}`, traitCost(map.get(e.id), e)]));
   const [tab] = top([['attrs', b.attrs + b.derived], ['skills', b.skills], ['traits', b.advantages], ['reinc', b.reincarnation]]);
   const focus = {
-    attrs: () => top([...rules.core.attributes.map((a) => [`v-${a.id}-down`, (ch.attributes[a.id] - a.base) * a.costPerLevel]), ...rules.core.derived.map((x) => [`v-d-${x.id}-down`, (ch.derivedBought[x.id] ?? 0) * x.costPerLevel])]),
+    attrs: () => top([...rules.core.attributes.map((a) => [`v-${a.id}-down`, stepCost(a, ch.attributes[a.id] - a.base)]), ...rules.core.derived.map((x) => [`v-d-${x.id}-down`, stepCost(x, ch.derivedBought[x.id] ?? 0)])]),
     skills: () => top(Object.entries(ch.skills).map(([id, p]) => [`sk-${id}`, p])),
     traits: () => cost(rules.traits, ch.traits),
     reinc: () => cost(rules.reincarnation, ch.reincarnation),
@@ -116,16 +116,16 @@ export function panelAttrs() {
     const v = ch.attributes[a.id];
     return card(a.id, a.name,
       counter(stepper, `v-${a.id}`, v, Math.min(v, c.attributeMin), isPlayed() ? 20 : c.attributeMax, set(a.id, (nv) => { ch.attributes[a.id] = nv; }), a.name),
-      [`1上げるごとに${a.costPerLevel}pt　いま `, h('span', { class: 'num' }, points((v - a.base) * a.costPerLevel))]);
+      [`1上げるごとに${a.costPerLevel}pt　いま `, h('span', { class: 'num' }, points(stepCost(a, v - a.base)))]);
   });
   const buyable = core.derived.filter((x) => x.costPerLevel > 0).map((x) => {
     const v = ch.derivedBought[x.id] ?? 0;
     return card(x.id, [`${x.name} `, h('span', { class: 'num' }, d[x.id])],
       counter(stepper, `v-d-${x.id}`, v, x.minBought, x.maxBought, set(x.id, (nv) => { ch.derivedBought[x.id] = nv; }), `${x.name}に足す数`),
-      `1足すごとに${x.costPerLevel}pt（${x.minBought < 0 ? `${signed(x.minBought)}から` : ''}${signed(x.maxBought)}まで）`);
+      `1足すごとに${x.costPerLevel}pt（${x.minBought < 0 ? `下げると${x.refundPerLevel}pt戻る。${signed(x.minBought)}から` : ''}${signed(x.maxBought)}まで）`);
   });
   return [
-    h('p', { class: 'hint' }, isPlayed() ? 'ふつうの人が10です。成長ポイントで伸ばせます。' : `ふつうの人が10です。作るときは${c.attributeMin}〜${c.attributeMax}の間で決められ、10より下げるとポイントが戻ります。`),
+    h('p', { class: 'hint' }, isPlayed() ? 'ふつうの人が10です。成長ポイントで伸ばせます。' : `ふつうの人が10です。作るときは${c.attributeMin}〜${c.attributeMax}の間で決められ、10より下げるとポイントが少し戻ります（欠点と合わせて${-c.disadvantageLimit}ptまで）。知力と敏捷は、たくさんの技能に効くので高めです。`),
     h('div', { class: 'stat-grid' }, attrs),
     h('h3', {}, 'HP・MP・意志・知覚に足す'),
     h('p', { class: 'hint' }, '能力値から決まる値に、ポイントで足せます。意志と知覚は、下げてポイントを戻すこともできます。'),
@@ -299,7 +299,7 @@ export function panelSkills() {
     ];
   };
   return [
-    h('p', { class: 'hint' }, 'サイコロを3つ振って、合計が技能の数字以下なら成功します。', h('b', {}, '10で半々、12で得意、14でまず成功'), 'です。灰色は、習わずに試すときの数字。行を押すと内訳が出ます。「救助」「鍵」のような、ふだんの言葉でも探せます。'),
+    h('p', { class: 'hint' }, 'サイコロを3つ振って、合計が技能の数字以下なら成功します。', h('b', {}, '10で半々、12で得意、14でまず成功'), 'です。1ptと2ptは、かじった程度。得意にするなら4pt、本職にするなら8pt以上を使います。能力値が高くても、', [1, 2, 4, 8].map((p) => `${p}ptなら${taught(p, 'easy', 99, rules.core).reach}`).join('、'), 'までしか届きません。灰色は、習わずに試すときの数字。行を押すと内訳が出ます。「救助」「鍵」のような、ふだんの言葉でも探せます。'),
     picker({
       id: 'f-skill-q', label: '技能の分類', query: state.skillQuery, placeholder: '技能を探す',
       group: state.ownedOnly ? 'owned' : state.skillTag,
@@ -628,14 +628,15 @@ export function panelTraits() {
   const { rules, ch } = state;
   const all = allTraits();
   const high = over();
-  const lim = state.rules.core.creation.disadvantageLimit;
+  const { lowered } = pointBreakdown(rules, ch);
+  const lim = rules.core.creation.disadvantageLimit - lowered;
   const back = ch.traits.reduce((n, e) => n + Math.min(0, rules.traits.has(e.id) ? traitCost(rules.traits.get(e.id), e) : 0), 0);
   const rows = (list, place = '', grouped = false) => h('div', { class: 'list' }, list.map((t) => traitRow(t, 'traits', place, high, { grouped })));
   const keys = [...Object.keys(state.data.traits.groups ?? {}), 'local'];
   const of = (kind, g) => all.filter((t) => t.kind === kind && (g === 'local' ? !keys.includes(t.group) : t.group === g));
   const groups = Object.fromEntries(KINDS.map(([kind]) => [kind, keys.map((g) => ({ g, list: of(kind, g) })).filter((x) => x.list.length).map((x) => ({ ...x, name: groupName(x.list[0]) }))]));
   const relicHint = (kind, g) => (g === 'relic' ? h('p', { class: 'hint' }, RELIC_HINT[kind]) : null);
-  const note = { advantage: 'ポイントを使って買います', disadvantage: isPlayed() ? '冒険に出たあとは、新しく取れません' : `取るとポイントが戻ります（いま${points(back)}、${points(lim)}まで）` };
+  const note = { advantage: 'ポイントを使って買います', disadvantage: isPlayed() ? '冒険に出たあとは、新しく取れません' : `取るとポイントが戻ります（いま${points(back)}、${points(lim)}まで${lowered ? `。能力値を下げて戻した${-lowered}ptも、合わせて数えます` : ''}）` };
   const byKind = (list, grouped = false) => KINDS.map(([kind, name]) => [name, list.filter((t) => t.kind === kind)]).filter(([, x]) => x.length).map(([name, x]) => h('section', { class: 'pick-block' }, h('h4', {}, name), rows(x, '', grouped)));
   const mine = all.filter((t) => hasTrait(t.id));
   const own = () => block('own-traits', `取っている特徴・欠点 ${mine.length}`, null, mine.length ? byKind(mine) : nothing('traits', 'すべての特徴・欠点を見る'));

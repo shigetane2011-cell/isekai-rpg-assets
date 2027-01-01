@@ -26,7 +26,7 @@
     "dear": "どぶ板横丁の宿の娘ポルカ。「ロロ」ではなく、名前で呼んでくれる。手袋を編んでくれたと思ったら、銀貨十五枚の請求書がついていた。そういう子なのに、この子の荷物だけは、いつもただで運んでしまう",
     "goal": "ルシアンに三年分の給料を、客の前で一枚ずつ数えて払わせ、母の牛を買いもどす。倍の約束で二兆枚にふくらんだ残りは、荷物持ちをさせて返させる。そのあいだ、ずっと「ポチ」と呼ぶ"
   },
-  "rulesVersion": "0.1.0",
+  "rulesVersion": "0.2.0",
   "pointsTotal": 500,
   "attributes": {
     "st": 26,
@@ -37,7 +37,7 @@
   "derivedBought": {
     "hp": 0,
     "mp": 0,
-    "will": -2,
+    "will": -1,
     "per": 0
   },
   "customSkills": [
@@ -54,13 +54,13 @@
     }
   ],
   "skills": {
-    "labor": 1,
-    "brawling": 12,
+    "labor": 2,
+    "brawling": 16,
     "throwing": 4,
     "endurance": 2,
-    "x_holding_back": 8,
+    "x_holding_back": 12,
     "negotiation": 16,
-    "appraisal": 8,
+    "appraisal": 12,
     "accounting": 4,
     "observation": 4,
     "cooking": 4,

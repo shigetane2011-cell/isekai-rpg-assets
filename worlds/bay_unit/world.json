@@ -291,7 +291,7 @@
     "shopping_street",
     "apartment"
   ],
-  "startingPoints": 120,
+  "startingPoints": 140,
   "ruleExtensions": {
     "skills": [
       {

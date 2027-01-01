@@ -144,8 +144,8 @@
 
 ```json
 {
-  "id": "...", "name": "名前", "concept": "人物像", "rulesVersion": "0.1.0",
-  "pointsTotal": 120,
+  "id": "...", "name": "名前", "concept": "人物像", "rulesVersion": "0.2.0",
+  "pointsTotal": 140,
   "attributes": { "st": 9, "dx": 11, "iq": 13, "ht": 11 },
   "derivedBought": { "hp": 0, "mp": 0, "will": 0, "per": 1 },
   "skills": { "herbalism": 8, "observation": 4 },
@@ -233,7 +233,7 @@
 | `religion` / `history` / `glossary` | | 信仰、歴史、用語集 `{ term, meaning }` |
 | `gmGuide` / `secrets` | | GMだけが知ること（プレイヤーには見せない） |
 | `backgrounds` | | この世界で使う背景画像のid |
-| `startingPoints` | | キャラクターの初期ポイント（省略時120） |
+| `startingPoints` | | キャラクターの初期ポイント（省略時140。50〜500） |
 | `ruleExtensions` | | この世界だけの技能・特徴・転生技能・装備と、初期セット（`kits`）。idは `x_` で始める |
 | `ruleRestrictions` | | この世界で使えなくする技能・特徴・装備・初期セットのid（例：宇宙の世界では魔法の技能を使えない） |
 | `incidents` / `defaultIncident` | | 起こりうる異変の一覧（下の「異変」）と、シナリオに指定がないときの異変のid |

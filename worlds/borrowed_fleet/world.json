@@ -306,7 +306,7 @@
     "throne_room",
     "bazaar"
   ],
-  "startingPoints": 120,
+  "startingPoints": 140,
   "ruleExtensions": {
     "skills": [
       {

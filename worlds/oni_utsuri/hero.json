@@ -26,18 +26,18 @@
     "dear": "喜八の女房、おりん。団子が食べたいと言いだすと、夜明け前でも買いに行かせる。毎晩「あんたの好物」と、煮豆を山盛りで出す。本物の喜八は煮豆が大きらいだったと、きのう隣で聞いた。こわくて、わけを聞けずにいる",
     "goal": "おりんに「あんた、だれ」と言われる前に、十蔵を引きずっていって喜八殺しを白状させ、提灯代二両も払わせる。そのうえで本名を名のって口説き、「おかえり、まさるさん」と言わせる"
   },
-  "rulesVersion": "0.1.0",
-  "pointsTotal": 120,
+  "rulesVersion": "0.2.0",
+  "pointsTotal": 140,
   "attributes": {
-    "st": 9,
-    "dx": 13,
+    "st": 10,
+    "dx": 12,
     "iq": 12,
-    "ht": 11
+    "ht": 10
   },
   "derivedBought": {
-    "hp": 3,
+    "hp": 2,
     "mp": 0,
-    "will": -2,
+    "will": 0,
     "per": 1
   },
   "customSkills": [
@@ -61,8 +61,6 @@
     "dirty_tricks": 4,
     "insight": 4,
     "deception": 4,
-    "persuasion": 4,
-    "stealth": 4,
     "x_kuse_osae": 2
   },
   "traits": [

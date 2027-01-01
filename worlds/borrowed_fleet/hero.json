@@ -26,12 +26,12 @@
     "dear": "ペトラ、二十三歳。同じ牢にいた、もう一人のにせヤマモト。うそが下手すぎて、笑われて帰された。山本を本物だと信じる、ただ一人の人。ただし、だれの話でも信じる。いまは七番桟橋の揚げパン屋で、「給料が出たら払う」という傭兵に、ツケで六百個売った",
     "goal": "給料係の代理をやりとおし、無敵艦隊ごと帝都に乗りつける。晩餐会の上座からグイドを引きずりおろし、山本の名字と、名字でもらった屋敷を取り返す。その席の魚も食べる"
   },
-  "rulesVersion": "0.1.0",
-  "pointsTotal": 120,
+  "rulesVersion": "0.2.0",
+  "pointsTotal": 140,
   "attributes": {
     "st": 8,
-    "dx": 11,
-    "iq": 13,
+    "dx": 10,
+    "iq": 12,
     "ht": 10
   },
   "derivedBought": {
@@ -57,13 +57,12 @@
     "pk_custom": 16,
     "deception": 4,
     "persuasion": 4,
-    "negotiation": 12,
+    "negotiation": 16,
     "sleight": 12,
     "insight": 4,
     "appraisal": 4,
-    "streetwise": 2,
     "etiquette": 2,
-    "acting": 2,
+    "acting": 4,
     "stealth": 4,
     "dagger": 4,
     "cooking": 2,

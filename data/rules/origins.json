@@ -1,5 +1,5 @@
 {
-  "rulesVersion": "0.1.0",
+  "rulesVersion": "0.2.0",
   "note": "キャラクターがその世界にいる理由（転生の型）。向きは問わない（剣と魔法の世界へ来ても、異世界から現代日本へ来てもよい）。reincarnated は前世があるか、specialSkills は転生技能（覚醒者では「覚醒スキル」と呼ぶ）を取れるか。現地人は転生技能を取れず、代わりに特徴 local_born が自動で付く。suggestedTraits は作成画面で「この型によくある特徴」として示すだけ。gmHooks はAIのGMが物語のきっかけに使う。",
   "encounters": [
     {

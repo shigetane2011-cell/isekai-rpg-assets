@@ -39,7 +39,7 @@ function blankWorld() {
     formatVersion: 1, id: '', version: '0.1.0', title: '', summary: '', genre: '', tone: '', technology: '', magic: '',
     reincarnation: { arrivals: true, allowedOrigins: ['native', 'reborn', 'transferred', 'summoned', 'possessed', 'other'], fromWorlds: '', commonKnowledge: '' },
     currency: '銀貨', regions: [], factions: [], peoples: [], religion: '', history: '', glossary: [],
-    gmGuide: '', secrets: '', backgrounds: [], startingPoints: 120, ruleExtensions: {}, ruleRestrictions: {},
+    gmGuide: '', secrets: '', backgrounds: [], startingPoints: 140, ruleExtensions: {}, ruleRestrictions: {},
   };
 }
 

@@ -1,5 +1,5 @@
 {
-  "rulesVersion": "0.1.0",
+  "rulesVersion": "0.2.0",
   "note": "転生技能はキャラクター作成時にのみ取得できる。取得はポイント制（合計は core.creation.reincarnationLimit まで）。レベルのあるものは成長ポイントで強化できる。cheat は、note記事「異世界転生ガチャ」のチートスキル50種での名前と特徴で、転生ガチャの抽選対象になる。回数や代償のあるもの（type: power / reroll / evade / rewind / regen / income）は engine/powers.mjs が数える。pvp は、PC同士で使うときに変わる点。",
   "groups": {
     "battle": "戦い",
@@ -152,7 +152,7 @@
       "name": "勇者の資質",
       "kind": "reincarnation",
       "group": "battle",
-      "cost": 30,
+      "cost": 20,
       "effects": [
         {
           "type": "tag",

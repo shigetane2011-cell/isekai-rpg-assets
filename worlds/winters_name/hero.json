@@ -15,23 +15,23 @@
     "dear": "ハルマ。盗みに入った晩、火かき棒を向けておいて、こちらの腹が鳴ると汁をよそった。屋根が燃えた日も、汁が煮えるまで家を出ないと言うので、屋根に上って火を消すはめになった。毎朝の「おはよう」に、こわくて一度も返事をしていない",
     "goal": "ハルマの食卓の席を取り返す。本当の名のマッツを知っているのは、いまは母だけである。ハルマに「マッツ、おはよう」と言わせ、二年分まとめて返事をして、汁を三杯食う"
   },
-  "rulesVersion": "0.1.0",
-  "pointsTotal": 120,
+  "rulesVersion": "0.2.0",
+  "pointsTotal": 140,
   "attributes": {
     "st": 11,
-    "dx": 13,
+    "dx": 12,
     "iq": 12,
     "ht": 11
   },
   "derivedBought": {
-    "hp": 0,
+    "hp": 1,
     "mp": 0,
     "will": 0,
     "per": 0
   },
   "skills": {
     "deception": 12,
-    "stealth": 8,
+    "stealth": 12,
     "axe_mace": 8,
     "x_morning_telling": 8,
     "pickpocket": 8,
@@ -43,7 +43,7 @@
     "running": 2,
     "insight": 2,
     "climbing": 1,
-    "lockpicking": 1
+    "lockpicking": 2
   },
   "traits": [
     {

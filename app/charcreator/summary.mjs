@@ -46,7 +46,8 @@ function placeOf(text) {
   const { rules, ch, data } = state;
   const at = (list) => list.filter((d) => text.startsWith(d.name)).sort((a, b) => b.name.length - a.name.length)[0];
   if (/^ポイントが .* 足りません/.test(text)) return placeToCut();
-  if (text.startsWith('欠点の合計')) return { tab: 'traits', traitKind: 'disadvantage', traitGroup: 'all', traitQuery: '' };
+  if (text.startsWith('能力値を下げること')) return { tab: 'attrs' };
+  if (text.startsWith('欠点で戻る')) return { tab: 'traits', traitKind: 'disadvantage', traitGroup: 'all', traitQuery: '' };
   if (text.startsWith('転生技能の合計')) return { tab: 'reinc', reincGroup: 'all', reincQuery: '' };
   if (text.includes('転生のしかた') && !text.includes('自動で付く')) return { tab: 'origin' };
   // 「〜には「魔法適性」が必要です」は、足りない特徴のほうへ
@@ -220,12 +221,12 @@ export function renderSummary() {
         h('div', { class: 'bar' }, h('span', { class: over ? 'over' : '', style: `width:${pct}%` }))),
       state.ai.plan.busy && state.ai.plan.from === 'sum' ? waiting('btn-stop-sum') : spare ? h('button', { type: 'button', class: 'btn small', id: 'btn-use-ai', disabled: aiBusy(), onclick: () => suggest({ rest: true, from: 'sum' }) }, `残りの${b.unspent}ptをAIに使ってもらう`) : null,
       h('details', { class: 'split', open: state.splitOpen, ontoggle: (e) => { state.splitOpen = e.target.open; } },
-        h('summary', {}, '内訳', h('span', { class: 'meta' }, played ? `使用 ${b.spent} / ${b.total}` : `欠点 ${b.disadvantages} / ${c.disadvantageLimit}　${specialWord()} ${b.reincarnation} / ${c.reincarnationLimit}`)),
+        h('summary', {}, '内訳', h('span', { class: 'meta' }, played ? `使用 ${b.spent} / ${b.total}` : `欠点 ${b.disadvantages} / ${c.disadvantageLimit - b.lowered}　${specialWord()} ${b.reincarnation} / ${c.reincarnationLimit}`)),
         h('table', { class: 'bd' }, h('tbody', {},
           row('能力値', { tab: 'attrs' }, b.attrs + b.derived),
           row('技能', { tab: 'skills', skillTag: 'all', ownedOnly: false, skillQuery: '' }, b.skills),
           row('有利な特徴', { tab: 'traits', traitKind: 'advantage', traitGroup: 'all', traitQuery: '' }, b.advantages),
-          row('欠点', { tab: 'traits', traitKind: 'disadvantage', traitGroup: 'all', traitQuery: '' }, b.disadvantages, c.disadvantageLimit),
+          row('欠点', { tab: 'traits', traitKind: 'disadvantage', traitGroup: 'all', traitQuery: '' }, b.disadvantages, c.disadvantageLimit - b.lowered),
           row(specialWord(), { tab: 'reinc', reincGroup: 'all', reincQuery: '' }, b.reincarnation, c.reincarnationLimit),
           h('tr', { class: 'total' }, h('td', {}, '使用 / 合計'), h('td', { class: 'n' }, `${b.spent} / ${b.total}`)))),
         h('div', { class: 'points-total' }, h('label', { for: 'f-total' }, played ? '成長を含むポイント' : '初期ポイント'), total)),

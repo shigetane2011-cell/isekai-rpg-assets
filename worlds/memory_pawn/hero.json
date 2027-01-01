@@ -25,12 +25,12 @@
     "dear": "真壁ナオ。おでん屋「ごん」の飲み仲間で、元刑事。自分の仕事を白状しても、三日たてば忘れて、また「おう相棒、遅いぞ」と隣の椅子を出してくれる。借りた金も忘れるので、会うたびに同じ五千圓を貸している",
     "goal": "みくりやの蔵から自分の青空の玉を盗み返し、今度は自分の手で、久世宗一郎に三億圓で売りつける。代金は現金でもらう。傘では受け取らない"
   },
-  "rulesVersion": "0.1.0",
-  "pointsTotal": 120,
+  "rulesVersion": "0.2.0",
+  "pointsTotal": 140,
   "attributes": {
     "st": 8,
     "dx": 10,
-    "iq": 14,
+    "iq": 12,
     "ht": 10
   },
   "derivedBought": {
@@ -41,7 +41,7 @@
   },
   "customSkills": [],
   "skills": {
-    "persuasion": 8,
+    "persuasion": 12,
     "insight": 8,
     "negotiation": 4,
     "deception": 8,
@@ -50,7 +50,7 @@
     "sleight": 16,
     "observation": 2,
     "etiquette": 2,
-    "appraisal": 1,
+    "appraisal": 2,
     "running": 4,
     "dirty_tricks": 4
   },

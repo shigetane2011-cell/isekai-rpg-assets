@@ -1,5 +1,5 @@
 // 登録票の「おすすめ」と、技能の値の内訳。計算だけで、画面は持たない（lists.mjs が使う）。
-import { derivedValues, skillValue, skillDef, skillOffset, effectiveDifficulty, grantedTraits, canTakeSpecial, hasPastLife, targetsOf } from '../../engine/points.mjs';
+import { derivedValues, skillValue, skillDef, skillOffset, taught, effectiveDifficulty, grantedTraits, canTakeSpecial, hasPastLife, targetsOf } from '../../engine/points.mjs';
 import { gearBonus, outfit } from '../../engine/gear.mjs';
 import { readText } from './words.mjs';
 
@@ -30,6 +30,9 @@ export function valueParts(rules, ch, id, derived = derivedValues(rules, ch)) {
   const parts = [{ name: attr, value: base }];
   if (points) parts.push({ name: `使った${points}pt`, value: skillOffset(points, effectiveDifficulty(rules, ch, def), rules.core) });
   else if (def.default) parts.push({ name: '習っていない分', value: rules.core.skillCost.untrainedPenalty });
+  const { value: got, reach } = taught(points, effectiveDifficulty(rules, ch, def), base, rules.core);
+  const short = points || def.default ? got - parts.reduce((n, p) => n + p.value, 0) : 0;
+  if (short) parts.push({ name: `${points ? `${points}pt` : '習わず'}で届くのは${reach}まで`, value: short });
   const mine = owned(rules, ch);
   for (const { def: t, entry } of mine) {
     const v = (t.effects ?? []).filter((e) => raises(e, entry, def)).reduce((n, e) => n + amount(e, t, entry), 0);

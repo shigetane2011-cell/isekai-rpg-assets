@@ -306,7 +306,7 @@
     "abandoned_hospital",
     "tokyo"
   ],
-  "startingPoints": 120,
+  "startingPoints": 140,
   "ruleExtensions": {
     "skills": [
       {

@@ -103,6 +103,8 @@ function normalize(ch) {
   const base = blankCharacter();
   return {
     ...base, ...ch,
+    // 前の決まり（どの能力値も1点10pt）で書きかけた人は、初めのポイントをいまの決まりに合わせる
+    ...(ch.rulesVersion && ch.rulesVersion !== base.rulesVersion && !ch.history?.length ? { rulesVersion: base.rulesVersion, pointsTotal: Math.max(ch.pointsTotal ?? 0, base.pointsTotal) } : {}),
     attributes: { ...base.attributes, ...(ch.attributes ?? {}) },
     derivedBought: { ...base.derivedBought, ...(ch.derivedBought ?? {}) },
     skills: { ...(ch.skills ?? {}) },

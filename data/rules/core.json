@@ -1,5 +1,5 @@
 {
-  "rulesVersion": "0.1.0",
+  "rulesVersion": "0.2.0",
   "check": {
     "dice": "3d6",
     "autoSuccess": [3, 4],
@@ -9,27 +9,29 @@
     "criticalFailure17MaxEffective": 15
   },
   "attributes": [
-    { "id": "st", "name": "筋力", "base": 10, "costPerLevel": 10 },
-    { "id": "dx", "name": "敏捷", "base": 10, "costPerLevel": 10 },
-    { "id": "iq", "name": "知力", "base": 10, "costPerLevel": 10 },
-    { "id": "ht", "name": "体力", "base": 10, "costPerLevel": 10 }
+    { "id": "st", "name": "筋力", "base": 10, "costPerLevel": 5, "refundPerLevel": 2 },
+    { "id": "dx", "name": "敏捷", "base": 10, "costPerLevel": 15, "refundPerLevel": 6 },
+    { "id": "iq", "name": "知力", "base": 10, "costPerLevel": 20, "refundPerLevel": 10 },
+    { "id": "ht", "name": "体力", "base": 10, "costPerLevel": 8, "refundPerLevel": 4 }
   ],
   "derived": [
     { "id": "hp", "name": "HP", "formula": "ceil((st + ht) / 2)", "costPerLevel": 2, "minBought": 0, "maxBought": 5 },
     { "id": "mp", "name": "MP", "formula": "iq", "costPerLevel": 3, "minBought": 0, "maxBought": 10 },
-    { "id": "will", "name": "意志", "formula": "iq", "costPerLevel": 5, "minBought": -4, "maxBought": 4 },
-    { "id": "per", "name": "知覚", "formula": "iq", "costPerLevel": 5, "minBought": -4, "maxBought": 4 },
+    { "id": "will", "name": "意志", "formula": "iq", "costPerLevel": 5, "refundPerLevel": 3, "minBought": -2, "maxBought": 4 },
+    { "id": "per", "name": "知覚", "formula": "iq", "costPerLevel": 5, "refundPerLevel": 3, "minBought": -2, "maxBought": 4 },
     { "id": "speed", "name": "速度", "formula": "(dx + ht) / 4", "costPerLevel": 0, "minBought": 0, "maxBought": 0 },
     { "id": "dodge", "name": "回避", "formula": "floor(dx / 2) + 3", "costPerLevel": 0, "minBought": 0, "maxBought": 0 },
     { "id": "str_bonus", "name": "筋力ボーナス", "formula": "floor((st - 10) / 2)", "costPerLevel": 0, "minBought": 0, "maxBought": 0 }
   ],
   "skillCost": {
-    "offsetAtOnePoint": { "easy": 0, "average": -1, "hard": -2 },
-    "note": "1pt=基準, 2pt=+1, 4pt=+2, 以降4ptごとに+1。使えるポイント値は 1, 2, 4, 8, 12, 16 ...",
-    "untrainedPenalty": -5
+    "offsets": { "easy": [-2, 0, 2], "average": [-3, -1, 1], "hard": [-4, -2, 0] },
+    "note": "offsets は 1pt・2pt・4pt のときの、基準値への修正。以降4ptごとに+1。使えるポイント値は 1, 2, 4, 8, 12, 16 ...",
+    "untrainedPenalty": -5,
+    "reach": { "0": -7, "1": -6, "2": -5, "4": -3, "8": 0 },
+    "reachNote": "そのポイントで届く技能値の上限を、作成時の上限（skillValueCap）からの差で書く。0は習っていないとき。12pt以上には限りがない"
   },
   "creation": {
-    "startingPoints": 120,
+    "startingPoints": 140,
     "disadvantageLimit": -40,
     "reincarnationLimit": 40,
     "attributeMin": 7,

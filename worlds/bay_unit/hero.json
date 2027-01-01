@@ -26,32 +26,29 @@
     "dear": "ロドリク。同じ係の操縦者で、自分とベルタを落とした男。本人には十五年前の話なので、目の前の大食いがその騎士だとは気づかない。「あの若い騎士には、すまないことをした」と言っては、ラーメンをおごってくれる。名乗れば、おごりは終わる。だから、まだ言っていない",
     "goal": "会長の腕から、ベルタのハンドバッグを取り返す。代金は、あの日と同じ、うな重三人前。一円も足さない。そのための一万二千円は、靴下に隠してある。番場にツケを払えと言われるたびに、金はないと言いはっている"
   },
-  "rulesVersion": "0.1.0",
-  "pointsTotal": 120,
+  "rulesVersion": "0.2.0",
+  "pointsTotal": 140,
   "attributes": {
     "st": 12,
-    "dx": 14,
-    "iq": 9,
+    "dx": 13,
+    "iq": 10,
     "ht": 12
   },
   "derivedBought": {
-    "hp": 0,
+    "hp": 3,
     "mp": 0,
-    "will": 3,
+    "will": 2,
     "per": 0
   },
   "customSkills": [],
   "skills": {
-    "x_pilot": 8,
-    "climbing": 2,
-    "x_calm": 8,
+    "x_pilot": 12,
+    "x_calm": 12,
     "carousing": 4,
     "intimidation": 4,
-    "riding": 2,
-    "axe_mace": 2,
-    "jumping": 1,
-    "throwing": 1,
-    "endurance": 2
+    "riding": 8,
+    "axe_mace": 8,
+    "endurance": 4
   },
   "traits": [
     {
