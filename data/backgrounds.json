@@ -319,8 +319,7 @@
     {
       "id": "bg_create",
       "file": "bg_create.jpg",
-      "label": "画面：世界の間の受付",
-      "scene": false,
+      "label": "星の見える受付の広間",
       "wide": "img/wide/bg_create.jpg",
       "thumb": "img/thumb/bg_create.jpg"
     },
@@ -343,24 +342,21 @@
     {
       "id": "bg_lobby",
       "file": "bg_lobby.jpg",
-      "label": "画面：冒険者の酒場",
-      "scene": false,
+      "label": "暖炉のある酒場",
       "wide": "img/wide/bg_lobby.jpg",
       "thumb": "img/thumb/bg_lobby.jpg"
     },
     {
       "id": "bg_lobby_modern",
       "file": "bg_lobby_modern.jpg",
-      "label": "画面：雨の夜の喫茶店",
-      "scene": false,
+      "label": "雨の夜の喫茶店",
       "wide": "img/wide/bg_lobby_modern.jpg",
       "thumb": "img/thumb/bg_lobby_modern.jpg"
     },
     {
       "id": "bg_fate",
       "file": "bg_fate.jpg",
-      "label": "画面：運命の間",
-      "scene": false,
+      "label": "星の機械が回る広間",
       "wide": "img/wide/bg_fate.jpg",
       "thumb": "img/thumb/bg_fate.jpg"
     },

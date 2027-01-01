@@ -28,7 +28,7 @@ body[data-view="play"] .hero:not(.scene) .hero-in { min-height: clamp(180px, 25v
 .starter { display: grid; grid-template-rows: auto 1fr auto; gap: 12px; padding-bottom: 16px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--paper); }
 .starter > .thumb { width: 100%; aspect-ratio: 5 / 2; }
 .starter-text { display: grid; gap: 8px; align-content: start; padding-inline: 18px; }
-.starter-text h4 { font: 700 21px/1.4 var(--font-display); }
+.starter-text h4 { margin: 0; font: 700 21px/1.4 var(--font-display); }
 .starter-text > p { line-height: 1.8; }
 .starter-hero { padding-top: 8px; border-top: 1px dashed var(--line); font-size: 15px; }
 .starter-hero b { margin-right: 8px; }
