@@ -6,6 +6,7 @@ import { findGear, gain } from './gear.mjs';
 import { evalCond } from './cond.mjs';
 import { looksModern } from './fate.mjs';
 import { passNight, renewGmUses } from './powers.mjs';
+import { derivedValues } from './points.mjs';
 
 /** 作り足せる数。all は1つの冒険、once は1回の行動（裁定では続きの段まで、描写では効果の全部）ごと。 */
 export const LIMIT = { place: { all: 14, once: 1 }, npc: { all: 18, once: 3 }, item: { all: 8, once: 2 }, learn: { all: 80, once: 2 }, now: { once: 6 }, look: { once: 2 } };
@@ -437,6 +438,20 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     if (to.state.held === how) return { why: 'もう、そうなっている' };
     to.state.held = how;
     return { applied: { held: how } };
+  }
+  if ('time' in e && Number(e.days) >= 2) { // 旅や、同じ暮らしを続けることで、何日もたった
+    if (busy) return { why: '戦いの最中に、日はたたない' };
+    const [n, at] = [Math.min(365, Math.round(Number(e.days))), TIMES.indexOf(e.time === '翌朝' ? '朝' : e.time)];
+    if (at < 0) return { why: '時刻の書き方が違う' };
+    for (let i = 0; i < n; i++) nextMorning(s);
+    if (at > 0) s.time = laterThan(s.time, e.time);
+    for (const { pc } of s.members ? s.members.map((id) => ({ pc: s.pcs[id] })) : [{ pc: s.pc }]) {
+      passNight(rules, pc); renewGmUses(rules, pc, ['day']);
+      if (pc.state.conditions?.includes('dead')) continue;
+      const d = derivedValues(rules, pc); // 毎晩ふつうに眠ったものとして、傷と力を戻す
+      pc.state.hp = Math.max(pc.state.hp, Math.min(d.hp, pc.state.hp + Math.floor(d.ht / 3) * n)); pc.state.mp = Math.max(pc.state.mp, d.mp);
+    }
+    return { applied: { time: clockText(s), days: n } };
   }
   if ('time' in e && e.time === '翌朝') {
     if (hourOf(s.time) < TIMES.indexOf('昼')) return { why: 'いまがもう朝なので、進めない' }; // 休んで迎えた朝を、もう1日進めてしまわないように

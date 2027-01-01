@@ -25,7 +25,7 @@ const BOOSTABLE = ['no_roll', 'check', 'contest', 'attack', 'spell', 'move'];
 /** 賭けや商売で、1回に張れる銀貨の枚数。商売が育てば、張れる額も育つ（持っている分の半分まで）。 */
 export const stakeMax = (pc) => Math.min(pc.money ?? 0, Math.max(100, Math.floor((pc.money ?? 0) / 2)));
 /** 描写の中で動くお金の、1回の上限（銀貨の枚数）。earned は、判定に成功した番か。払うほうは、本人が払うと決めたときの分もあるので、持っている分の半分まで。 */
-export const moneyRoom = (pc, earned) => ({ in: earned ? Math.max(50, Math.floor((pc.money ?? 0) / 4)) : 20, out: Math.max(100, Math.floor((pc.money ?? 0) / 2)) });
+export const moneyRoom = (pc, earned) => ({ in: earned ? Math.max(100, Math.floor((pc.money ?? 0) / 4)) : 50, out: Math.max(100, Math.floor((pc.money ?? 0) / 2)) });
 /** 預けた・貸した自分のお金が返る分（効果の back）は、もうけではないので、受け取る上限とは別に、この枚数か、ふだんの上限の多いほうまで受け取れる。 */
 export const BACK_MAX = 100;
 /** 判定に勝って、描写の中で手に入れられる品の、いちばん高い値段（銀貨の枚数）。 */
