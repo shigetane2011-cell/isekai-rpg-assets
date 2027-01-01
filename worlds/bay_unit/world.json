@@ -329,7 +329,8 @@
         "dr": 6,
         "dodgePenalty": -1,
         "stealthPenalty": -4,
-        "notes": "乗っている間だけ着ける、十メートルのよろい。冷房はない。うちわがある"
+        "notes": "乗っている間だけ着ける、十メートルのよろい。冷房はない。うちわがある",
+        "ride": true
       },
       {
         "id": "x_crossing_flag",

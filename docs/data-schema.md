@@ -113,6 +113,7 @@
 | `reach` / `ranged` / `throwSkill` / `reload` | 届く距離（説明用）、射撃武器か、投げるときの技能、撃った後の装填にかかる行動の数 |
 | `parry` / `pierce` | 受けの修正、相手の防護点を無視する量 |
 | `dr` / `location` / `dodgePenalty` / `stealthPenalty` | 鎧の防護点、`head` なら兜、回避と隠密の不利 |
+| `ride` | 乗って使う鎧（ロボットなど）なら `true`。画面の言い方が「身に着けた」でなく「乗りこんだ」になる |
 | `blockBonus` / `dodgeBonus` | 盾の修正 |
 | `bonus` | 判定への修正の列。`{ skill, value }` はいつも付く（+2まで）。`{ when, value }` は場面に合えば付く（+3まで。合うかどうかはAIが判断する）。`against` は特徴と同じ。`when` のほうに `"carried": true` を足すと、武器や防具でも、身に着けずに持っているだけで付く |
 | `worn` | 手にはめる武器（籠手）。片手をふさがない |

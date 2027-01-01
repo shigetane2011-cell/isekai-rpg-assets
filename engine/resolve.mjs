@@ -1,6 +1,6 @@
 // セッションの解決エンジン。AIの裁定（ai-gm.md の形式）を受け取り、ダイス・ダメージ・移動・出来事を確定させる。
 // AIは数値を決めない。ここで決まった結果だけが状態を変える。ブラウザ・Node 両対応の純粋なES module。
-import { packPast, lineOf } from './chronicle.mjs';
+import { packPast, lineOf, callings } from './chronicle.mjs';
 import { check, rollDice, defaultRng } from './dice.mjs';
 import { buildRules, derivedValues, skillValue, skillDef, grantedTraits, chosenParry, traitCost } from './points.mjs';
 import { worldExtension } from './validate.mjs';
@@ -103,9 +103,17 @@ export function initSession(rules, world, scenario, character, size = 1) {
     ending: null,
   };
   packRecords(s, pc, size);
+  if (size === 1) knownFolk(s, pc);
   handStart(rules, scenario, pc, true);
   meet(s);
   return s;
+}
+
+/** 登録票に名前のある人（許せない相手、手放せない人など）は、はじめから知っている人なので、名乗る前の呼び方で伏せない。 */
+function knownFolk(s, pc) {
+  const { rival, dear, goal, regret } = pc.origin ?? {};
+  const sheet = [pc.concept, rival, dear, goal, regret].filter((x) => typeof x === 'string').join('\n');
+  for (const n of s.scenario.npcs) if (n.stranger && callings(n.name, true).some((x) => sheet.includes(x))) delete n.stranger;
 }
 
 /** 冒険に持っていく記録を、いまの世界と人数に合わせて絞る（1つの保存データに、全員の分が入るため）。 */
@@ -1488,13 +1496,14 @@ function resolveKind(rules, s, adj, ctx) {
       addMark(pc, { name: '狙い', until: 'next', mods: { aim } });
       res.notes.push(`狙いをつけた（次の射撃の命中${signed(aim)}）`);
     }
-    for (const id of adj.equip?.off ?? []) if (!takeOff(rules, pc, id)) res.notes.push(`${rules.equipment.get(id).name}を外した`);
+    for (const id of adj.equip?.off ?? []) if (!takeOff(rules, pc, id)) res.notes.push(`${rules.equipment.get(id).name}${rules.equipment.get(id).ride ? 'から降りた' : 'を外した'}`);
     for (const id of adj.equip?.on ?? []) {
       const e = pc.equipment.find((x) => x.id === id && x.away) ?? rowOf(pc, id); // 投げた物があれば、それを拾う
       const picked = !!e?.away;
       if (e) { delete e.away; delete e.held; }
       if (picked) touch(s, pc, { item: id });
-      if (!wear(rules, pc, id, e)) res.notes.push(`${rules.equipment.get(id).name}を${picked ? '拾った' : rules.equipment.get(id).kind === 'weapon' ? '手に取った' : '身に着けた'}`);
+      const def = rules.equipment.get(id);
+      if (!wear(rules, pc, id, e)) res.notes.push(`${def.name}${def.ride ? 'に乗りこんだ' : picked ? 'を拾った' : def.kind === 'weapon' ? 'を手に取った' : 'を身に着けた'}`);
     }
   } else if (adj.kind === 'check' || adj.kind === 'contest') {
     const c = adj.check;
@@ -1715,8 +1724,10 @@ function resolveKind(rules, s, adj, ctx) {
   }
 }
 
+/** 一部だけ使った品の説明。手に入れたときの文は残し、いまの残りを書き足す。 */
+const lessNow = (text, rest) => `${text.replace(/（いま残っているのは「[^」]*」）$/, '')}（いま残っているのは「${rest}」）`;
 /** 買った・もらった品を、そのまま身に着けたときの言い方。 */
-export const wornText = (def) => (def?.kind === 'weapon' && !def.worn ? 'そのまま手に持った' : def?.kind === 'shield' ? 'そのまま構えた' : 'そのまま身に着けた');
+export const wornText = (def) => (def?.ride ? 'そのまま乗りこんだ' : def?.kind === 'weapon' && !def.worn ? 'そのまま手に持った' : def?.kind === 'shield' ? 'そのまま構えた' : 'そのまま身に着けた');
 
 /** 特徴（怪力など）で増える近接ダメージ。投げナイフのように、筋力の分がもともと入っていない投げ物に足す。 */
 const traitStrength = (rules, pc) => { const d = derivedValues(rules, pc); return Math.max(0, d.str_bonus - Math.floor((d.st - 10) / 2)); };
@@ -2268,14 +2279,14 @@ export function applyNarrationEffects(rules, s, effects, passed = [], { secret =
         const was = def.name;
         if (partyOf(s).some((x) => x.pc !== s.pc && x.pc.equipment.some((y) => y.id === id))) { // ほかのPCも同じ品を持っていれば、別の品に分ける
           const list = (s.scenario.ruleExtensions ??= {}).equipment ??= [];
-          const mine = { ...def, id: nextId('item', list), name: rest };
+          const mine = { ...def, id: nextId('item', list), name: rest, ...(def.description ? { description: lessNow(def.description, rest) } : {}) };
           list.push(mine);
           rules.equipment.set(mine.id, mine);
           s.pc.equipment.find((x) => x.id === id).id = mine.id;
           applied.push({ takeItem: mine.id, from: id, rest, was });
           continue;
         }
-        for (const x of [def, ...(s.scenario.ruleExtensions?.equipment ?? []).filter((y) => y.id === id)]) x.name = rest;
+        for (const x of [def, ...(s.scenario.ruleExtensions?.equipment ?? []).filter((y) => y.id === id)]) Object.assign(x, { name: rest }, x.description ? { description: lessNow(x.description, rest) } : {});
         applied.push({ takeItem: id, rest, was });
         continue;
       }

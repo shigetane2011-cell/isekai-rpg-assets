@@ -167,7 +167,7 @@ function checkReincarnationList(data, errors) {
 
 /** 装備の項目として書けるもの。書き間違いは、効き目のないまま気づかれないので、ここで止める。 */
 const EQUIP_KEYS = ['id', 'name', 'kind', 'group', 'era', 'price', 'notes', 'skill', 'damage', 'hands', 'minSt', 'reach', 'ranged', 'throwSkill', 'reload', 'parry', 'pierce', 'dr', 'location',
-  'dodgePenalty', 'stealthPenalty', 'blockBonus', 'dodgeBonus', 'bonus', 'mods', 'expend', 'tool', 'effect', 'uses', 'summonOnly', 'signature', 'cursed', 'curse', 'worn', 'modern', 'shop', 'description'];
+  'dodgePenalty', 'stealthPenalty', 'blockBonus', 'dodgeBonus', 'bonus', 'mods', 'expend', 'tool', 'effect', 'uses', 'summonOnly', 'signature', 'cursed', 'curse', 'worn', 'ride', 'modern', 'shop', 'description'];
 
 function checkEquipment(list, skillIds, ids, bandIds, errors, rule = {}) {
   const int = (v) => Number.isInteger(v);

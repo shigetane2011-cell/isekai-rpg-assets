@@ -313,7 +313,12 @@ export const IMPROV_KEYS = ['learn', 'outdated', 'newNpc', 'npcComes', 'npcFollo
 /** 1日の時刻。描写で進められるのは、その日のうちと、夜通し何かをして迎えた翌朝だけ（ふだん翌朝になるのは、休んだとき）。 */
 export const TIMES = ['朝', '昼', '夕方', '夜', '夜更け'];
 const HOURS = [/朝|午前/, /昼|正午|午後/, /夕|日没|日暮れ/, /夜/, /夜更け|深夜|真夜中/]; // シナリオの始まりの時刻は、いろいろな書き方がある
-const hourOf = (t) => (/夜明け|未明|明け方/.test(t ?? '') ? -1 : HOURS.findLastIndex((x) => x.test(t ?? '')));
+const DAWN = /夜明け|未明|明け方/;
+/** 時刻の並びの何番目か。「朝八時、夜勤明け」のように説明が続くものは、先に書いてある時刻で見る。夜明け前と、時刻の書いていないものは -1。 */
+const hourOf = (t) => {
+  const first = (t ?? '').split(/[、。]/).find((x) => DAWN.test(x) || HOURS.some((h) => h.test(x))) ?? '';
+  return DAWN.test(first) ? -1 : HOURS.findLastIndex((x) => x.test(first));
+};
 /** 時刻を進めた書き方。「四月なかばの月曜日の朝」のような日付は残す。日付だけなら、そのあとに足す。 */
 function laterThan(old, now) {
   const [, day] = /^(.+)の(?:夜明け前?|未明|明け方|早朝|朝|昼過ぎ|昼|夕方|夕暮れ|夕|日没|夜更け|深夜|真夜中|夜|正午|(?:午前|午後)?(?:[0-9０-９一二三四五六七八九十]+時(?:半|ごろ|過ぎ|前)?)?)$/.exec(old ?? '') ?? /^(.*(?:日|曜|なかば|半ば|初め|はじめ|末|ごろ))$/.exec(old ?? '') ?? [];

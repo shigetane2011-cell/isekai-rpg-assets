@@ -108,12 +108,20 @@ export function lastLine(log) {
  * 文に出てきそうな、その人の呼び方（「グレタ婆さん（薬師）」なら「グレタ婆さん」「グレタ」、「荷役機ヨイチ」なら「ヨイチ」、「石塚のおばちゃん」なら「石塚」も）。
  * sure は、その人の名前だと言い切れるものだけ（「拓真のおばあちゃん」の「拓真」は、別の人の名前なので外す）。名前がもう知られているかを見るときに使う。
  */
+/**
+ * 続けて書いた日本の姓名の、姓と名（「番場初音」なら「番場」と「初音」、「戸部すみ」なら「戸部」と「すみ」）。姓は2字と見る。
+ * 「村長代理」「鍛冶見習い」のような役の名や、「清之介」のような名だけのもの、「石塚のおばちゃん」は分けない。
+ */
+const fullName = (full) => {
+  const [, family, given] = /^([一-龠々]{2})([一-龠々]{1,3}|[ぁ-ん]{2,4}|[ァ-ヴー]{2,})$/.exec(full) ?? [];
+  return family && !/^(のお.*|[介助郎衛丸蔵造吉平太子美江代奈男雄夫彦])$/.test(given) && !/(長|員|師|官|兵|屋|番|守|主|役|係|頭|頭領|代理|見習い?|老人|商人|職人|夫人|婦人|騎士|戦士|剣士|武士|者)$/.test(given) ? [family, given] : [];
+};
 export function callings(name, sure = false) {
   const full = name.replace(/[（(].*$/, '').trim();
   const bare = full.replace(/(さん|様|殿|ちゃん|くん|君|婆さん|爺さん|婆|爺|老人|先生|隊長|村長|親方|船長|神父|司祭|神官|巡査|博士|夫人|姫)$/, '');
   const core = /[^ァ-ヴー・\s]([ァ-ヴー]{2,})$/.exec(bare) ?? (sure ? null : /^(.{2,})のお?(?:ば|じ).?(?:さん|ちゃん)$/.exec(full));
   const left = /(の|[一-龠]い?[いなたる])$/.test(bare) ? null : bare; // 「隣村の司祭」の「隣村の」、「若い神父」の「若い」は、名前ではない
-  return [...new Set([full, left, core?.[1], ...full.split(/[・\s]/)])].filter((x) => x?.length > 1);
+  return [...new Set([full, left, core?.[1], ...full.split(/[・\s]/), ...fullName(bare)])].filter((x) => x?.length > 1);
 }
 
 /**
@@ -121,9 +129,13 @@ export function callings(name, sure = false) {
  * log はその人が読める記録。stranger が書かれていない人は、はじめから名前で呼ぶ。
  */
 export const nameNow = (def, log, me = null) => (!def?.stranger || nameKnown(def, log, me) ? def?.name ?? '' : def.stranger);
-const nameKnown = (def, log, me) => { const text = knownTo(log, me).map((e) => [e.action, e.resultText, e.narration].filter(Boolean).join(' ')).join('\n'); return callings(def.name, true).some((x) => heard(text, x)); };
-/** その名前が、人の名前として文に出ているか（「カツラ・ミオギ」の「カツラ」が、「カツラ家」としか出ていないときは数えない）。 */
-function heard(text, x) {
+const nameKnown = (def, log, me) => { const text = knownTo(log, me).map((e) => [e.action, e.resultText, e.narration].filter(Boolean).join(' ')).join('\n'); const shared = [fullName(def.name)[0], def.name.includes('・') ? def.name.split('・').at(-1) : null]; return callings(def.name, true).some((x) => heard(text, x, shared.includes(x))); };
+/**
+ * その名前が、人の名前として文に出ているか（「カツラ・ミオギ」の「カツラ」が、「カツラ家」としか出ていないときは数えない）。
+ * family は、家族や会社と同じかもしれない姓。前かあとに別の名や役が付くもの（「戸部すみ」に対する「戸部航」「戸部建設」、「イルゼ・トーレンス」に対する「リオ・トーレンス」）は数えない。
+ */
+function heard(text, x, family = false) {
+  if (family) return new RegExp(`(^|[^・一-龠々])${x}(?:(?![一-龠々ァ-ヴ家])|様|殿|氏|君)`).test(text);
   for (let i = text.indexOf(x); i >= 0; i = text.indexOf(x, i + 1)) if (!/^(家(?![老令臣])|領(?!主)|村(?!長)|町(?!長)|国(?!王)|一族|商会|屋敷)/.test(text.slice(i + x.length, i + x.length + 2))) return true; // 「グレタ村長代理」は、人の名前
   return false;
 }
