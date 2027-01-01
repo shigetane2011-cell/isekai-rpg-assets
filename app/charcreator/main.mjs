@@ -446,10 +446,14 @@ function panelNote() {
     trip ? `いまは『${trip.title}』の途中なので、ここで直した分は次の冒険から効きます。` : null);
 }
 
+/** 貼りついた見出しの帯の高さを控える（中身の頭が、帯の下に隠れないように）。 */
+const fitTabs = () => document.documentElement.style.setProperty('--tabs-h', `${$('#tabs').offsetHeight}px`);
+
 /** ほかのタブの中身へ移る。移った先の先頭が見える位置まで動かす。 */
 export function goPanel(change) {
   Object.assign(state, change);
   renderPanel();
+  fitTabs(); // 隠れていた画面を開いた直後は、まだ測り直していない
   $('#panel').scrollIntoView({ block: 'start' });
 }
 
@@ -868,7 +872,7 @@ function wire() {
   for (const t of tabs()) t.addEventListener('click', () => pickTab(t.dataset.tab));
   $('#tabs').addEventListener('keydown', moveTab);
   // 貼り付いたタブの高さ。中身の頭や、欄の絞り込みを、その下にそろえるのに使う
-  new ResizeObserver(() => document.documentElement.style.setProperty('--tabs-h', `${$('#tabs').offsetHeight}px`)).observe($('#tabs'));
+  new ResizeObserver(fitTabs).observe($('#tabs'));
   $('#btn-save').addEventListener('click', save);
   $('#btn-new').addEventListener('click', askNew);
   $('#btn-library').addEventListener('click', () => toggleLibrary());

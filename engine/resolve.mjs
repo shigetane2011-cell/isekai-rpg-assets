@@ -1519,7 +1519,8 @@ function resolveKind(rules, s, adj, ctx) {
     } else {
       res.outcome = r.success ? 'success' : 'failure';
     }
-    if (!foe && adj.kind === 'contest' && c.aim && res.outcome === 'success' && s.npcs[c.opponent.npc].attitude === 'hostile') bestNpc(rules, s, c.opponent.npc, c.aim, r.critical === 'success' || r.margin - (res.opposedRoll?.success ? res.opposedRoll.margin : 0) >= 5, res);
+    const aim = c.aim ?? GRIP[c.skill]; // 組みつく・突き飛ばすなどは、ねらいが書いていなくても、相手の手が止まる
+    if (!foe && adj.kind === 'contest' && aim && res.outcome === 'success' && s.npcs[c.opponent.npc].attitude === 'hostile') bestNpc(rules, s, c.opponent.npc, aim, r.critical === 'success' || r.margin - (res.opposedRoll?.success ? res.opposedRoll.margin : 0) >= 5, res);
     if (!r.success && res.outcome === 'success') res.notes.push(BOTH_MISSED);
     if (c.stake) settleStake(s, c.stake, r, res);
     const meal = rules.core.recovery.meal;
@@ -1719,6 +1720,9 @@ export const wornText = (def) => (def?.kind === 'weapon' && !def.worn ? 'その�
 
 /** 特徴（怪力など）で増える近接ダメージ。投げナイフのように、筋力の分がもともと入っていない投げ物に足す。 */
 const traitStrength = (rules, pc) => { const d = derivedValues(rules, pc); return Math.max(0, d.str_bonus - Math.floor((d.st - 10) / 2)); };
+
+/** ねらいが書いていないときの、勝ったら起きること。 */
+const GRIP = { brawling: 'stop', grappling: 'stop', st: 'stop', dirty_tricks: 'hinder', intimidation: 'hinder' };
 
 /** NPCとの対抗判定に勝ったとき、起きること。大きく上回れば、ひるませるつもりでも動きが止まる。 */
 function bestNpc(rules, s, id, aim, big, res) {

@@ -55,8 +55,8 @@ function hops(s, raw, rolled = false) {
   return way.map((id, i) => ({ ...rest, ...(i ? {} : { power, urges, breaksPact, used, satisfies }), ...(i < way.length - 1 ? { summary: '', sets: undefined, hop: true } : { cast }), move: { to: id, ...(raw.move.with ? { with: raw.move.with } : {}), ...(raw.move.without && !i ? { without: raw.move.without } : {}) } }));
 }
 
-/** うまくいったものとして、段のあとの状態を下書きする（次の段の点検にだけ使う）。 */
-function supposing(rules, s, adj) {
+/** うまくいったものとして、段のあとの状態を下書きする（次の段の点検にだけ使う）。攻撃した相手は倒したものとする。spared なら、まだ立っているものとする。 */
+function supposing(rules, s, adj, spared = false) {
   const v = structuredClone(s);
   const res = blankResult(adj.kind);
   if (adj.made) install(v, adj.made);
@@ -64,8 +64,7 @@ function supposing(rules, s, adj) {
   for (const f of adj.sets ?? []) v.flags[f] = true;
   if (adj.frees) { release(v, adj.frees); v.loosed = adj.frees; }
   for (const x of adj.trade?.buy ?? []) gain(rules, v.pc, x.id, x.qty, false);
-  const foe = adj.attack?.target ?? (adj.spell?.form === 'attack' ? adj.spell.target : null);
-  if (v.npcs[foe]) v.npcs[foe].status = 'defeated'; // 倒せなければ、そこで止まる（whyStop）
+  for (const id of foesOf(adj, 'strike')) if (v.npcs[id] && !spared) v.npcs[id].status = 'defeated'; // 倒せなければ、そこで止まる（whyStop）
   if (adj.check?.clue) { const c = [...cluesHere(v), ...cluesToldOf(v)].find((x) => x.id === adj.check.clue); if (c?.setsFlag) v.flags[c.setsFlag] = true; }
   try { runEvents(rules, v, res, () => 0.5); } catch { /* 下書きなので、出来事が進められなくても、そのまま点検へ */ }
   return v;
@@ -92,6 +91,7 @@ export function sanitizeSteps(rules, s, raw, { lenient = false } = {}) {
   const later = [];
   const most = isParty(s) ? MOST.party : MOST.solo;
   let v = supposing(rules, s, first.adj);
+  let alt = isParty(s) || !foesOf(first.adj, 'strike').length ? null : supposing(rules, s, first.adj, true); // 殴った相手に、続けて手を出すとき用
   let rolled = ROLLED.includes(first.adj.kind); // ここまでに、判定に成功していることが前提になっているか
   let tried = !!first.adj.urges?.length; // 欠点の衝動を試すのは、1回の行動で1つ
   const add = (r) => {
@@ -99,7 +99,12 @@ export function sanitizeSteps(rules, s, raw, { lenient = false } = {}) {
       const last = [first.adj, ...steps].at(-1);
       if (['check', 'contest'].includes(last.kind)) { last.frees = partyOf(v).filter((x) => x.pc === v.pc).map((x) => x.id); release(v, last.frees); v.loosed = last.frees; }
     }
-    const { adj, problems } = inspect(v, tried ? { ...r, urges: [] } : r, rolled);
+    const asked = tried ? { ...r, urges: [] } : r;
+    let { adj, problems } = inspect(v, asked, rolled);
+    if (problems.length && alt) {
+      const again = inspect(alt, asked, rolled);
+      if (!again.problems.length) { ({ adj, problems } = again); v = alt; }
+    }
     if (problems.length || !adj) {
       later.push(...problems);
       cut(r, problems[0] ?? '');
@@ -110,6 +115,7 @@ export function sanitizeSteps(rules, s, raw, { lenient = false } = {}) {
     rolled ||= ROLLED.includes(adj.kind);
     if (adj.kind === 'clash') return false; // 対決は、全員が伏せて出す
     if (adj.kind === 'rest') rested = true;
+    alt = isParty(s) || !foesOf(adj, 'strike').length ? null : supposing(rules, v, adj, true);
     v = supposing(rules, v, adj);
     return true;
   };
@@ -131,7 +137,7 @@ export function sanitizeSteps(rules, s, raw, { lenient = false } = {}) {
 
 /** 続きの段を残して止まった訳。画面と、GMへの説明で共通。 */
 export const WHY_STOP = {
-  failed: 'うまくいかなかった', danger: '敵がいる', hurt: '深い傷を負った', swept: '思わぬ所へ出た', event: '途中で事が起きた', watched: '見張っている者がいる', new: '初めての場所に着いた',
+  failed: 'うまくいかなかった', danger: '敵がいる', pressed: '敵にはばまれた', hurt: '深い傷を負った', swept: '思わぬ所へ出た', event: '途中で事が起きた', watched: '見張っている者がいる', new: '初めての場所に着いた',
   closed: '今はまだできない', answer: '相手がどうするかで決まる', duel: 'PC同士の争いは、対決として始める', urge: '衝動に負けた', rest: '休んで、一区切りついた', long: 'ひとまず、ここまで', secret: 'みんなで移ると、していたことが知られる',
 };
 
@@ -140,6 +146,16 @@ const wary = (s) => presentNpcs(s).some(({ def, rt }) => rt.attitude === 'unfrie
 
 /** 敵が、手を出してこなかった・出せないか。卓では敵は巡の最後に動くので、動きを封じられているかどうかで見る。 */
 const idle = (s, res) => (isParty(s) ? presentNpcs(s).filter(({ rt }) => rt.attitude === 'hostile' && !rt.tamed).every(({ rt }) => rt.stunned > 0) : !res.npcActions.length);
+
+/** その段で手を出す相手。strike なら、攻撃する相手だけ。 */
+const foesOf = (adj, only) => [adj.attack?.target, adj.spell?.form === 'attack' && adj.spell.target, ...(only ? [] : [adj.check?.opponent?.npc, adj.spell?.target, adj.power?.target])].flat().filter(Boolean);
+
+/** 敵にやられて、続けるどころではなくなったか：一度にHPの4分の1を失った、半分を切った、朦朧とした、捕まった。 */
+function beaten(rules, was, s, res) {
+  const lost = was.pc.state.hp - s.pc.state.hp;
+  const full = derivedValues(rules, s.pc).hp;
+  return (lost > 0 && (lost >= full / 4 || s.pc.state.hp < full / 2)) || res.npcActions.some((x) => x.stunned) || (!!s.pc.state.held && !was.pc.state.held);
+}
 
 /** 判定には失敗したが、決めてあったものを失って、先へ進めるか。致命的失敗では、そこで止まる。 */
 export const paidFor = (adj, res) => !!adj.anyway && res.outcome === 'failure' && res.mainRoll?.critical !== 'failure';
@@ -159,8 +175,12 @@ export function whyStop(rules, was, s, adj, res, next, { told = 0, seen = new Se
   if (s.status !== 'active' || res.rewound || !standing(s.pc)) return 'over';
   if (res.urgeFailed) return 'urge';
   if (!['success', 'hit'].includes(res.outcome) && !paidFor(adj, res)) return 'failed';
-  // 敵がいれば1つずつ。ただし、動きを封じるなどして手を出されなかったのなら、その隙に離れるところまでは続けられる
-  if (hasHostile(s) && !(next.kind === 'move' && adj.kind !== 'move' && idle(s, res))) return 'danger';
+  if (hasHostile(s) && !(next.kind === 'move' && adj.kind !== 'move' && idle(s, res))) { // 動きを封じるなどして手を出されなかったのなら、その隙に離れられる
+    if (isParty(s)) return 'danger'; // 卓では、ほかの人の番もあるので1つずつ
+    if (beaten(rules, was, s, res)) return 'pressed';
+    // 敵のいる所に着いた・攻撃した敵がまだ立っているなら、選び直しになる。その敵に続けて手を出すつもりだったときは別
+    if ((adj.kind === 'move' || foesOf(adj, 'strike').length) && !foesOf(next).some((id) => presentNpcs(s).some((x) => x.id === id && x.rt.attitude === 'hostile'))) return 'danger';
+  }
   if (s.location !== (adj.kind === 'move' ? adj.move.to : was.location)) return 'swept';
   if (s.pc.state.hp < was.pc.state.hp && s.pc.state.hp < derivedValues(rules, s.pc).hp / 2) return 'hurt';
   if (adj.onPc) return 'answer';
