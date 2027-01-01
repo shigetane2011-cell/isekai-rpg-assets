@@ -377,7 +377,7 @@ function bondText(s) {
     tie ? `【GMのみ】主人公とこの話の因縁（始まりのときに決めた事実。毎回は出さず、PCが知る場面は、いちばん効く所まで取っておく）: ${tie}\n` : '',
     foe ? `【GMのみ】憎まれ役: ${[foe.name, foe.did ? `したこと＝${foe.did}` : '', foe.wants ? `PCから取るつもりのもの＝${foe.wants}` : '', foe.next ? `放っておけば次にすること＝${foe.next}` : ''].filter(Boolean).join('。')}\n` : '',
     stake ? `【GMのみ】放っておくと失うもの: ${stake}\n` : '',
-    off.length ? `【GMのみ】主人公のゆかりの人（まだ出てきていない。出すときは newNpc に、この名前のまま書く。手紙や人づての言葉も、この口調で）:\n${off.map((k) => `- ${k.name}：${[k.part, creedText(k) && `行動原理: ${creedText(k)}`, voiceText(k) && `口調: ${voiceText(k)}`].filter(Boolean).join('　')}`).join('\n')}\n` : '',
+    off.length ? `【GMのみ】主人公のゆかりの人（まだ出てきていない。出すときは newNpc に、この名前のまま書く。手紙や人づての言葉も、この口調で）:\n${off.map((k) => `- ${k.name}：${[k.part, k.past && `これまで: ${k.past}`, creedText(k) && `行動原理: ${creedText(k)}`, voiceText(k) && `口調: ${voiceText(k)}`].filter(Boolean).join('　')}`).join('\n')}\n` : '',
   ].join('');
 }
 
