@@ -1,6 +1,10 @@
-# 絵の発注書 第10便（10枚）まだ合う絵のない場所
+# 絵の発注書 第10便（10枚）残っていた場所の背景
 
-**発注中（未納品）。** 第8便と第9便が届いて、6つの世界の表紙、主人公、おもな場所は絵がそろった。残っているのは、近くの部屋の絵や、ようすの違う絵で代わりにしている場所である。見本の6つの世界から、食い違いの大きい順に10か所を選んだ。届くまでは、いまの絵のまま遊べる。「鬼うつり」の橋のたもとの茶屋と、「湾岸特機係」の指揮車は、隣の場所（橋、岸壁）と同じ絵で足りるので、この便には入れていない。
+**納品済み（10枚とも使用中。2027-01-01。1536×1024）。** 元の画像はリポジトリの直下、画面で使うものは `img/wide/`・`img/thumb/` にある。10枚とも、下の一覧の「使う場所」の背景に使っている。世界の「場面の絵」の一覧にも入れた。
+
+4枚は、話と画面に合わせて手を加えた。`night_soba.jpg` は、桜を紅葉の色に変えた（同じ「鬼うつり」の橋と道場の絵に、紅葉があるので）。`bus_camp.jpg` は、遠くの雪山を朝もやに沈めた（夏の埋立地の話なので）。`print_loft.jpg` は、机の上の石油ランプを行灯に替えた（世界に石油ランプはないので。下の指示文も、行灯に直してある）。`night_soba.jpg`・`bus_camp.jpg`・`bay_canteen.jpg` は、主役が左に寄っていて場所の名前に隠れるので、左右を反転した。
+
+第8便と第9便で、6つの世界の表紙、主人公、おもな場所は絵がそろった。近くの部屋の絵や、ようすの違う絵で代わりにしていた場所がまだ残っていたので、食い違いの大きい順に10か所を選び、その場所の絵を頼んだ。「鬼うつり」の橋のたもとの茶屋と、「湾岸特機係」の指揮車は、隣の場所（橋、岸壁）と同じ絵で足りるので、入れていない。
 
 ## 共通の条件
 
@@ -12,7 +16,7 @@
 
 ## 10枚の一覧
 
-| # | ファイル名 | 何の絵か | 使う世界 | 使う場所 | いまの代わり |
+| # | ファイル名 | 何の絵か | 使う世界 | 使う場所 | 届く前の代わり |
 |---|---|---|---|---|---|
 | 1 | `snow_barn.jpg` | 雪の朝の納屋。藁の山、はずれた壁板から差す雪あかり、身を寄せる羊が三頭 | 冬の王の名 | 納屋 | 母屋と同じ絵 |
 | 2 | `black_ferry.jpg` | 凍った岸と、黒い川。氷の先に平底の船が一そう | 冬の王の名 | 渡し場 | 雪の道 |
@@ -40,4 +44,4 @@
 7. `a prefabricated canteen at a construction site in early morning light, twenty long empty tables in rows, a big pot left boiling on a stove, steel frames and cranes visible through the windows, no people`
 8. `a row of old retired tour buses parked between mountains of broken machinery on a landfill, cardboard standing in the windows, a fire burning in an oil drum with a small pot on it, pale morning haze, no people`
 9. `an old Japanese canal town before dawn, a tiny wooden noodle stall glowing beside dark water beneath a large wooden bridge, steam rising, a tall stack of empty bowls, two stools, fog, no people`
-10. `the cramped upper floor of an old Japanese woodblock print shop at night, freshly printed sheets hanging from lines everywhere like laundry, blurred unreadable ink marks, a low work desk with an oil lamp, no people`
+10. `the cramped upper floor of an old Japanese woodblock print shop at night, freshly printed sheets hanging from lines everywhere like laundry, blurred unreadable ink marks, a low work desk with a square paper lantern, no people`

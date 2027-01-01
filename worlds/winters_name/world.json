@@ -286,12 +286,11 @@
   "backgrounds": [
     "snow_travelers",
     "winter_house",
+    "snow_barn",
+    "black_ferry",
+    "white_tent",
     "snow_mountain",
-    "night",
-    "forest_night",
-    "ruins",
-    "bg_road",
-    "crypt"
+    "forest_night"
   ],
   "startingPoints": 120,
   "ruleExtensions": {

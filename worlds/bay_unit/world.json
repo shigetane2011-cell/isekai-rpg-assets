@@ -285,12 +285,11 @@
   "backgrounds": [
     "bay_machine",
     "bay_hangar",
+    "bay_canteen",
+    "bus_camp",
     "tokyo",
     "shopping_street",
-    "bg_lobby_modern",
-    "apartment",
-    "steam_city",
-    "wasteland"
+    "apartment"
   ],
   "startingPoints": 120,
   "ruleExtensions": {

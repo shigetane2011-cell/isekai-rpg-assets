@@ -34,7 +34,7 @@ function paint(art) {
   const old = [...box.children];
   if (!art) { box.replaceChildren(); return; }
   const [fx, fy, zoom = 1, narrow = fx] = focusOf(art);
-  const x = matchMedia('(max-width: 760px)').matches ? narrow : fx;
+  const x = matchMedia('(max-width: 760px), (orientation: portrait)').matches ? narrow : fx;
   const y = fy / 100;
   const at = 0.25;
   const tall = Math.min(1.4, Math.max(zoom, (1 - at) / (1 - y)));

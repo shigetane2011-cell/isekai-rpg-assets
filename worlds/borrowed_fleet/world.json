@@ -301,9 +301,9 @@
     "space_pier",
     "ship_bridge",
     "ship_mess",
+    "ship_hold",
     "noble",
     "throne_room",
-    "laboratory",
     "bazaar"
   ],
   "startingPoints": 120,

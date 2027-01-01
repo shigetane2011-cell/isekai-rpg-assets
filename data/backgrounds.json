@@ -359,6 +359,76 @@
       "thumb": "img/thumb/oni_dojo.jpg"
     },
     {
+      "id": "snow_barn",
+      "file": "snow_barn.jpg",
+      "label": "雪の朝の納屋と羊",
+      "wide": "img/wide/snow_barn.jpg",
+      "thumb": "img/thumb/snow_barn.jpg"
+    },
+    {
+      "id": "black_ferry",
+      "file": "black_ferry.jpg",
+      "label": "凍った岸と黒い川の渡し船",
+      "wide": "img/wide/black_ferry.jpg",
+      "thumb": "img/thumb/black_ferry.jpg"
+    },
+    {
+      "id": "white_tent",
+      "file": "white_tent.jpg",
+      "label": "雪の橋のたもとの白い天幕",
+      "wide": "img/wide/white_tent.jpg",
+      "thumb": "img/thumb/white_tent.jpg"
+    },
+    {
+      "id": "rain_parlor",
+      "file": "rain_parlor.jpg",
+      "label": "雨の町の古い座敷と鉄の扉",
+      "wide": "img/wide/rain_parlor.jpg",
+      "thumb": "img/thumb/rain_parlor.jpg"
+    },
+    {
+      "id": "ship_hold",
+      "file": "ship_hold.jpg",
+      "label": "古い宇宙船の荷物部屋",
+      "wide": "img/wide/ship_hold.jpg",
+      "thumb": "img/thumb/ship_hold.jpg"
+    },
+    {
+      "id": "castle_kitchen",
+      "file": "castle_kitchen.jpg",
+      "label": "かまどのならぶ城の台所",
+      "wide": "img/wide/castle_kitchen.jpg",
+      "thumb": "img/thumb/castle_kitchen.jpg"
+    },
+    {
+      "id": "bay_canteen",
+      "file": "bay_canteen.jpg",
+      "label": "朝の工事現場の食堂",
+      "wide": "img/wide/bay_canteen.jpg",
+      "thumb": "img/thumb/bay_canteen.jpg"
+    },
+    {
+      "id": "bus_camp",
+      "file": "bus_camp.jpg",
+      "label": "機械の山と古いバスの寝床",
+      "wide": "img/wide/bus_camp.jpg",
+      "thumb": "img/thumb/bus_camp.jpg"
+    },
+    {
+      "id": "night_soba",
+      "file": "night_soba.jpg",
+      "label": "橋の下のそばの屋台",
+      "wide": "img/wide/night_soba.jpg",
+      "thumb": "img/thumb/night_soba.jpg"
+    },
+    {
+      "id": "print_loft",
+      "file": "print_loft.jpg",
+      "label": "刷り物屋の二階",
+      "wide": "img/wide/print_loft.jpg",
+      "thumb": "img/thumb/print_loft.jpg"
+    },
+    {
       "id": "cheat_battle",
       "file": "cheat_battle.jpg",
       "label": "チート：戦い",

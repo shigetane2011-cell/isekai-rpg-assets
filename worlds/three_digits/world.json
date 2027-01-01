@@ -291,11 +291,11 @@
   "incidents": [],
   "backgrounds": [
     "measure_stone",
+    "castle_kitchen",
     "throne_room",
     "city",
-    "ballroom",
-    "bazaar",
     "highway",
+    "bg_lobby",
     "snow_mountain",
     "battle"
   ],

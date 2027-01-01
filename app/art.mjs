@@ -55,7 +55,7 @@ export const PAGE_ART = {
 /** 結末の絵。旅人の絵はいまの街の話には合わないので、現代の世界では人のいない朝の丘にする。 */
 export const endingArt = (world) => (looksModern(world) ? PAGE_ART.endingModern : PAGE_ART.ending);
 
-/** 切り抜くときに残したい位置（横%・縦%）。主役が切れないように、絵ごとに決める。3つ目は、画面いっぱいに敷くときの拡大（ふつうは要らない。主役が上の端に寄りすぎた絵を下げるのに使う）。 4つ目は、狭い画面で敷くときの横%（広い画面と違うときだけ）。 */
+/** 切り抜くときに残したい位置（横%・縦%）。主役が切れないように、絵ごとに決める。3つ目は、画面いっぱいに敷くときの拡大（ふつうは要らない。主役が上の端に寄りすぎた絵を下げるのに使う）。4つ目は、狭い画面と縦長の画面で敷くときの横%（横長の広い画面と違うときだけ）。 */
 const FOCUS = {
   altar: [50, 22], battle: [52, 35], city: [58, 24], dungeon: [55, 40], forest: [50, 40], forest_night: [64, 44], night: [52, 66], noble: [50, 42],
   ruins: [40, 38], sacred: [60, 45], underworld: [45, 45], village: [55, 28], wasteland: [72, 30],
@@ -67,6 +67,8 @@ const FOCUS = {
   fleet_stars: [34, 0], space_pier: [14, 38], ship_bridge: [51, 40], ship_mess: [30, 38], rain_city: [92, 46], memory_vault: [0, 46], back_clinic: [18, 36],
   measure_stone: [51, 0], snow_travelers: [60, 40], winter_house: [5, 46],
   bay_machine: [8, 26, 1.25, 58], bay_hangar: [22, 20], oni_bridge: [70, 32], oni_dojo: [78, 28],
+  snow_barn: [65, 27], black_ferry: [84, 33], white_tent: [0, 28, 1.25, 28], rain_parlor: [78, 34], ship_hold: [72, 28], castle_kitchen: [85, 31], bay_canteen: [100, 30, 1, 92],
+  bus_camp: [100, 34, 1, 62], night_soba: [100, 32, 1, 82], print_loft: [77, 30],
   cheat_battle: [50, 40], cheat_magic: [50, 45], cheat_mind: [50, 45], cheat_sense: [50, 42], cheat_move: [52, 30], cheat_life: [50, 62],
   bg_world: [54, 33], bg_create: [70, 34], bg_create_modern: [61, 28], bg_scenario: [55, 31], bg_lobby: [78, 38], bg_lobby_modern: [50, 28],
   bg_lobby_people: [74, 34], bg_lobby_modern_people: [80, 34], bg_create_people: [81, 50], bg_ending_party: [82, 48],

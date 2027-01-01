@@ -299,11 +299,12 @@
     "rain_city",
     "memory_vault",
     "back_clinic",
+    "rain_parlor",
+    "bg_lobby_modern",
     "apartment",
     "platform",
     "abandoned_hospital",
-    "tokyo",
-    "shopping_street"
+    "tokyo"
   ],
   "startingPoints": 120,
   "ruleExtensions": {

@@ -282,11 +282,10 @@
   "backgrounds": [
     "oni_bridge",
     "oni_dojo",
+    "night_soba",
+    "print_loft",
     "bg_road",
-    "forest_night",
-    "bazaar",
-    "port",
-    "night"
+    "forest_night"
   ],
   "startingPoints": 120,
   "ruleExtensions": {
