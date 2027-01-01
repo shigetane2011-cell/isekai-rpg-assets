@@ -841,11 +841,21 @@ function splitNote(text) {
   const i = text.indexOf(OPENING_MARK);
   if (i < 0 && !/^\s*(?:`{1,3}|\{|=)/.test(text)) return { note: null, body: text };
   const head = i < 0 ? text : text.slice(0, i);
-  const m = /\{[\s\S]*\}/.exec(head);
+  const from = head.indexOf('{');
+  const to = from < 0 ? -1 : closeOf(head, from);
   let note = null;
-  if (m) try { note = JSON.parse(m[0]); } catch { /* 控えが読めなくても、本文は使える */ }
+  if (to > 0) try { note = JSON.parse(head.slice(from, to + 1)); } catch { /* 控えが読めなくても、本文は使える */ }
   if (i >= 0) return { note, body: text.slice(i + OPENING_MARK.length) };
-  return { note, body: note ? head.slice(m.index + m[0].length).replace(/^\s*`{3}/, '') : '' }; // 区切りの行を書き忘れた
+  return { note, body: to > 0 ? head.slice(to + 1).replace(/^\s*`{3}/, '') : '' }; // 区切りの行を書き忘れた
+}
+/** i 番目の「{」を閉じる「}」の位置。まだ閉じていなければ -1。文字列の中のかっこは数えない。 */
+function closeOf(text, i) {
+  let [depth, quoted] = [0, false];
+  for (let k = i; k < text.length; k++) {
+    const c = text[k];
+    if (quoted) { if (c === '\\') k++; else if (c === '"') quoted = false; } else if (c === '"') quoted = true; else if (c === '{') depth++; else if (c === '}' && --depth === 0) return k;
+  }
+  return -1;
 }
 
 /** 描写の返答を、話の控え・本文・効果に分ける。ストリーミング中の途中の文字列にも使える。 */
@@ -864,11 +874,7 @@ export function parseEffects(effectsText) {
 function eachObject(text) {
   const out = [];
   for (let i = text.indexOf('{'); i >= 0; i = text.indexOf('{', i)) {
-    let [depth, quoted, end] = [0, false, -1];
-    for (let k = i; k < text.length && end < 0; k++) {
-      const c = text[k];
-      if (quoted) { if (c === '\\') k++; else if (c === '"') quoted = false; } else if (c === '"') quoted = true; else if (c === '{') depth++; else if (c === '}' && --depth === 0) end = k;
-    }
+    const end = closeOf(text, i);
     let got = null;
     if (end > 0) try { got = JSON.parse(text.slice(i, end + 1)); } catch { /* 壊れているのは、この一つだけ */ }
     if (got) out.push(got);
@@ -917,6 +923,7 @@ ${DRAMA}
 - はじめの3文のうちに、${party ? 'それぞれが' : ''}だれで、どこにいて、何をしにここへ来たのかが分かる。来た訳は、登録票の目的か、いま困っていることから作る。読んだ人が「自分でも、ここにいたら同じようにする」と思える訳にする。シナリオの「始まりの状況」は、場所と、だれが何をしているかだけを使い、文は写さない。PCがその中にいる形に作り直す。
 - 相手は${hero}に用がある。体に手をかける、名前を呼ぶ、物を突きつける。見ているだけの場面にしない。相手の台詞を2つから4つ入れ、その人の欲と性格が、その台詞で分かるようにする。丁寧に事情を説明させない。
 - 放っておくとどうなるかが、もう目に見えているか、台詞で聞こえる。たったいまの話にする。
+- この場面に出すのは、PCのほかに人は二人か三人、物は一つか二つ、起きることは一つだけ。控えで決めたことや、世界のしくみを、この場面で全部見せようとしない。残りは、あとの番のために取っておく。初めて読む人が、一度読んだだけで、だれが、だれに、何をしているのかを言えるようにする。人を出すときは、PCにとっての何者か（勇者、宿の娘、二年食べさせてくれた人）を、名前より先に書く。だれの台詞か、だれのしたことかが、紛れないようにする。
 - この世界だけの言葉は、2つまで。見れば意味が分かるように書く（「目の前に『今日中に一人泣かせろ』と文字が出た。しくじった先週は、隣の席の子がいなくなった」）。役所や組織の名前を並べない。
 - 場所の様子は、起きていることの途中に、一文か二文だけ混ぜる。
 - 控えに書いた真相は、本文では明かさない。ただし、何かがおかしいと分かる引っかかりを一つ置いてよい（知らないはずの呼び名で呼ばれる、なくしたはずの物を相手が持っている）。
@@ -933,7 +940,7 @@ ${DRAMA}
 export function splitOpening(text) {
   const t = String(text ?? '');
   const { note, body } = splitNote(t);
-  const narration = t.includes(OPENING_MARK) ? body.replace(/^[ \t]*```.*$/gm, '').trim() : '';
+  const narration = note || t.includes(OPENING_MARK) ? body.replace(/^[ \t]*```.*$/gm, '').trim() : '';
   return { narration, note, effects: (Array.isArray(note?.effects) ? note.effects : []).filter((e) => e && typeof e === 'object' && OPENING_KEYS.some((k) => k in e)) };
 }
 
