@@ -261,6 +261,104 @@
       "thumb": "img/thumb/abandoned_hospital.jpg"
     },
     {
+      "id": "fleet_stars",
+      "file": "fleet_stars.jpg",
+      "label": "星の海に浮かぶ古い軍艦",
+      "wide": "img/wide/fleet_stars.jpg",
+      "thumb": "img/thumb/fleet_stars.jpg"
+    },
+    {
+      "id": "space_pier",
+      "file": "space_pier.jpg",
+      "label": "宇宙港の桟橋",
+      "wide": "img/wide/space_pier.jpg",
+      "thumb": "img/thumb/space_pier.jpg"
+    },
+    {
+      "id": "ship_bridge",
+      "file": "ship_bridge.jpg",
+      "label": "古い宇宙船の艦橋",
+      "wide": "img/wide/ship_bridge.jpg",
+      "thumb": "img/thumb/ship_bridge.jpg"
+    },
+    {
+      "id": "ship_mess",
+      "file": "ship_mess.jpg",
+      "label": "宇宙船の食堂",
+      "wide": "img/wide/ship_mess.jpg",
+      "thumb": "img/thumb/ship_mess.jpg"
+    },
+    {
+      "id": "rain_city",
+      "file": "rain_city.jpg",
+      "label": "雨の夜の下町と屋台",
+      "wide": "img/wide/rain_city.jpg",
+      "thumb": "img/thumb/rain_city.jpg"
+    },
+    {
+      "id": "memory_vault",
+      "file": "memory_vault.jpg",
+      "label": "引き出しのならぶ冷えた蔵",
+      "wide": "img/wide/memory_vault.jpg",
+      "thumb": "img/thumb/memory_vault.jpg"
+    },
+    {
+      "id": "back_clinic",
+      "file": "back_clinic.jpg",
+      "label": "裏通りの施術室",
+      "wide": "img/wide/back_clinic.jpg",
+      "thumb": "img/thumb/back_clinic.jpg"
+    },
+    {
+      "id": "measure_stone",
+      "file": "measure_stone.jpg",
+      "label": "大広間に立つ黒い石",
+      "wide": "img/wide/measure_stone.jpg",
+      "thumb": "img/thumb/measure_stone.jpg"
+    },
+    {
+      "id": "snow_travelers",
+      "file": "snow_travelers.jpg",
+      "label": "雪の夜明けを行く旅人",
+      "wide": "img/wide/snow_travelers.jpg",
+      "thumb": "img/thumb/snow_travelers.jpg"
+    },
+    {
+      "id": "winter_house",
+      "file": "winter_house.jpg",
+      "label": "雪国の農家の炉端",
+      "wide": "img/wide/winter_house.jpg",
+      "thumb": "img/thumb/winter_house.jpg"
+    },
+    {
+      "id": "bay_machine",
+      "file": "bay_machine.jpg",
+      "label": "朝の埋立地に立つ大きなロボット",
+      "wide": "img/wide/bay_machine.jpg",
+      "thumb": "img/thumb/bay_machine.jpg"
+    },
+    {
+      "id": "bay_hangar",
+      "file": "bay_hangar.jpg",
+      "label": "夜の格納庫とラーメンの屋台",
+      "wide": "img/wide/bay_hangar.jpg",
+      "thumb": "img/thumb/bay_hangar.jpg"
+    },
+    {
+      "id": "oni_bridge",
+      "file": "oni_bridge.jpg",
+      "label": "霧の朝の木の橋と水の町",
+      "wide": "img/wide/oni_bridge.jpg",
+      "thumb": "img/thumb/oni_bridge.jpg"
+    },
+    {
+      "id": "oni_dojo",
+      "file": "oni_dojo.jpg",
+      "label": "夜の剣術道場と白砂の庭",
+      "wide": "img/wide/oni_dojo.jpg",
+      "thumb": "img/thumb/oni_dojo.jpg"
+    },
+    {
       "id": "cheat_battle",
       "file": "cheat_battle.jpg",
       "label": "チート：戦い",
@@ -473,6 +571,36 @@
       "id": "hero_laboratory",
       "file": "hero_laboratory.jpg",
       "label": "研究所で目を覚ました人の後ろ姿"
+    },
+    {
+      "id": "hero_torde",
+      "file": "hero_torde.jpg",
+      "label": "トルデ（三桁しか測れない国の、見本の主人公）"
+    },
+    {
+      "id": "hero_yamamoto",
+      "file": "hero_yamamoto.jpg",
+      "label": "ヤマモト（借りものの艦隊の、見本の主人公）"
+    },
+    {
+      "id": "hero_fukudome",
+      "file": "hero_fukudome.jpg",
+      "label": "福留 善次（記憶質屋の、見本の主人公）"
+    },
+    {
+      "id": "hero_eskil",
+      "file": "hero_eskil.jpg",
+      "label": "エスキル（冬の王の名の、見本の主人公）"
+    },
+    {
+      "id": "hero_otomaru",
+      "file": "hero_otomaru.jpg",
+      "label": "オトマル（湾岸特機係の、見本の主人公）"
+    },
+    {
+      "id": "hero_kihachi",
+      "file": "hero_kihachi.jpg",
+      "label": "喜八（鬼うつりの、見本の主人公）"
     }
   ],
   "faces": [

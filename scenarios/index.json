@@ -12,7 +12,7 @@
       },
       "pvp": "off",
       "file": "scenarios/leave_the_bags/scenario.json",
-      "cover": "throne_room"
+      "cover": "noble"
     },
     {
       "id": "borrowed_fleet_payday",
@@ -26,7 +26,7 @@
       },
       "pvp": "off",
       "file": "scenarios/borrowed_fleet_payday/scenario.json",
-      "cover": "bg_create"
+      "cover": "space_pier"
     },
     {
       "id": "memory_pawn_meinichi",
@@ -40,7 +40,7 @@
       },
       "pvp": "off",
       "file": "scenarios/memory_pawn_meinichi/scenario.json",
-      "cover": "tokyo"
+      "cover": "memory_vault"
     },
     {
       "id": "first_to_forget",
@@ -54,7 +54,7 @@
       },
       "pvp": "off",
       "file": "scenarios/first_to_forget/scenario.json",
-      "cover": "snow_mountain"
+      "cover": "winter_house"
     },
     {
       "id": "bay_unit_one_word",
@@ -68,7 +68,7 @@
       },
       "pvp": "off",
       "file": "scenarios/bay_unit_one_word/scenario.json",
-      "cover": "dungeon_gate"
+      "cover": "bay_hangar"
     },
     {
       "id": "suman_dango",
@@ -82,7 +82,7 @@
       },
       "pvp": "off",
       "file": "scenarios/suman_dango/scenario.json",
-      "cover": "bg_road"
+      "cover": "oni_dojo"
     }
   ]
 }

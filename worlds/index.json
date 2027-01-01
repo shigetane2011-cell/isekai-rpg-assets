@@ -9,7 +9,7 @@
       "weight": "light",
       "file": "worlds/three_digits/world.json",
       "hero": "worlds/three_digits/hero.json",
-      "cover": "throne_room"
+      "cover": "measure_stone"
     },
     {
       "id": "borrowed_fleet",
@@ -20,7 +20,7 @@
       "weight": "medium",
       "file": "worlds/borrowed_fleet/world.json",
       "hero": "worlds/borrowed_fleet/hero.json",
-      "cover": "bg_fate"
+      "cover": "fleet_stars"
     },
     {
       "id": "memory_pawn",
@@ -31,7 +31,7 @@
       "weight": "heavy",
       "file": "worlds/memory_pawn/world.json",
       "hero": "worlds/memory_pawn/hero.json",
-      "cover": "tokyo"
+      "cover": "rain_city"
     },
     {
       "id": "winters_name",
@@ -42,7 +42,7 @@
       "weight": "heavy",
       "file": "worlds/winters_name/world.json",
       "hero": "worlds/winters_name/hero.json",
-      "cover": "snow_mountain"
+      "cover": "snow_travelers"
     },
     {
       "id": "bay_unit",
@@ -53,7 +53,7 @@
       "weight": "light",
       "file": "worlds/bay_unit/world.json",
       "hero": "worlds/bay_unit/hero.json",
-      "cover": "dungeon_gate"
+      "cover": "bay_machine"
     },
     {
       "id": "oni_utsuri",
@@ -64,7 +64,7 @@
       "weight": "medium",
       "file": "worlds/oni_utsuri/world.json",
       "hero": "worlds/oni_utsuri/hero.json",
-      "cover": "bg_road"
+      "cover": "oni_bridge"
     }
   ]
 }

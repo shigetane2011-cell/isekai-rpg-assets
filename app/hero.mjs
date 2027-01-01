@@ -1,6 +1,6 @@
 // 画面全体に敷く背景の絵と、上の見出し。画面ごとに覚えておき、表示中の画面の分だけを出す。
 import { h } from './dom.mjs';
-import { wide, focus, focusOf } from './art.mjs';
+import { wide, focusOf } from './art.mjs';
 
 const heroes = new Map();
 const $ = (id) => document.getElementById(id);
@@ -33,12 +33,13 @@ function paint(art) {
   box.dataset.art = art;
   const old = [...box.children];
   if (!art) { box.replaceChildren(); return; }
-  const [, fy, zoom = 1] = focusOf(art);
+  const [fx, fy, zoom = 1, narrow = fx] = focusOf(art);
+  const x = matchMedia('(max-width: 760px)').matches ? narrow : fx;
   const y = fy / 100;
   const at = 0.25;
   const tall = Math.min(1.4, Math.max(zoom, (1 - at) / (1 - y)));
   const top = Math.min(0, Math.max(1 - tall, at - tall * y));
-  const layer = h('div', { class: 'backdrop-pic', style: `height:${(tall * 100).toFixed(1)}lvh;top:${(top * 100).toFixed(1)}lvh;background-position:${focus(art)}` });
+  const layer = h('div', { class: 'backdrop-pic', style: `height:${(tall * 100).toFixed(1)}lvh;top:${(top * 100).toFixed(1)}lvh;background-position:${x}% ${fy}%` });
   // 読み終えてから重ねて、前の絵からゆっくり移り変わらせる
   const img = new Image();
   img.onload = () => {

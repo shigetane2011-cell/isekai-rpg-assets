@@ -3,7 +3,7 @@
 // （シナリオを作った人が開いても同じ。中身を確かめるのは工房の「制作者として」の表示）。
 // 描く前に useView で「いまの状態・記録・ルール・自分のPC」を渡しておく。
 import { h } from '../dom.mjs';
-import { wide, focus, faceImg, endingArt } from '../art.mjs';
+import { wide, focus, faceImg, thumbImg, characterArt, endingArt } from '../art.mjs';
 import { coins, moneyWent } from '../../engine/gear.mjs';
 import { wornText, partyOf } from '../../engine/resolve.mjs';
 import { stepsOf } from '../../engine/steps.mjs';
@@ -124,10 +124,11 @@ function meets(e) {
   return list.length ? h('div', { class: 'meets' }, list.map((n) => h('figure', {}, faceImg(n), h('figcaption', {}, n.name)))) : null;
 }
 
-/** 始まりの文の上に置く、自分のことと、この話の入り口。卓では、それぞれが自分の分を見る。 */
+/** 始まりの文の上に置く、自分の姿と自分のこと、この話の入り口（狭い画面では、姿は出さない）。卓では、それぞれが自分の分を見る。 */
 function opening() {
-  const lines = openingLines(view.rules, view.s, view.s.pcs ? view.s.pcs[view.me] : view.s.pc);
-  return lines.length ? h('div', { class: 'who-why' }, lines.map((t) => h('p', {}, t))) : null;
+  const me = view.s.pcs ? view.s.pcs[view.me] : view.s.pc;
+  const lines = openingLines(view.rules, view.s, me);
+  return lines.length ? h('div', { class: 'who-why' }, me ? thumbImg(characterArt(me, view.s.world)) : null, lines.map((t) => h('p', {}, t))) : null;
 }
 
 function buildEntry(e) {

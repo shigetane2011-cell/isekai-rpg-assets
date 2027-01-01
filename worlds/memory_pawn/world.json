@@ -296,12 +296,14 @@
   "secrets": "みくりやにも、毎年十一月に白い花が届く。しづは、店を出ようとした一人目の子「おはぎ」を殺したあと、茶をつぐ手が震えるのが商売の邪魔で、その記憶を自分で抜いた。その玉は番頭の落雁が胸の義体の中に隠して花を送っており、しづはだれの命日かを知らないまま、差出人を八年探している。瑠璃が惚れた玉の中の男は回収課長の戸叶典久で、売ったのは、あの優しい朝を覚えていては憎めないと言って別れた妻である。三年前、水底でハリの線を切ったのはイトで、イトはそれを質に入れて忘れ、ハリは知っていて一度も言わない。",
   "incidents": [],
   "backgrounds": [
-    "tokyo",
+    "rain_city",
+    "memory_vault",
+    "back_clinic",
     "apartment",
     "platform",
     "abandoned_hospital",
-    "shopping_street",
-    "prison"
+    "tokyo",
+    "shopping_street"
   ],
   "startingPoints": 120,
   "ruleExtensions": {

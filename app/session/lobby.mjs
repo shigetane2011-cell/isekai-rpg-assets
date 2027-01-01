@@ -139,17 +139,19 @@ function welcome(st, act, primary) {
         way('自分で考えて作る', '白紙の登録票に、名前や能力をひとつずつ書きこみます。', act.blank))));
 }
 
-/** すぐ遊べる世界の札。世界、主人公、最初の話を1枚で見せる。狭い画面では、主人公の紹介を畳んでおく。 */
+/** すぐ遊べる世界の札。世界、主人公、最初の話を1枚で見せる。狭い画面では、主人公の紹介は最初の一文だけを出し、続きを畳んでおく。 */
 function starter({ hero, world, story }, act) {
+  const concept = String(hero.concept ?? '');
+  const first = matchMedia('(max-width: 960px)').matches ? concept.match(/^(?:「[^」]*」|[^「。])*。/)?.[0] ?? concept : concept;
+  const rest = concept.slice(first.length).trim();
   return h('article', { class: 'starter' },
-    thumbImg(story.cover ?? world.backgrounds?.[0]),
+    thumbImg(world.backgrounds?.[0] ?? story.cover),
     h('div', { class: 'starter-text' },
       h('p', { class: 'pills' }, WEIGHT[world.weight] ? pill(WEIGHT[world.weight]) : null, h('span', { class: 'meta' }, world.genre)),
       h('h4', {}, world.title),
       h('p', {}, story.summary),
-      matchMedia('(max-width: 760px)').matches
-        ? h('details', { class: 'starter-hero', 'data-key': `hero-${world.id}` }, h('summary', {}, `主人公：${hero.name}`), h('p', {}, hero.concept))
-        : h('p', { class: 'starter-hero' }, h('b', {}, hero.name), hero.concept)),
+      h('div', { class: 'starter-hero' }, thumbImg(characterArt(hero, world)), h('p', {}, h('b', {}, hero.name), first),
+        rest ? h('details', { 'data-key': `hero-${world.id}` }, h('summary', {}, '続きを読む'), h('p', {}, rest)) : null)),
     btn(`${hero.name}で遊ぶ`, () => act.trySample(world.id), { id: `btn-try-${world.id}` }));
 }
 

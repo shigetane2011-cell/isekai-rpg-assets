@@ -30,10 +30,13 @@ body[data-view="play"] .hero:not(.scene) .hero-in { min-height: clamp(180px, 25v
 .starter-text { display: grid; gap: 8px; align-content: start; padding-inline: 18px; }
 .starter-text h4 { margin: 0; font: 700 21px/1.4 var(--font-display); }
 .starter-text > p { line-height: 1.8; }
-.starter-hero { padding-top: 8px; border-top: 1px dashed var(--line); font-size: 15px; }
-.starter-hero b { margin-right: 8px; }
-.starter-hero summary { cursor: pointer; font-weight: 700; padding-block: 8px; }
-.starter-hero[open] { padding-bottom: 4px; }
+.starter-hero { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 16px; align-items: start; padding-top: 14px; border-top: 1px dashed var(--line); font-size: 15px; line-height: 1.8; }
+.starter-hero:not(:has(> .thumb)) { grid-template-columns: minmax(0, 1fr); }
+.starter-hero > .thumb { aspect-ratio: 2 / 3; border-radius: 10px; }
+.starter-hero b { display: block; font: 700 17px/1.6 var(--font-display); }
+.starter-hero summary { cursor: pointer; font-weight: 700; padding-block: 8px; width: fit-content; }
+.starter-hero details { grid-column: 1 / -1; margin-top: -12px; }
+.starter-hero details[open] { padding-bottom: 4px; }
 .entry-own { scroll-margin-top: 20px; }
 .starter > .btn { margin-inline: 18px; min-height: 52px; }
 .entry-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
