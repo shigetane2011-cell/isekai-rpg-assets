@@ -130,15 +130,16 @@ function welcome(st, act, primary) {
       btn('登録票で続ける', act.openSheet, { class: blue(primary), id: 'btn-draft' })) : null,
     st.starters?.length ? h('div', { class: 'starters' },
       h('h3', {}, '用意した主人公で、すぐ遊ぶ'),
+      st.starters.length > 2 ? h('p', { class: 'hint' }, h('a', { href: '#own-hero', onclick: (e) => { e.preventDefault(); document.getElementById('own-hero').scrollIntoView({ block: 'start' }); } }, '自分で作る人は、こちら')) : null,
       h('div', { class: 'starter-list' }, st.starters.map((x) => starter(x, act))),
       h('p', { class: 'hint' }, '途中でやめても、続きから遊べます。用意した主人公には、冒険で得た物や成長は残りません。')) : null,
-    h('div', { class: 'entry-own' }, h('h3', {}, '自分の主人公を作る'),
+    h('div', { class: 'entry-own', id: 'own-hero' }, h('h3', {}, '自分の主人公を作る'),
       h('div', { class: 'entry-ways' },
         way(segs('転生ガチャで', '主人公を作る'), 'どんな人に生まれ変わるかを、くじで引きます。能力や持ち物は、AIに決めてもらえます。', act.gacha, !draft),
         way('自分で考えて作る', '白紙の登録票に、名前や能力をひとつずつ書きこみます。', act.blank))));
 }
 
-/** すぐ遊べる世界の札。世界、主人公、最初の話を1枚で見せる。 */
+/** すぐ遊べる世界の札。世界、主人公、最初の話を1枚で見せる。狭い画面では、主人公の紹介を畳んでおく。 */
 function starter({ hero, world, story }, act) {
   return h('article', { class: 'starter' },
     thumbImg(story.cover ?? world.backgrounds?.[0]),
@@ -146,7 +147,9 @@ function starter({ hero, world, story }, act) {
       h('p', { class: 'pills' }, WEIGHT[world.weight] ? pill(WEIGHT[world.weight]) : null, h('span', { class: 'meta' }, world.genre)),
       h('h4', {}, world.title),
       h('p', {}, story.summary),
-      h('p', { class: 'starter-hero' }, h('b', {}, hero.name), hero.concept)),
+      matchMedia('(max-width: 760px)').matches
+        ? h('details', { class: 'starter-hero', 'data-key': `hero-${world.id}` }, h('summary', {}, `主人公：${hero.name}`), h('p', {}, hero.concept))
+        : h('p', { class: 'starter-hero' }, h('b', {}, hero.name), hero.concept)),
     btn(`${hero.name}で遊ぶ`, () => act.trySample(world.id), { id: `btn-try-${world.id}` }));
 }
 
