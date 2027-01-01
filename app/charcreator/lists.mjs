@@ -70,7 +70,7 @@ function change(el, act, tell = null) {
 
 /** 値を上げたせいで作成時の上限を超えた技能があれば、その場で下げられるようにする。 */
 function capNote(place, list) {
-  const cap = state.data.core.creation.skillValueCap;
+  const cap = state.rules.core.creation.skillValueCap;
   if (told?.place === place) return h('p', { class: 'cap-note done', role: 'status' }, told.text);
   if (!list.length) return null;
   const btn = h('button', { type: 'button', class: 'btn small', id: `cap-${place}` }, `${cap}に下げる`);
@@ -82,7 +82,7 @@ function capNote(place, list) {
 }
 
 /** いま上限を超えている技能。冒険に出たあとは上限がない。 */
-const over = () => (isPlayed() ? [] : overCap(state.rules, state.ch, state.data.core.creation.skillValueCap));
+const over = () => (isPlayed() ? [] : overCap(state.rules, state.ch, state.rules.core.creation.skillValueCap));
 
 // ---------- 能力値 ----------
 
@@ -102,7 +102,7 @@ const ATTR_USE = {
 
 export function panelAttrs() {
   enter('attrs');
-  const core = state.data.core;
+  const core = state.rules.core;
   const c = core.creation;
   const ch = state.ch;
   const d = derivedValues(state.rules, ch);
@@ -335,8 +335,8 @@ function skillRow(s, d, place, high, { needTold = false, grouped = false, why = 
   const locked = s.requires && !hasTrait(s.requires);
   const sum = valueParts(rules, ch, s.id, d);
   const sel = h('select', { id, 'data-main': '', 'aria-label': `${s.name}に使うポイント` });
-  const cap = isPlayed() ? Infinity : state.data.core.creation.skillValueCap;
-  const steps = isPlayed() ? [...POINT_STEPS, 28, 32, 36, 40] : POINT_STEPS;
+  const cap = isPlayed() ? Infinity : state.rules.core.creation.skillValueCap;
+  const steps = isPlayed() || cap > 20 ? [...POINT_STEPS, 28, 32, 36, 40] : POINT_STEPS; // 技能の上限が高い世界では、作るときから大きく注げる
   for (const p of steps.includes(pts) ? steps : [...steps, pts].sort((a, b) => a - b)) {
     const v = p ? skillValue(rules, { ...ch, skills: { ...ch.skills, [s.id]: p } }, s.id, d) : null;
     const tooHigh = p > 0 && p !== pts && v !== null && v > cap;
@@ -628,7 +628,7 @@ export function panelTraits() {
   const { rules, ch } = state;
   const all = allTraits();
   const high = over();
-  const lim = state.data.core.creation.disadvantageLimit;
+  const lim = state.rules.core.creation.disadvantageLimit;
   const back = ch.traits.reduce((n, e) => n + Math.min(0, rules.traits.has(e.id) ? traitCost(rules.traits.get(e.id), e) : 0), 0);
   const rows = (list, place = '', grouped = false) => h('div', { class: 'list' }, list.map((t) => traitRow(t, 'traits', place, high, { grouped })));
   const keys = [...Object.keys(state.data.traits.groups ?? {}), 'local'];
@@ -686,7 +686,7 @@ export function panelReinc() {
   enter('reinc');
   const { rules, ch } = state;
   const used = ch.reincarnation.reduce((s, e) => s + (rules.reincarnation.has(e.id) ? traitCost(rules.reincarnation.get(e.id), e) : 0), 0);
-  const lim = state.data.core.creation.reincarnationLimit;
+  const lim = state.rules.core.creation.reincarnationLimit;
   const word = specialWord();
   if (!canTakeSpecial(special())) {
     return [h('div', { class: 'reinc-banner' }, h('b', {}, '現地人は転生技能を取れません。'), ' 取りたいときは、「経緯」の欄で転生のしかたを変えてください。'), leftovers('reinc')];

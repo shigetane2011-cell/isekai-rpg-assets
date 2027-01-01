@@ -11,7 +11,7 @@ function inEra({ modern, ...e }, era, here) {
 
 /**
  * ルールデータを索引化する。extensions はワールド・シナリオが足す技能・特徴・装備（上の層から順に、null 可）。
- * 拡張は { skills, traits, reincarnation, equipment, restrictions?, allowedOrigins? } の形。
+ * 拡張は { skills, traits, reincarnation, equipment, kits?, restrictions?, allowedOrigins?, limits? } の形。
  * restrictions に挙げたidは使えなくなる（ワールドが禁じる技能など）。allowedOrigins は選べる転生の型。
  * era は世界の時代（'old' か 'modern'）。その時代だけの初期セット・特徴を選り分ける。時代に合わない品物には foreign を付け、店や候補に出さない
  * （すでに持っている物は、そのまま使える）。品物に時代ごとの言い方（modern: { name, notes, shop }）があれば、それに替える。
@@ -25,16 +25,17 @@ export function buildRules(data, ...extensions) {
   };
   const era = exts.find((e) => e.era)?.era ?? null;
   const fits = (x) => !era || !x.era || x.era === era;
+  const limits = exts.map((e) => e.limits).filter(Boolean); // 作成時の上限を、世界ごとに変える（桁違いに強い人で遊ぶ世界など）
   const allowed = [...exts].reverse().find((e) => Array.isArray(e.allowedOrigins))?.allowedOrigins ?? null;
   return {
-    core: data.core,
+    core: limits.length ? { ...data.core, creation: Object.assign({}, data.core.creation, ...limits) } : data.core,
     skills: new Map(merged('skills', data.skills.skills).map((s) => [s.id, s])),
     traits: new Map(merged('traits', data.traits.traits).filter(fits).map((t) => [t.id, t])),
     reincarnation: new Map(merged('reincarnation', data.reincarnation.reincarnation).map((t) => [t.id, t])),
     equipment: new Map(merged('equipment', data.equipment.equipment).map((e) => [e.id, inEra(e, era, fits(e))])),
     gearGroups: data.equipment.groups ?? {},
     tools: data.equipment.tools ?? {},
-    kits: (data.equipment.kits ?? []).filter(fits),
+    kits: merged('kits', []).concat(data.equipment.kits ?? []).filter((k) => fits(k) && !exts.some((e) => e.restrictions?.kits?.includes(k.id))),
     skillTags: data.skills.tags ?? {},
     names: new Map([...data.skills.skills, ...data.traits.traits, ...data.reincarnation.reincarnation].map((x) => [x.id, x.name])), // この世界で使えないものも、名前で言えるように
     origins: new Map((data.origins?.origins ?? []).map((o) => [o.id, o])),

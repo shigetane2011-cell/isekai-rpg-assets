@@ -49,7 +49,7 @@ function drawStart() {
       h('h2', {}, `見本の「${state.ch.name}」です`),
       h('p', {}, 'このまま冒険に出られます。書き換えて保存すると、自分のキャラクターになります。'),
       h('div', { class: 'row-actions' },
-        btn(`${state.ch.name}で冒険に出る`, () => playWith({ sample: true }), { id: 'btn-sample-go', primary: true }),
+        btn(`${state.ch.name}で冒険に出る`, () => playWith({ sample: state.ch.worldId }), { id: 'btn-sample-go', primary: true }),
         btn('転生ガチャで作る', () => startGacha(), { id: 'btn-fate-2' }),
         btn('白紙から自分で作る', () => startBlank(), { id: 'btn-sheet-blank' }))));
     return;
@@ -61,7 +61,7 @@ function drawStart() {
     h('div', { class: 'row-actions' },
       btn('転生ガチャで作る（おすすめ）', () => startGacha(), { id: 'btn-fate-2', primary: true }),
       btn('白紙から自分で作る', () => startBlank(), { id: 'btn-sheet-blank' }),
-      world ? null : btn('見本のユウトを見る', () => openSample(), { id: 'btn-sample' }))));
+      world ? null : btn('見本の主人公を見る', () => openSample(), { id: 'btn-sample' }))));
 }
 
 const startGacha = async () => { if (state.isSample) await openBlank(); await toggleFate(true); };
@@ -199,6 +199,8 @@ function storyOf(og, type) {
     ...(hasPastLife(type) ? [['前世', line([name, age, occupation].filter((x) => x?.trim()).join('、'), trigger)], ['言われたこと', og.encounter.words?.trim()]] : []),
     ...(type?.id === 'awakened' ? [['覚醒', og.awakening?.trim()]] : []),
     ['目的', og.goal?.trim()],
+    ['許せない相手', og.rival?.trim()],
+    ['手放せない人', og.dear?.trim()],
   ];
 }
 

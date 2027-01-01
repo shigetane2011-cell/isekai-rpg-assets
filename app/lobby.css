@@ -20,12 +20,20 @@ body[data-view="play"] .hero:not(.scene) .hero-in { min-height: clamp(180px, 25v
 .invite-text .row-actions { margin-top: 8px; }
 .welcome { display: grid; gap: 20px; position: relative; overflow: hidden; }
 .welcome > .thumb { width: calc(100% + 68px); max-width: none; margin: -30px -34px 0; aspect-ratio: 5 / 2; }
-@media (min-width: 900px) {
-  .welcome:has(> .thumb) { padding-right: 300px; }
-  .welcome > .thumb { position: absolute; inset: 0 0 0 auto; width: 260px; height: 100%; margin: 0; aspect-ratio: auto; }
-}
+@media (min-width: 900px) { .welcome > .thumb { aspect-ratio: 5 / 1; } }
 .welcome > p { line-height: 1.9; }
-.entry-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.welcome h3 { font-size: 20px; }
+.starters, .entry-own { display: grid; gap: 14px; }
+.starter-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.starter { display: grid; grid-template-rows: auto 1fr auto; gap: 12px; padding-bottom: 16px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--paper); }
+.starter > .thumb { width: 100%; aspect-ratio: 5 / 2; }
+.starter-text { display: grid; gap: 8px; align-content: start; padding-inline: 18px; }
+.starter-text h4 { font: 700 21px/1.4 var(--font-display); }
+.starter-text > p { line-height: 1.8; }
+.starter-hero { padding-top: 8px; border-top: 1px dashed var(--line); font-size: 15px; }
+.starter-hero b { margin-right: 8px; }
+.starter > .btn { margin-inline: 18px; min-height: 52px; }
+.entry-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .entry-way { display: grid; gap: 8px; align-content: start; }
 .entry-way .btn { width: 100%; min-height: 64px; padding-inline: 12px; font-size: 16px; }
 .draft-note { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; background: var(--gold-soft); border-radius: 12px; padding: 14px 18px; }
@@ -122,7 +130,7 @@ body[data-view="play"] .hero:not(.scene) .hero-in { min-height: clamp(180px, 25v
   .choose { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
-  .entry-ways { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .entry-ways, .starter-list { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .invite-call { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .invite-call > .thumb { width: calc(100% + 68px); height: auto; margin: -30px -34px 0; aspect-ratio: 5 / 2; }
   .resume-item { grid-template-columns: 96px minmax(0, 1fr); gap: 10px 14px; }

@@ -79,7 +79,7 @@ export function fatePanel(f, env, { render, drawn, close, places, actions }) {
         h('div', { class: 'field wide' }, h('label', { for: 'fate-seed' }, '好きな言葉（なくてもよい）'), seed),
         places,
         h('div', { class: 'field' }, h('label', { for: 'fate-type' }, '転生のしかた'), type)),
-      h('label', { class: 'check', for: 'fate-modern' }, modern, '境遇を現代の言い方にする'),
+      opts.ownJobs ? null : h('label', { class: 'check', for: 'fate-modern' }, modern, '境遇を現代の言い方にする'),
       h('div', { class: 'row-actions' }, pull)),
     f.draw ? h('div', { class: 'sec', id: 'fate-result' }, resultCards(f, env, opts, { render, again: () => draw('') })) : null,
     f.draw ? actions(sumOf(f, env), f.draw.cheats.length ? specialOf(env, describeFate(opts, f.draw)) : null) : null,
@@ -124,7 +124,7 @@ function resultCards(f, env, opts, { render, again }) {
   };
 
   const groups = env.data.reincarnation.groups ?? {};
-  const limit = env.data.core.creation.reincarnationLimit;
+  const limit = env.rules.core.creation.reincarnationLimit;
   const spent = sumOf(f, env);
   const cheat = (def, i) => {
     const on = f.picked.includes(def.id);

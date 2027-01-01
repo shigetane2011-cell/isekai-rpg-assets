@@ -15,7 +15,7 @@ import { attitudeName } from './outcome.mjs';
 import { clashRolls, clashGist } from './clash-view.mjs';
 
 // onTell は、届かなかった描写だけを頼み直す操作。firstRoll は、この冒険で初めてサイコロを振った記録（そこにだけ読み方をそえる）
-const none = { me: null, onReveal: null, onDuel: null, onAudit: null, onTell: null, firstRoll: null };
+const none = { me: null, onReveal: null, onDuel: null, onAudit: null, onTell: null, onReopen: null, firstRoll: null };
 const view = { s: null, log: [], rules: null, ...none };
 export const useView = (v) => Object.assign(view, none, v);
 
@@ -105,7 +105,7 @@ const entryCache = new WeakMap();
 export function renderEntry(e) {
   const hit = entryCache.get(e);
   const key = `${view.me}:${secretFrom(e)}`;
-  if (hit && hit.key === key && !e.untold && e.type !== 'ending') return hit.el; // 頼み直せるかは変わるので、描写の届いていないものと結末は作り直す
+  if (hit && hit.key === key && !e.untold && !['ending', 'intro'].includes(e.type)) return hit.el; // 頼み直せるかは変わるので、描写の届いていないものと、始まりと結末は作り直す
   const el = buildEntry(e);
   entryCache.set(e, { key, el });
   return el;
@@ -131,7 +131,8 @@ function opening() {
 }
 
 function buildEntry(e) {
-  if (e.type === 'intro') return h('article', { class: 'entry intro' }, opening(), meets(e), paragraphs(e.narration));
+  if (e.type === 'intro') return h('article', { class: 'entry intro' }, opening(), meets(e), paragraphs(e.narration),
+    view.onReopen ? h('div', { class: 'row-actions reopen' }, h('button', { type: 'button', class: 'btn small', id: 'btn-reopen', onclick: () => view.onReopen() }, view.s.bond ? '別の始まり方にする' : 'この主人公に合わせて書いてもらう'), h('span', { class: 'hint' }, '最初の行動を書くまでは、何度でも変えられます。')) : null);
   if (e.type === 'recap') return h('article', { class: 'entry recap' }, h('h3', {}, `これまでの話（「${e.title}」のあと）`), paragraphs(e.narration));
   if (e.type === 'system') return h('article', { class: 'entry system' }, paragraphs(e.narration));
   if (e.type === 'ending') {

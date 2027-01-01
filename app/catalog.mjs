@@ -1,6 +1,9 @@
 // 世界とシナリオの目録。公式（ページと一緒に配信したファイル）と自作（保存先の保管庫）をまとめて扱う。
 import { createStore } from './adapters/store.mjs';
 
+/** 世界を選ぶ前と、世界の書かれていない登録票に使う世界。worlds/index.json にあるもの。 */
+export const DEFAULT_WORLD = 'three_digits';
+
 const WORLD_INDEX = new URL('../worlds/index.json', import.meta.url);
 const SCENARIO_INDEX = new URL('../scenarios/index.json', import.meta.url);
 const BACKGROUNDS = new URL('../data/backgrounds.json', import.meta.url);
@@ -54,9 +57,9 @@ export async function listWorlds({ shared = false, strict = false } = {}) {
   const mine = await store.worlds.list().catch((e) => { if (strict) throw e; return []; });
   return [
     ...b.worlds.map((w) => ({ ...w, source: 'builtin' })),
-    ...mine.map((w) => ({ id: w.id, version: w.version, title: w.title, genre: w.genre, summary: w.summary, cover: w.backgrounds?.[0], source: 'mine', updatedAt: w.updatedAt })),
+    ...mine.map((w) => ({ id: w.id, version: w.version, title: w.title, genre: w.genre, summary: w.summary, weight: w.weight, cover: w.backgrounds?.[0], source: 'mine', updatedAt: w.updatedAt })),
     ...(shared && store.tables ? await store.tables.worlds.list().catch(() => []) : []).filter((w) => w.sharedBy !== store.tables.me.id)
-      .map((w) => ({ id: w.id, version: w.version, title: w.title, genre: w.genre, summary: w.summary, cover: w.backgrounds?.[0], source: 'shared', updatedAt: w.updatedAt })),
+      .map((w) => ({ id: w.id, version: w.version, title: w.title, genre: w.genre, summary: w.summary, weight: w.weight, cover: w.backgrounds?.[0], source: 'shared', updatedAt: w.updatedAt })),
   ];
 }
 
@@ -89,6 +92,16 @@ export async function getScenario(id) {
   const store = await createStore();
   const s = await store.scenarios.get(id).catch(() => null);
   return s ? { ...s, source: 'mine' } : null;
+}
+
+/** 世界の重さ。はじめて選ぶ人の目安に、札に出す。 */
+export const WEIGHT = { light: '気楽', medium: 'ほどほど', heavy: '重い' };
+
+/** 用意の世界ごとの、見本の主人公。_sample に世界のidを入れて返す。読めないものは外す。 */
+export async function listHeroes() {
+  const { worlds } = await builtin();
+  const all = await Promise.all(worlds.filter((w) => w.hero).map((w) => fetchFile(w.hero).then((c) => ({ ...c, id: null, worldId: w.id, _sample: w.id })).catch(() => null)));
+  return all.filter(Boolean);
 }
 
 /** 公式とも自作とも、卓で共有された世界とも重ならない新しいidを作る（自作の保存用）。 */

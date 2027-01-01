@@ -209,3 +209,5 @@ ul.clues li::before { content: ""; position: absolute; left: 0; top: .7em; width
   .act-box.slim { gap: 8px; }
   .act-box.slim :is(textarea, #btn-act) { padding-inline: 10px; }
 }
+.reopen { margin-top: 14px; align-items: center; gap: 10px; flex-wrap: wrap; }
+.reopen .hint { margin: 0; }

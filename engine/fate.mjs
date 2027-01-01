@@ -7,8 +7,11 @@ export const FATE_AXES = ['method', 'race', 'job'];
 
 const byScore = (seed, purpose, list) => list.map((o) => ({ o, n: seedScore(seed, `${purpose}:${o.id}`) })).sort((a, b) => b.n - a.n).map((x) => x.o);
 
-/** 現代の世界か（境遇の言い方を変えるときの初期値）。 */
-export const looksModern = (world) => /現代|近未来|令和|平成|二十一世紀|21世紀/.test(`${world?.genre ?? ''}`);
+/** 現代に近い世界か（品物の並びと、境遇の言い方）。世界に era があればそれに従い、なければジャンルの言葉から決める。 */
+export const looksModern = (world) => (world?.era ? world.era === 'modern' : /現代|近未来|令和|平成|二十一世紀|21世紀/.test(`${world?.genre ?? ''}`));
+
+/** その世界だけの境遇。なければ空。 */
+const ownJobs = (world) => (Array.isArray(world?.jobs) ? world.jobs : []).filter((j) => j?.name).map((j, i) => ({ traits: [], skills: [], ...j, note: j.note ?? '', id: `w_${j.id ?? i}` }));
 
 /** その世界の種族。世界に種族が1つしかなければそれだけ。複数いる世界では、記事の種族も「珍しい種族」として引ける。 */
 function raceOptions(template, world) {
@@ -29,6 +32,7 @@ function raceOptions(template, world) {
  * 型を任せるときは、転生技能を取れない現地人は候補に入れない（ほかの型が1つもない世界を除く）。
  */
 export function fateOptions(template, { origins, rules, world, typeId = null, modern = false }) {
+  const own = ownJobs(world);
   const allowed = world?.reincarnation?.allowedOrigins ?? origins.map((o) => o.id);
   let methods = template.methods.filter((m) => allowed.includes(m.origin) && (!typeId || m.origin === typeId));
   // 関わる異変が決まっていれば、その異変で主役になりやすい型から引く
@@ -40,9 +44,10 @@ export function fateOptions(template, { origins, rules, world, typeId = null, mo
     methods,
     races: raceOptions(template, world),
     animals: template.animals,
-    jobs: template.jobs.map((j) => (modern ? { ...j, ...j.modern } : j)),
+    jobs: own.length ? own : template.jobs.map((j) => (modern ? { ...j, ...j.modern } : j)),
     cheats,
     cheatCandidates: template.cheatCandidates,
+    ownJobs: own.length > 0,
     canCheat: (m) => origins.find((o) => o.id === m.origin)?.specialSkills !== false,
   };
 }

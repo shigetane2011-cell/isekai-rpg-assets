@@ -5,7 +5,7 @@ import { h, $, ensureSeen, inView, askChoice, bringTo, notify, waitLine } from '
 import { loadRules } from '../rules-loader.mjs';
 import { createStore } from '../adapters/store.mjs';
 import { createGm } from '../adapters/gm.mjs';
-import { listScenarios, getScenario, getWorld, backgrounds } from '../catalog.mjs';
+import { listScenarios, getScenario, getWorld, listHeroes, backgrounds, DEFAULT_WORLD } from '../catalog.mjs';
 import { createFor, openCharacter, startCreate, saveSheet, booted } from '../charcreator/main.mjs';
 import { newScenarioFor, openScenario, scenarioState } from '../workshop/scenario.mjs';
 import { openWorld, worldState } from '../workshop/world.mjs';
@@ -21,20 +21,18 @@ import { takeOffer, passOffer, endHere, sceneOf } from '../../engine/improv.mjs'
 import { coins, ledger } from '../../engine/gear.mjs';
 import { createHome } from './homecoming.mjs';
 import { pastOf, worldNews, lineOf, lastLine } from '../../engine/chronicle.mjs';
-import { playTurn, tellAgain, tellEnding, endEntry, summarize } from './turn.mjs';
+import { playTurn, tellAgain, tellOpening, plainOpening, canReopen, tellEnding, endEntry, summarize } from './turn.mjs';
 import { wakeLine, foesLeft, firstMet } from './outcome.mjs';
 import { openTable, createTable, writeError } from './table.mjs';
 import { renderLobby, lobbyHead, goingOn, scenarioOrder } from './lobby.mjs';
 import { renderRoom, backToTable } from './room.mjs';
 import { partyPanel, othersLive, tableInput, tableTop, uiOf, nowOf, watchPage, newsText, mayMove } from './party.mjs';
 import { duelHinted } from './clash-view.mjs';
-import { useView, bubble, clashBody, actBody, endingBody, renderEntry } from './view.mjs';
+import { useView, bubble, clashBody, actBody, endingBody, renderEntry, paragraphs } from './view.mjs';
 import { actBox, closingCard, askEnd, watchBox, fitBox, foldBox, letGo, refocus, showEnd, writeIn, noteDraft, keepDraft, dropDraft, giveBack, recover } from './actbox.mjs';
 import { logItems, logTop, soFar } from './log.mjs';
 import { sideTop, selfPane, scenePane, worldPane } from './side.mjs';
 
-const DEFAULT_WORLD = 'astra';
-const SAMPLE_CHAR = new URL('../../docs/examples/character-sample.json', import.meta.url);
 
 const st = {
   ready: false,
@@ -125,15 +123,15 @@ export async function playHome() {
   if (st.s || st.table) await openLobby();
 }
 
-/** ほかの画面から「このキャラクターで」「このシナリオで」遊びに来たとき。一覧で選んだ状態にする（始めるのは本人）。sample は、見本の人で遊ぶとき。 */
-export async function playWith({ characterId = null, scenarioId = null, sample = false } = {}) {
+/** ほかの画面から「このキャラクターで」「このシナリオで」遊びに来たとき。一覧で選んだ状態にする（始めるのは本人）。sample は、見本の人で遊ぶときの、その世界のid。 */
+export async function playWith({ characterId = null, scenarioId = null, sample = null } = {}) {
   await go('play');
   if (!st.ready) return;
   if (st.busy || st.live) { notify('いまの行動の結果が出てから、もう一度押してください。'); return; }
   if (!(await openLobby())) return;
   const sc = scenarioId ? await getScenario(scenarioId) : null;
   const hero = characterId ?? sc?.sequel?.pcId; // だれかの続きの話なら、その人で
-  let i = st.characters.findIndex((c) => (sample ? c._sample : c.id && c.id === hero));
+  let i = st.characters.findIndex((c) => (sample ? c._sample === sample : c.id && c.id === hero));
   if (i < 0 && sc) { // その舞台で遊べる人を選んでおく。いま選んでいる人が遊べるなら、そのまま
     const fits = [st.pickChar, ...st.characters.keys()].filter((k) => (st.characters[k]?.worldId ?? DEFAULT_WORLD) === sc.worldId);
     i = fits.find((k) => !st.issues.get(k)?.length) ?? fits[0] ?? -1;
@@ -218,8 +216,8 @@ const lobbyAct = {
     });
     if (how) await lobbyAct[how]();
   },
-  trySample: async () => {
-    await pickCharacter(st.characters.findIndex((c) => c._sample));
+  trySample: async (worldId) => {
+    await pickCharacter(st.characters.findIndex((c) => c._sample === worldId));
     st.pickScenario = st.scenarios.find((x) => x.source === 'builtin')?.id ?? st.pickScenario;
     await startSession();
   },
@@ -247,16 +245,17 @@ const lobbyAct = {
 /** 登録票のキャラクターと、その世界を読む。保存した分を読めなければ false。 */
 async function loadCharacters() {
   let ok = true;
-  const [chars, sample] = await Promise.all([
+  const [chars, samples, stories] = await Promise.all([
     st.store.characters.list().catch(() => { ok = false; return []; }),
-    fetch(SAMPLE_CHAR).then((r) => r.json()).catch(() => null),
+    listHeroes().catch(() => []),
+    listScenarios().catch(() => []),
   ]);
   // 前に選んでいた人を選んだままにする。そのあとで新しく保存した人がいれば、その人にする
   const known = new Set(st.characters.map((c) => c.id));
   const was = st.characters[st.pickChar];
-  st.characters = [...chars, ...(sample ? [{ ...sample, id: null, _sample: true }] : [])];
+  st.characters = [...chars, ...samples];
   const added = known.size ? st.characters.findIndex((c) => !known.has(c.id)) : -1;
-  const again = was ? st.characters.findIndex((c) => c.id === was.id) : -1;
+  const again = was ? st.characters.findIndex((c) => (was._sample ? c._sample === was._sample : c.id === was.id)) : -1;
   // キャラクターごとの世界を読み、その世界のルールで作成ルール上の問題を数える
   // 世界は工房で手直しされているかもしれないので、開くたびに読み直す
   const issues = new Map();
@@ -275,6 +274,7 @@ async function loadCharacters() {
   }
   const ready = st.characters.findIndex((_, i) => !issues.get(i)?.length); // はじめは、すぐ出発できる人を選んでおく
   st.pickChar = [added, again, ready].find((i) => i >= 0) ?? 0;
+  st.starters = samples.map((hero) => ({ hero, world: worlds.get(hero.worldId), story: stories.find((x) => x.source === 'builtin' && x.worldId === hero.worldId) })).filter((x) => x.world && x.story);
   Object.assign(st, { issues, unspent, worlds });
   return ok;
 }
@@ -570,13 +570,15 @@ async function startSession() {
     const { source: _ws, updatedAt: _wu, ...whole } = world;
     const w = withIncidents(whole, incidentIdsOf(whole, scenario)); // このシナリオで起きている異変を重ねた世界
     const rules = rulesFor(st.data, w, scenario);
-    const { _sample, ...pc } = ch;
+    const { _sample, tale, bond, ...pc } = ch;
+    const ready = !!_sample && tale === scenario.id; // 見本の主人公は、この話に合わせて書いてある。用意の導入のまま、すぐ始める
     pc.worldId ??= w.id;
     const s = initSession(rules, w, scenario, pc);
+    if (ready && bond) s.bond = structuredClone(bond);
     const news = worldNews(st.characters, lineOf(s), [ch.id]);
     if (news.length) s.news = news;
     const loc = currentLocation(s);
-    const opening = `${scenario.start.introduction}\n\n${loc.public}`;
+    const opening = plainOpening(s);
     const last = pastOf(pc, lineOf(s)).recent[0];
     const log = [...(last ? [{ i: 0, type: 'recap', at: new Date().toISOString(), title: last.title, narration: [last.summary, last.place ? `終わりにいた場所：${last.place}` : ''].filter(Boolean).join('\n') }] : []), { i: last ? 1 : 0, type: 'intro', at: new Date().toISOString(), narration: opening, location: loc.id, meets: firstMet([], opening, [s]) }];
     s.logCount = log.length;
@@ -586,6 +588,7 @@ async function startSession() {
     Object.assign(st, { sid, s, rules, log, error: '', home: null, unsaved: false, follow: false, starting: false });
     render();
     showHead();
+    if (st.gm?.available && !ready) openScene();
   } catch (e) {
     Object.assign(st, { starting: false, lobbyMsg: `始められませんでした：${e.message ?? e.code ?? e}`, lobbyBad: true });
     render();
@@ -675,7 +678,7 @@ function paint(el) {
   const art = (st.s.status === 'down' && PAGE_ART.down) || (st.s.status === 'ended' && endingArt(st.s.world)) || loc.background || PAGE_ART.road;
   setHero('play', { art, title: loc.name, lead: [st.s.scenario.title, [st.s.day > 1 ? `${st.s.day}日目の` : '', st.s.time].join('')].filter(Boolean).join('　'), scene: true });
   useView({ s: st.s, log: st.log, rules: st.rules, me: st.table?.myPid ?? null, onReveal: (i) => st.table?.reveal(i), onDuel: startDuel, onAudit: (e) => st.table.audit(e),
-    onTell: st.busy ? null : st.table ? () => st.table.tell() : tellMore, onEnding: endingAsk(), firstRoll: st.log.find((e) => e.rolls?.length)?.i });
+    onTell: st.busy ? null : st.table ? () => st.table.tell() : tellMore, onEnding: endingAsk(), onReopen: reopenAsk(), firstRoll: st.log.find((e) => e.rolls?.length)?.i });
   el.replaceChildren(h('div', { class: 'play' }, renderMain(), renderSide()));
 }
 
@@ -703,6 +706,7 @@ function renderLive() {
   if (L.clash) {
     return h('article', { class: 'entry live clash', 'aria-live': 'polite' }, L.parts ? clashBody(L) : null, L.phase ? h('p', { class: 'phase' }, L.phase) : null);
   }
+  if (L.intro) return h('article', { class: 'entry live intro', 'aria-live': 'polite' }, paragraphs(L.narration), h('div', { class: 'phase' }, waitLine(st.liveSince || Date.now(), L.phase)));
   if (L.ending) return h('article', { class: 'entry live ending', 'aria-live': 'polite' }, endingBody(L), h('div', { class: 'phase' }, waitLine(st.liveSince || Date.now(), L.phase)));
   return h('article', { class: 'entry live', 'aria-live': 'polite' },
     bubble(L),
@@ -1010,6 +1014,42 @@ async function tellMore() {
   Object.assign(st, { busy: false, ctl: null, live: null });
   render();
   ensureSeen($('.act-box .status.error'), true);
+}
+
+/** 始まりの場面を書き直してもらえるなら、その操作。卓では、立てた人だけが頼める。 */
+function reopenAsk() {
+  const t = st.table;
+  if (st.busy || !st.gm?.available || !canReopen(st.s, st.log)) return null;
+  if (!t) return openScene;
+  return t.isHost() && t.myPid && !t.busy && !t.othersWork() ? () => t.reopen() : null;
+}
+
+/** 始まりの場面を、この主人公に合わせてGMに書いてもらう。書けなければ、用意の導入のまま始める。 */
+async function openScene() {
+  const { rules, sid, s, log } = st;
+  if (st.busy || !canReopen(s, log)) return;
+  const at = log.findIndex((e) => e.type === 'intro');
+  const ctl = begin({ type: 'intro', intro: true, retell: at, narration: '', phase: 'GMが、この主人公の始まりの場面を書いています…' });
+  bringTo($('#log .entry.live'));
+  let error = '';
+  let out = null;
+  try { out = await tellOpening({ rules, data: st.data, gm: st.gm, s, log, signal: ctl.signal, onProgress: (x) => { if (st.sid === sid) progress(x); } }); } catch (e) {
+    error = `GMが始まりの場面を書けなかったので、用意の文で始めます。${ctl.signal.aborted ? '' : e.message ?? ''}`;
+  }
+  if (st.sid !== sid) { // 待つ間に、この冒険を離れた
+    if (out && await st.store.sessions.load(sid).catch(() => null)) await persist(out.from, { sid, s: out.s, log: [...out.log, ...out.entries] });
+    return;
+  }
+  Object.assign(st, { busy: false, ctl: null, live: null, follow: false, error });
+  if (out) {
+    st.s = out.s;
+    st.log = out.log;
+    for (const e of out.entries) pushLog(e);
+    await persist(out.from);
+    if (st.sid !== sid) return;
+  }
+  render();
+  bringTo($('#log .entry.intro'));
 }
 
 /** 終わりの申し出を断って、続ける。 */

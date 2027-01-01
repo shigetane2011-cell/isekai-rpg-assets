@@ -1,7 +1,7 @@
 // 登録票の「保存したキャラクター」：一覧と、削除。その人の途中の冒険を探す所も、ここにある。
 import { buildRules, pointBreakdown } from '../../engine/points.mjs';
 import { worldExtension } from '../../engine/validate.mjs';
-import { getWorld } from '../catalog.mjs';
+import { getWorld, DEFAULT_WORLD } from '../catalog.mjs';
 import { thumbImg, characterArt } from '../art.mjs';
 import { h, $, askChoice, armTwice, bringTo } from '../dom.mjs';
 import { removeAdventure } from '../session/main.mjs';
@@ -88,7 +88,7 @@ export async function renderLibrary() {
   if (!n) $('#library-sec').hidden = true;
   if ($('#library-sec').hidden) return;
   const mine = ++turn;
-  const worlds = new Map(await Promise.all([...new Set(state.library.map((c) => c.worldId))].map(async (id) => [id, await worldOf(id ?? 'astra')])));
+  const worlds = new Map(await Promise.all([...new Set(state.library.map((c) => c.worldId))].map(async (id) => [id, await worldOf(id ?? DEFAULT_WORLD)])));
   await refreshTrips();
   if (mine !== turn) return; // 待っている間に、新しい一覧が届いた
   const seen = openedAt();
@@ -130,7 +130,7 @@ export async function askRemove(ch, btn) {
   const solo = ongoing.filter((t) => !t.table); // 卓は、ほかの参加者のものでもあるので、一緒には消さない
   const trips = ch.history?.length ?? 0;
   if (!ongoing.length && !trips) { armTwice(btn, '本当に削除', () => remove(ch)); return; }
-  const left = leftOf(ch, (await worldOf(ch.worldId ?? 'astra')).rules);
+  const left = leftOf(ch, (await worldOf(ch.worldId ?? DEFAULT_WORLD)).rules);
   const body = [];
   if (ongoing.length) body.push(`途中の冒険${ongoing.map((t) => `『${t.title}』`).join('')}は残りますが、その冒険の記録や成長ポイントは受け取れなくなります。`);
   if (trips) body.push(`これまでの冒険${trips}回分の記録${left > 0 ? `と、残っているポイント${left}` : ''}は消えます。`);

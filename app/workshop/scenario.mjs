@@ -18,6 +18,7 @@ import { scenarioChanges } from './changes.mjs';
 import { ATTR, buildScenarioPrompt } from './prompts.mjs';
 import { readWorld } from './world.mjs';
 import { createFor } from '../charcreator/main.mjs';
+import { describeOrigin } from '../charcreator/suggest.mjs';
 import { playWith } from '../session/main.mjs';
 import { go } from '../nav.mjs';
 import { chosenWorld, chooseWorld } from '../place.mjs';
@@ -188,7 +189,7 @@ const prompt = (ask, incidents, draft = null) => {
 };
 
 /** AIが返したシナリオを、抜けた欄を補って編集用の形にする。続きの話の印は、こちらで付ける。 */
-function adopt({ sequel: _s, ...raw } = {}, worldId) {
+function adopt({ sequel: _s, pitches: _p, pick: _k, ...raw } = {}, worldId) {
   if (!Array.isArray(raw.locations)) throw new Error('AIの返答をシナリオとして読めませんでした。もう一度試してください。');
   const rows = (v) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === 'object');
   // 文の欄に、数や一覧が入っていることがある。文に直せないものは、欄ごと落とす
@@ -247,7 +248,9 @@ async function writeNew(form, text, signal, gm) {
   const incidents = [...form.incidents];
   const picks = pickedOf(form, world).map(({ kind, name, description }) => ({ kind, name, description }));
   const past = from ? { name: from.character?.name, record: from.record, people: from.people, threads: from.threads.filter((t) => !from.off.has(t)) } : null;
-  const raw = await gm.json(prompt({ pitch: text, picks, past }, incidents), { tier: 'default', signal });
+  const who = heroOf(form);
+  const hero = who ? { name: who.name, text: [who.concept, describeOrigin(st.data, who.origin)].filter(Boolean).join('\n') } : null;
+  const raw = await gm.json(prompt({ pitch: text, picks, past, hero }, incidents), { tier: 'complex', signal });
   signal.throwIfAborted();
   const sc = adopt(raw, world.id);
   // どの異変が起きているか、参加者どうしで争えるかは、選んだとおりにする
@@ -289,6 +292,22 @@ const PICKS = [['regions', '地域'], ['factions', '勢力']];
 const pickable = (w) => PICKS.map(([key, kind]) => [kind, (w[key] ?? []).filter((x) => x.name).map((x, i) => ({ ...x, kind, id: `s-pick-${key}-${i}`, mark: `${key}/${x.name}` }))]).filter(([, list]) => list.length);
 const pickedOf = (form, w) => pickable(w).flatMap(([, list]) => list.filter((x) => form.picks.has(x.mark)));
 
+/** この世界の自分のキャラクター。新しく直したものから。 */
+const heroesHere = () => st.people.filter((c) => c.worldId === st.worldId).sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+/** だれの話として書くか。続きの話なら、その人。まだ選んでいなければ、この世界でいちばん新しいキャラクター。 */
+const heroOf = (form) => (form.from ? form.from.character : form.hero === '' ? null : heroesHere().find((c) => c.id === form.hero) ?? heroesHere()[0]) ?? null;
+
+/** だれの話にするか。選ぶと、その人の許せない相手や手放せない人が、話の中に出てくる。 */
+function heroPick(form) {
+  const list = heroesHere();
+  if (form.from || !list.length) return null;
+  const now = heroOf(form);
+  const s = h('select', { id: 's-hero' }, list.map((c) => h('option', { value: c.id, selected: c.id === now?.id }, c.name || '名前なし')), h('option', { value: '', selected: !now }, '決めない（だれでも遊べる話）'));
+  s.addEventListener('change', () => { form.hero = s.value; render(); });
+  return h('div', { class: 'field' }, h('label', { for: 's-hero' }, 'だれの話にするか'), s,
+    now ? h('p', { class: 'hint' }, `${now.name || 'この人'}の経緯や因縁が、そのまま話の種になります。`) : null);
+}
+
 function newSheet() {
   const w = st.world;
   if (!w) return h('section', { class: 'sheet ws-editor' }, h('p', { class: 'hint' }, '舞台にする世界がまだありません。「世界」の画面で作るか選ぶと、ここでシナリオを作れます。'));
@@ -308,7 +327,7 @@ function newSheet() {
           : incidentsOf(w).length ? '例：異変が起きた最初の朝。いつもの通学路で足止めされた人たちと、日が暮れるまでに家へ帰る'
           : place ? `例：${place}で、人が続けていなくなった。${group ? `${group}は何か知っているのに、話そうとしない` : '見た人は、だれも話したがらない'}` : '例：村の井戸が、ひと晩で枯れた。底に下りると、知らない通路が続いている',
         button: (text) => (text || any() ? 'この内容で作る' : 'おまかせで作る'),
-        after: [elementPicks(form, w), incidentPicker(w, form.incidents, { onChange: (ids) => { form.incidents = ids; render(); } }), h('div', { class: 'three-col' },
+        after: [heroPick(form), elementPicks(form, w), incidentPicker(w, form.incidents, { onChange: (ids) => { form.incidents = ids; render(); } }), h('div', { class: 'three-col' },
           option('players', '人数', [['1-1', '1人'], ['1-4', '1〜4人'], ['2-4', '2〜4人']]), option('size', '長さ', [['short', '短め（場所3〜4つ）'], ['normal', '普通（場所4〜6つ）']]), option('pvp', '参加者どうしの争い', PVP))],
         hint: '背景で起きたこと、始まりの状況、人物と敵、場所の位置関係を、AIがまとめて書きます。筋書きと結末は決めず、冒険の中でできていきます。中身は伏せておくので、自分でも遊べます。',
         run: (text, signal, gm) => writeNew(form, text, signal, gm),

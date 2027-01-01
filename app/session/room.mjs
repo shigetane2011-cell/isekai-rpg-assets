@@ -3,6 +3,7 @@ import { h, $, twoStepButton } from '../dom.mjs';
 import { thumbImg, characterArt } from '../art.mjs';
 import { sharedWorldId } from './table.mjs';
 import { pvpPanel, pvpLine } from './clash-view.mjs';
+import { DEFAULT_WORLD } from '../catalog.mjs';
 
 const btn = (label, onclick, cls = 'btn small', disabled = false) => h('button', { type: 'button', class: cls, onclick, disabled }, label);
 const nameOf = (pc) => pc?.name || '名前なし';
@@ -48,7 +49,7 @@ export function joinPanel(t, ctx) {
   const seated = Object.values(t.seats).filter((x) => !x.left);
   const world = t.raw.world;
   const fits = ctx.characters.map((ch, i) => ({ ch, i })).filter(({ ch }) => {
-    const id = ch.worldId ?? 'astra';
+    const id = ch.worldId ?? DEFAULT_WORLD;
     return id === world.id || sharedWorldId(id, t.me.id) === world.id;
   });
   // 抜けた人が戻るときは、抜けたときのキャラクターを初めに選んでおく

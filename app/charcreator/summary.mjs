@@ -188,7 +188,7 @@ export function renderSummary() {
   const r = evaluate();
   const b = r.breakdown;
   const d = r.derived;
-  const c = state.data.core.creation;
+  const c = state.rules.core.creation;
   const { ch, rules } = state;
   const pct = Math.min(100, Math.round((b.spent / Math.max(1, b.total)) * 100));
   const over = b.unspent < 0;
@@ -252,7 +252,7 @@ export function renderSummary() {
 }
 
 function fixOverCap() {
-  const adjusted = capSkills(state.rules, state.ch, state.data.core.creation.skillValueCap);
+  const adjusted = capSkills(state.rules, state.ch, state.rules.core.creation.skillValueCap);
   commit();
   if (adjusted.length) setStatus(`下げた技能：${adjusted.map((a) => `${skillDef(state.rules, state.ch, a.id)?.name ?? a.id} ${a.from}→${a.to}pt`).join('、')}。浮いたポイントは他に使えます。`);
 }

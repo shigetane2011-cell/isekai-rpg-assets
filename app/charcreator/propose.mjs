@@ -55,7 +55,7 @@ export async function fillOrigin(from, { again = false } = {}) {
     const gm = state.gm = await readyGm(ctl.signal);
     const ask = without(old());
     const another = again ? Object.fromEntries(old().map((k) => [k, readAt(ch, k)])) : null;
-    const raw = await gm.json(buildOriginPrompt(state.data, sceneWorld(), { ...ask, concept: ask.concept.trim(), another }), { tier: 'default', signal: ctl.signal });
+    const raw = await gm.json(buildOriginPrompt(state.data, sceneWorld(), { ...ask, concept: ask.concept.trim(), another }), { tier: 'complex', signal: ctl.signal });
     if (state.ch !== ch) return false; // 待っている間に、別のキャラクターを開いた
     const next = without(old());
     let filled = mergeOrigin(state.data, state.world, next.origin, raw).length;
@@ -289,7 +289,7 @@ export function renderProposal() {
   const ch = r.character;
   const v = r.validation;
   const b = v.breakdown;
-  const cap = state.data.core.creation.skillValueCap;
+  const cap = state.rules.core.creation.skillValueCap;
   const skillName = (from, id) => skillDef(state.rules, from, id)?.name ?? id;
   const skills = Object.entries(ch.skills).map(([id, p]) => `${skillName(ch, id)} ${skillValue(state.rules, ch, id) ?? '—'}（${p}pt）`);
   const a = ch.attributes;

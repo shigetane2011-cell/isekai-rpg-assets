@@ -9,7 +9,7 @@ import { panelAttrs, hasTrait, panelSkills, addTrait, removeTrait, panelTraits, 
 import { recordsPanel, finishEdit, isRewritten } from './records.mjs';
 import { worldExtension } from '../../engine/validate.mjs';
 import { incidentsOf, withIncidents } from '../../engine/incident.mjs';
-import { listWorlds, getWorld, listScenarios, characterGacha } from '../catalog.mjs';
+import { listWorlds, getWorld, listScenarios, characterGacha, listHeroes, DEFAULT_WORLD, WEIGHT } from '../catalog.mjs';
 import { blankFate, fatePanel, fateResult, fateTitle, refitFate } from './fate.mjs';
 import { looksModern } from '../../engine/fate.mjs';
 import { setBackdrop } from '../hero.mjs';
@@ -27,10 +27,8 @@ import { renderLibrary, toggleLibrary, markOpened, refreshTrips, tripOf, askRemo
 import { nextBar } from '../workshop/shared.mjs';
 import { newScenarioFor } from '../workshop/scenario.mjs';
 
-const DEFAULT_WORLD = 'astra';
 
 const DRAFT_KEY = 'isekai-trpg.draft';
-const SAMPLE_URL = new URL('../../docs/examples/character-sample.json', import.meta.url);
 export const POINT_STEPS = [0, 1, 2, 4, 8, 12, 16, 20, 24];
 export const ATTR_NAME = { st: '筋力', dx: '敏捷', iq: '知力', ht: '体力', will: '意志', per: '知覚' };
 export const DIFF_NAME = { easy: '易', average: '普', hard: '難' };
@@ -79,7 +77,7 @@ export const state = {
 // ---------- キャラクターの雛形と補助 ----------
 
 function blankCharacter() {
-  const core = state.data.core;
+  const { core } = state.rules ?? state.data;
   return {
     id: null,
     name: '',
@@ -228,7 +226,7 @@ function fateActions(spent, special) {
   const bare = !!special && !state.fate.picked.length; // 引いた候補を見ないまま進まないように、選ぶまでは候補へ送る
   const btn = (id, label, onclick, primary) => h('button', { type: 'button', class: `btn${primary ? ' primary' : ''}`, id, onclick }, label);
   return nextBar('fate-bar', {
-    text: special ? `選んだ${special} ${spent} / ${state.data.core.creation.reincarnationLimit}pt` : 'この運命で、登録票を作れます。',
+    text: special ? `選んだ${special} ${spent} / ${state.rules.core.creation.reincarnationLimit}pt` : 'この運命で、登録票を作れます。',
     buttons: [
       bare ? btn('fate-pick', `${special}を選ぶ ↓`, () => { bringTo($('#fate-cheats')); $('.cheat input:not(:disabled)').focus({ preventScroll: true, focusVisible: true }); }, true) : null,
       canMerge ? btn('fate-merge', 'いまの登録票に写す', () => applyFate(false), !bare) : null,
@@ -293,7 +291,7 @@ function renderWorldField() {
   const w = state.world;
   const re = w.reincarnation ?? {};
   const types = allowedOrigins(state.data, w).map((o) => o.name).join('・');
-  $('#world-hint').textContent = `${w.genre}。${re.arrivals === false ? '転生者の来ない世界。' : re.fromWorlds ? `${String(re.fromWorlds).startsWith('転生者') ? '' : '転生者は'}${re.fromWorlds}` : ''}選べる転生のしかた：${types}`;
+  $('#world-hint').textContent = `${WEIGHT[w.weight] ? `話の重さ：${WEIGHT[w.weight]}。` : ''}${w.genre}。${re.arrivals === false ? '転生者の来ない世界。' : re.fromWorlds ? `${String(re.fromWorlds).startsWith('転生者') ? '' : '転生者は'}${re.fromWorlds}` : ''}選べる転生のしかた：${types}`;
   $('#world-seen').replaceChildren(...seenWorld());
   $('#world-empty').replaceChildren(...(state.noScenario ? ['この世界のシナリオは、まだありません。この人を保存したあとでも作れます。', h('button', { type: 'button', class: 'btn small', id: 'btn-make-scenario', onclick: () => makeScenario() }, 'シナリオを作る')] : []));
   const list = incidentsOf(w);
@@ -543,7 +541,7 @@ function panelOrigin() {
       !pastLife ? null : group('転生の場面', ['encounter.words'], [h('div', { class: 'field' }, h('label', { for: 'f-origin-who' }, '会った相手'), who)]),
       awakened ? group('力に目覚めた日', ['awakening']) : null,
       group('今の自分', ['present.race', 'present.appearance', 'present.age', 'present.standing']),
-      group(pastLife ? '心残りと目的' : '心残りと目的（これまでの人生で）', ['regret', 'goal']),
+      group('この人を動かすもの', ['rival', 'dear', 'regret', 'goal']),
     ),
     here && ai.busy ? waiting('btn-stop-panel') : h('div', { class: 'origin-ai' },
       h('button', { type: 'button', class: 'btn', id: 'btn-origin-ai', disabled: aiBusy() || state.gm?.available === false, onclick: () => fillOrigin('panel') }, '空欄を考えてもらう'),
@@ -701,14 +699,18 @@ export async function openBlank({ worldId = null, incident = '', start = null, c
   await loadCharacter({ ...blankCharacter(), incident }, { start, chose, byHand });
 }
 
-/** 見本のキャラクターを開く。 */
+/** いまの世界の、見本のキャラクターを開く。 */
 export async function openSample() {
-  let sample;
-  try { sample = await readSample(); } catch { setStatus('見本を読み込めませんでした。少し待ってから、もう一度押してください。', true); return; }
+  const sample = await readSample(state.world?.id);
+  if (!sample) { setStatus('見本を読み込めませんでした。少し待ってから、もう一度押してください。', true); return; }
   await loadCharacter(sample, { sample: true });
   showTop();
 }
-const readSample = async () => ({ ...(await (await fetch(SAMPLE_URL)).json()), id: null });
+async function readSample(worldId) {
+  const all = await listHeroes().catch(() => []);
+  const { _sample, tale: _t, bond: _b, ...hero } = all.find((c) => c.worldId === worldId) ?? all[0] ?? {};
+  return hero.worldId ? hero : null;
+}
 
 /** 保存した中でいちばん新しい人を開く。だれもいなければ「はじめ方」を出す。 */
 export async function openFirst() {
@@ -850,7 +852,7 @@ async function prepare() {
   if (state.ch.id && library && !wouldLose()) { await loadCharacter(savedOne()); return; }
   if (isBlank()) { if (library?.length) await openFirst(); else await openBlank({ worldId: chose ? state.ch.worldId : null, start: {}, chose }); return; }
   // 見本を開いたままにしていた人は、見本ではなく自分の人か「はじめ方」から始める
-  if (draft.isSample && textOf(state.ch) === await readSample().then(textOf, () => '')) await openFirst();
+  if (draft.isSample && textOf(state.ch) === await readSample(state.ch.worldId).then(textOf, () => '')) await openFirst();
 }
 
 /** 欄とボタンに処理を付ける。 */

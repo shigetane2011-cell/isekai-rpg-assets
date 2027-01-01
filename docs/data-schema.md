@@ -139,11 +139,11 @@
 
 ## 2. キャラクター
 
-見本は `docs/examples/character-sample.json`。
+見本は `worlds/three_digits/hero.json`（組み込みの世界には、すぐ遊べる主人公が1人ずつ付いている）。見本の主人公だけが持つ項目が2つある。`tale` は、その人に合わせて書いたシナリオのidで、この話で始めるときは、AIに始まりの場面を頼まず、用意の導入のまますぐ始まる。`bond` は、そのときに使う因縁（セッションの `bond` と同じ形）。登録票へ写すときと卓に入るときは、どちらも外す。
 
 ```json
 {
-  "id": "...", "name": "ユウト", "concept": "元社畜の薬師", "rulesVersion": "0.1.0",
+  "id": "...", "name": "名前", "concept": "人物像", "rulesVersion": "0.1.0",
   "pointsTotal": 120,
   "attributes": { "st": 9, "dx": 11, "iq": 13, "ht": 11 },
   "derivedBought": { "hp": 0, "mp": 0, "will": 0, "per": 1 },
@@ -156,6 +156,8 @@
   "state": { "hp": null, "mp": null, "conditions": [] }
 }
 ```
+
+`origin` は転生の経緯（欄の一覧は `app/charcreator/suggest.mjs` の `ORIGIN_FIELDS`）。そのうち `rival`（許せない相手）、`dear`（手放せない人）、`regret`（心残り）、`goal`（目的）の4つは、この人を動かすものとして、始まりの場面と、シナリオの下書きの種になる。
 
 `money` は、まだ冒険に出ていないうちは「最初の所持金 − 持ち物の代金」で、画面が計算して入れる（`engine/gear.mjs` の `ledger`）。
 
@@ -179,7 +181,7 @@
 冒険の記録は、新しい順ではなく遊んだ順に並ぶ。作り方と読み方は `engine/chronicle.mjs` にまとめてある。
 
 ```json
-{ "sid": "...", "at": "2026-12-29T00:00:00Z", "title": "星落ちの祭壇", "scenarioId": "...", "worldId": "astra", "world": "星降る大陸アストラ",
+{ "sid": "...", "at": "2026-12-29T00:00:00Z", "title": "シナリオの題", "scenarioId": "...", "worldId": "...", "world": "世界の題",
   "ending": "結末の題名", "summary": "何が起き、どう終わったか", "place": "終わりにいた場所", "route": ["村", "森", "遺跡"],
   "people": [{ "name": "グレタ", "relation": "命の恩人", "change": "この冒険で何があってそうなったか" }],
   "threads": ["残っている約束や謎"], "facts": ["このあと世界で変わったこと"], "closed": ["片づいた約束や謎"], "secrets": ["本人だけが知っていること"], "incidents": ["dungeon"],
@@ -213,12 +215,16 @@
 
 ## 3. ワールド
 
-ワールドは、シナリオより上の層にある「世界の設定」である。同じワールドの上に何本でもシナリオを作れ、キャラクターはどのワールドの住人（またはどのワールドへの転生者）かを持つ。ジャンルは自由で、剣と魔法の世界でも、異世界から転生してくる現代日本でもよい。組み込みのワールドは `worlds/index.json` に並べ、自作のワールドはワールド工房で作って保存先の保管庫に置く。見本は `worlds/astra/world.json`（剣と魔法）と `worlds/reiwa_tokyo/world.json`（現代日本。異変を選んで遊ぶ）。
+ワールドは、シナリオより上の層にある「世界の設定」である。同じワールドの上に何本でもシナリオを作れ、キャラクターはどのワールドの住人（またはどのワールドへの転生者）かを持つ。ジャンルは自由で、剣と魔法の世界でも、異世界から転生してくる現代日本でもよい。組み込みのワールドは `worlds/index.json` に並べ、自作のワールドはワールド工房で作って保存先の保管庫に置く。`worlds/index.json` の行には、一覧に出す題・紹介・重さ（`weight`）・表紙（`cover`）と、すぐ遊べる主人公のファイル（`hero`）を書く。世界を選ぶ前に使う世界は `app/catalog.mjs` の `DEFAULT_WORLD`。見本は `worlds/three_digits/world.json`（作成の上限を変え、境遇・初期セットを足している）。
 
 | 項目 | 必須 | 内容 |
 |---|---|---|
 | `formatVersion` / `id` / `version` / `title` | ○ | `id` は英小文字・数字・_ |
 | `summary` / `genre` | ○ | 紹介とジャンル（プレイヤーに見せる） |
+| `era` | | `old`（剣と馬の時代）か `modern`（現代・未来）。境遇の言い方、初期セット、飾りの絵をどちらに寄せるか。なければ、ジャンルと技術の文から読みとる |
+| `weight` | | 話の重さ。`light`（気楽）・`medium`（ほどほど）・`heavy`（重い）。世界を選ぶ所に出す |
+| `jobs` | | この世界にいそうな境遇 `{ id, name, note, traits?, skills? }`。書くと、転生ガチャの境遇はこれだけから引く。人物の案を頼むときにも渡す |
+| `limits` | | 作成の上限を世界ごとに変える。`attributeMax`（12〜40）、`skillValueCap`（12〜40）、`reincarnationLimit`（0〜200）、`disadvantageLimit`（−100〜0）、`startingMoney`（0〜100000） |
 | `tone` / `technology` / `magic` | | 雰囲気、技術の水準、魔法や超常の扱い |
 | `reincarnation` | ○ | `{ arrivals, allowedOrigins, fromWorlds, commonKnowledge }`。別の世界から人が来るか、選べる転生の型、どこから来るか、どう見られているか。`arrivals: false` なら選べる型は `native` と `awakened` だけ |
 | `currency` | | 通貨。1つの文で書く。世界の画面で「お金の名前」と「銀貨1枚はいくつ分か」の2つの欄に書くと、`円（銀貨1枚＝1000円）`、銀貨と同じ値打ちなら `灯貨（銀貨1枚と同じ）` の形になる。値段はこの文から換算して出す（`engine/gear.mjs` の `moneyOf` と `coins`）。換算が読めなければ、銀貨の枚数で出す |
@@ -227,14 +233,14 @@
 | `gmGuide` / `secrets` | | GMだけが知ること（プレイヤーには見せない） |
 | `backgrounds` | | この世界で使う背景画像のid |
 | `startingPoints` | | キャラクターの初期ポイント（省略時120） |
-| `ruleExtensions` | | この世界だけの技能・特徴・転生技能・装備（idは `x_` で始める） |
-| `ruleRestrictions` | | この世界で使えなくする技能・特徴・装備のid（例：現代の東京では大剣や板金鎧を使えない） |
+| `ruleExtensions` | | この世界だけの技能・特徴・転生技能・装備と、初期セット（`kits`）。idは `x_` で始める |
+| `ruleRestrictions` | | この世界で使えなくする技能・特徴・装備・初期セットのid（例：宇宙の世界では魔法の技能を使えない） |
 | `incidents` / `defaultIncident` | | 起こりうる異変の一覧（下の「異変」）と、シナリオに指定がないときの異変のid |
 | `gacha` | | 世界ガチャから作った世界だけが持つ記録 `{ seed, type, items, hidden }`。`hidden` なら、世界の画面で秘密とシナリオの中身を伏せて表示する |
 
 ### 異変
 
-見慣れた日常に非日常が入り込む世界は、本体に「ふだんの世界」だけを書き、起こりうる出来事を `incidents` に分けて書く。どれが起きているかは、シナリオの `incidents` が1つか2つ選ぶ。もとから魔法や魔物のある世界（アストラなど）には要らない。
+見慣れた日常に非日常が入り込む世界は、本体に「ふだんの世界」だけを書き、起こりうる出来事を `incidents` に分けて書く。どれが起きているかは、シナリオの `incidents` が1つか2つ選ぶ。もとから魔法や魔物のある世界には要らない。
 
 | 項目 | 必須 | 内容 |
 |---|---|---|
@@ -292,7 +298,7 @@
 | `incidents` | | 起きている異変のid（1つか2つ。異変のある世界だけ）。省略すると、世界の `defaultIncident` |
 | `ruleExtensions` | | このシナリオだけの技能・特徴・転生技能・装備。idは `x_` で始める |
 | `flags` | | 事実の印 `{ id, type, initial, description, eventOnly? }`。錠のかかった扉のように、はじめは通れない道があるときだけ使う |
-| `start` | ○ | `{ locationId, time, introduction }` |
+| `start` | ○ | `{ locationId, time, introduction, items? }`。`items` は、話の始まりで手にしている品の `[id]` か `[{ id, each: true }]`（`each` は全員が1つずつ、なければ先頭の1人だけ） |
 | `locations` | ○ | 場所の一覧 |
 | `npcs` | | NPC・魔物の一覧 |
 | `items` | | シナリオ固有のアイテム（装備データと同じ形） |
@@ -377,7 +383,7 @@
 | `data/users/{uid}/sessions/items/{sid}` | セッションの状態（下記） |
 | `data/users/{uid}/sessions/items/{sid}/log/{0000〜}` | ログを20件ずつまとめた文書 `{ entries: [...] }` |
 
-セッションの状態は `engine/resolve.mjs` の `initSession` が作る。主な項目は、写したワールド（`world`）とシナリオ（`scenario`）とその版、写したキャラクター（`pc`、現在のHP・MP・持ち物を含む）、現在地、フラグ、NPCの状態（HP・態度・場所・倒れたか）、発見した手がかり、発火した出来事、判定済みの危険、行動回数、会った人（`met`）、触れた品と金（`touched`。描写の効果で二重に動かさないため）、日付と時刻（`day` / `time`）、最後の描写の終わりの1文（`lastLine`。冒険の一覧の「続きから」に出す）、ほかの冒険から伝わった変化（`news`）、あらすじ、次の描写に回す出来事、結末である。
+セッションの状態は `engine/resolve.mjs` の `initSession` が作る。主な項目は、写したワールド（`world`）とシナリオ（`scenario`）とその版、写したキャラクター（`pc`、現在のHP・MP・持ち物を含む）、現在地、フラグ、NPCの状態（HP・態度・場所・倒れたか）、発見した手がかり、発火した出来事、判定済みの危険、行動回数、会った人（`met`）、触れた品と金（`touched`。描写の効果で二重に動かさないため）、日付と時刻（`day` / `time`）、最後の描写の終わりの1文（`lastLine`。冒険の一覧の「続きから」に出す）、ほかの冒険から伝わった変化（`news`）、始まりの場面を書いたときに決めた因縁（`bond`。`tie` は主人公とこの話の関わり、`foe` は憎まれ役の名前・したこと・ほしいもの・次にすること、`stake` は放っておくと失うもの。GMだけが知る）、始まりの場面を書き直すときに元へ戻すための控え（`before`。最初の行動で消える）、あらすじ、次の描写に回す出来事、結末である。
 
 GMが即興で作り足した物は、写したシナリオ（`scenario`）に `made: true` を付けて書き加える（idは `made_place1` のような形）。「見張り」のように、呼び名だけで名前のない人には `role: true` も付く。ほかに、行動の数（`turns`）、PCの見ていない所で起きたこと（`offstage: [{ at, place, text, when }]`）、GMの手帳（`plan: { aims: { PCのid: 目当て }, next, open: [片づいていないこと], aimAt: { PCのid: 目当てを書いたときの場所 } }`。1人用のidは `pc`）、申し出ている結末の題（`closing: { title }`）と、断ったあと次に申し出てよくなる回（`closingAfter`）を持つ。
 

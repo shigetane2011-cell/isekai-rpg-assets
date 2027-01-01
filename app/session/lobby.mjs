@@ -5,8 +5,8 @@ import { incidentsOf, incidentIdsOf } from '../../engine/incident.mjs';
 import { thumbImg, characterArt } from '../art.mjs';
 import { unsavedSheet } from '../charcreator/main.mjs';
 import { renderTables } from './room.mjs';
+import { DEFAULT_WORLD, WEIGHT } from '../catalog.mjs';
 
-const DEFAULT_WORLD = 'astra';
 const RESUME = 3; // 「続きから」に大きく出す数
 const MANY = 10; // 残りのポイントがこれより多ければ、割り振りの途中とみなして知らせる
 const FRESH = 14 * 86400000; // これより長く動きのない卓は、「仲間を集めています」と大きく出さない
@@ -128,10 +128,26 @@ function welcome(st, act, primary) {
     draft ? h('div', { class: 'draft-note' },
       h('p', {}, h('b', {}, `「${draft.name}」が作りかけです。`), '登録票で保存すると、この人で冒険に出られます。'),
       btn('登録票で続ける', act.openSheet, { class: blue(primary), id: 'btn-draft' })) : null,
-    h('div', { class: 'entry-ways' },
-      way(segs('転生ガチャで', '主人公を作る', '（おすすめ）'), 'どんな人に生まれ変わるかを、くじで引きます。能力や持ち物は、AIに決めてもらえます。', act.gacha, !draft),
-      way('見本のユウトですぐ遊ぶ', '薬草にくわしいユウトで、「星落ちの祭壇」を始めます。途中でやめても、続きから遊べます。冒険で得た物や成長は、ユウトには残りません。', act.trySample),
-      way('自分で考えて作る', '白紙の登録票に、名前や能力をひとつずつ書きこみます。', act.blank)));
+    st.starters?.length ? h('div', { class: 'starters' },
+      h('h3', {}, '用意した主人公で、すぐ遊ぶ'),
+      h('div', { class: 'starter-list' }, st.starters.map((x) => starter(x, act))),
+      h('p', { class: 'hint' }, '途中でやめても、続きから遊べます。用意した主人公には、冒険で得た物や成長は残りません。')) : null,
+    h('div', { class: 'entry-own' }, h('h3', {}, '自分の主人公を作る'),
+      h('div', { class: 'entry-ways' },
+        way(segs('転生ガチャで', '主人公を作る'), 'どんな人に生まれ変わるかを、くじで引きます。能力や持ち物は、AIに決めてもらえます。', act.gacha, !draft),
+        way('自分で考えて作る', '白紙の登録票に、名前や能力をひとつずつ書きこみます。', act.blank))));
+}
+
+/** すぐ遊べる世界の札。世界、主人公、最初の話を1枚で見せる。 */
+function starter({ hero, world, story }, act) {
+  return h('article', { class: 'starter' },
+    thumbImg(story.cover ?? world.backgrounds?.[0]),
+    h('div', { class: 'starter-text' },
+      h('p', { class: 'pills' }, WEIGHT[world.weight] ? pill(WEIGHT[world.weight]) : null, h('span', { class: 'meta' }, world.genre)),
+      h('h4', {}, world.title),
+      h('p', {}, story.summary),
+      h('p', { class: 'starter-hero' }, h('b', {}, hero.name), hero.concept)),
+    btn(`${hero.name}で遊ぶ`, () => act.trySample(world.id), { id: `btn-try-${world.id}` }));
 }
 
 const STATE = { lobby: ['仲間を集めている', 'good'], down: ['倒れている', 'bad'] };

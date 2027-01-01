@@ -4,7 +4,7 @@ import { sanitizeAdjudication, resolveAction, runEvents, endTurn, applyNarration
 import { sanitizeSteps, whyStop, paidFor, squeeze, resolveNext, joinResults, addResult, stepsOf, stepName } from '../../engine/steps.mjs';
 import { rerollChoices } from '../../engine/powers.mjs';
 import { passOffer, ROLLED } from '../../engine/improv.mjs';
-import { buildAdjudicationPrompt, buildNarrationPrompt, buildEndingPrompt, splitNarration, splitEnding, parseEffects, resultLines, buildSummaryPrompt, OUTCOME } from './prompts.mjs';
+import { buildAdjudicationPrompt, buildNarrationPrompt, buildOpeningPrompt, buildEndingPrompt, splitNarration, splitOpening, splitEnding, parseEffects, resultLines, buildSummaryPrompt, OUTCOME } from './prompts.mjs';
 import { outcomeOf, changesAfter, firstMet, veil } from './outcome.mjs';
 
 export const SUMMARY_EVERY = 12;
@@ -143,6 +143,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
   for (const x of done) delete x.adj.made; // 作り足した物は、もう状態に入っている
   const res = joinResults(done);
   s.turns = turns;
+  delete s.before; // 始まりの場面は、もう書き直さない
   passOffer(s); // 終わりの申し出を受けずに続けた
   if (stopped && stopped.why !== 'over') res.stopped = stopped;
   if (res.moved) res.from = was.location; // 出発した場所で見つけた手がかりも、描写の効果で受け付けるため
@@ -256,6 +257,37 @@ export async function tellAgain({ rules, data, gm, s, log, signal, onProgress = 
   return { s, log: log.slice(0, i), from: i, entries };
 }
 
+/** 用意の導入。GMが始まりの場面を書けなかったときは、これで始める。 */
+export const plainOpening = (s) => [s.scenario.start?.introduction, s.scenario.locations.find((l) => l.id === s.location)?.public].filter(Boolean).join('\n\n');
+/** まだ誰も行動しておらず、始まりの場面を書き直せるか。 */
+export const canReopen = (s, log) => s.status === 'active' && !(s.turns > 0) && log.some((e) => e.type === 'intro') && !log.some((e) => e.action || e.type === 'clash');
+
+/**
+ * 始まりの場面を、遊ぶ主人公に合わせてGMに書いてもらう。シナリオの人物との因縁（s.bond）も、ここで決める。
+ * 書き直しを頼んだときは、前に書いたときに変えた人の控えを、元に戻してから頼む。渡した s は書き換えない。届かなければ投げる（何も変わらない）。
+ */
+export async function tellOpening({ rules, data, gm, s, log, signal, onProgress = () => {} }) {
+  s = structuredClone(s);
+  if (isParty(s)) setActor(s, s.members[0]);
+  const again = s.before ?? null;
+  if (again) { Object.assign(s, { npcs: again.npcs, plan: again.plan ?? null }); Object.assign(s.scenario, { npcs: again.people, start: again.start }); }
+  const before = structuredClone({ npcs: s.npcs, plan: s.plan ?? null, people: s.scenario.npcs, start: s.scenario.start });
+  const i = log.findIndex((e) => e.type === 'intro');
+  const told = s.bond ? log[i].narration : null; // 前に読んだ場面とは、違うものにする
+  const full = await gm.text(buildOpeningPrompt(rules, data, s, told), { tier: 'complex', signal, onText: ({ text }) => onProgress({ narration: splitOpening(text).narration }) });
+  const { narration, note, effects } = splitOpening(full);
+  if (!narration) throw { message: '返ってきた文を読み取れませんでした。' };
+  applyNarrationEffects(rules, s, effects);
+  const line = (x, n) => (typeof x === 'string' && x.trim() ? x.replace(/\s+/g, ' ').trim().slice(0, n) : null);
+  const ties = isParty(s) ? Object.entries(note?.tie ?? {}).filter(([id]) => s.pcs[id]).map(([id, x]) => [s.pcs[id].name || '名前なし', line(x, 300)]).filter(([, x]) => x).map(([who, x]) => `${who}：${x}`).join('　') : line(note?.tie, 400);
+  const foe = note?.foe && typeof note.foe === 'object' ? Object.fromEntries(['name', 'did', 'wants', 'next'].map((k) => [k, line(note.foe[k], 200)]).filter(([, v]) => v)) : {};
+  s.bond = { ...(ties ? { tie: ties } : {}), ...(Object.keys(foe).length ? { foe } : {}), ...(line(note?.stake, 200) ? { stake: line(note.stake, 200) } : {}) };
+  s.before = before;
+  s.scenario.start = { ...s.scenario.start, introduction: narration }; // このあとGMに渡す「始まりの状況」は、本当に起きたほうにする
+  const { waiting: _w, ...entry } = log[i];
+  return { s, log: log.slice(0, i), from: i, entries: [{ ...entry, narration, meets: firstMet([], narration, [s]) }, ...log.slice(i + 1)] };
+}
+
 /** 冒険が終わったことの記録。最後の場面はまだなく、tellEnding が書き足す。 */
 export const endEntry = (s) => ({ type: 'ending', title: s.ending.title, narration: '', waiting: true, location: s.location });
 
@@ -269,7 +301,7 @@ export async function tellEnding({ rules, data, gm, s, log, signal, onProgress =
   const i = log.findLastIndex((e) => e.type === 'ending');
   const own = s.ending.id !== 'made'; // 題も、起きたことから付ける
   const read = (text) => { const { title, narration } = splitEnding(text, !own); return { title: own ? title : s.ending.title, narration }; };
-  const full = await gm.text(buildEndingPrompt(rules, data, s, log.slice(0, i)), { tier: 'default', signal, onText: ({ text }) => onProgress(read(text)) });
+  const full = await gm.text(buildEndingPrompt(rules, data, s, log.slice(0, i)), { tier: 'complex', signal, onText: ({ text }) => onProgress(read(text)) });
   const { title, narration } = read(full);
   if (!narration) throw { message: '返ってきた文を読み取れませんでした。' };
   s.ending = { id: s.ending.id, title: title || s.ending.title || 'ここまでの話', text: narration, told: true, ...(s.ending.rewards ? { rewards: s.ending.rewards } : {}) };

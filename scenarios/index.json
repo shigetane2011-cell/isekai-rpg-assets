@@ -1,35 +1,60 @@
 {
   "scenarios": [
     {
-      "id": "starfall_altar",
-      "version": "0.2.0",
-      "title": "星落ちの祭壇",
-      "worldId": "astra",
-      "summary": "辺境の村ハルネの近くに、また星が落ちた。村の北の森には、願いをひとつだけ叶えてくれる祭壇があるらしい。何人で行っても、叶うのは一人分だけ。",
-      "players": {
-        "min": 1,
-        "max": 4
-      },
-      "pvp": "zones",
-      "file": "scenarios/starfall_altar/scenario.json",
-      "cover": "altar"
-    },
-    {
-      "id": "first_gate",
-      "version": "0.3.0",
-      "title": "門の開いた朝",
-      "worldId": "reiwa_tokyo",
-      "incidents": [
-        "dungeon"
-      ],
-      "summary": "四月の月曜日の朝、通学路の横断歩道が沈んで、その下から石造りの門が出てきた。ニュースによると、同じことが世界中で起きているらしい。穴に落ちた人の中に、商店街のパン屋の孫がいる。",
+      "id": "leave_the_bags",
+      "version": "0.1.0",
+      "title": "荷物はそこに置いていけ",
+      "worldId": "three_digits",
+      "summary": "勇者ルシアンは、荷物持ちがなぐり倒した竜を自分の手柄にして宴を開き、三百人の前でその荷物持ちを首にして、靴まで取り上げた。そこへ当の竜が「わしを倒した者はどこだ」と聞きに来て、荷物持ちがだまっていれば、手柄も三年分の給料も勇者に取られ、勇者に金を踏み倒された宿屋は神殿に取り上げられる。",
       "players": {
         "min": 1,
         "max": 4
       },
       "pvp": "off",
-      "file": "scenarios/first_gate/scenario.json",
-      "cover": "dungeon_gate"
+      "file": "scenarios/leave_the_bags/scenario.json",
+      "cover": "throne_room"
+    },
+    {
+      "id": "borrowed_fleet_payday",
+      "version": "0.1.0",
+      "title": "給料日まで、あと三十一時間",
+      "worldId": "borrowed_fleet",
+      "summary": "死んだ男から借りた上着のせいで、あなたは傭兵艦隊の給料係の代理にされ、持ってもいない千百人分の給料を「持ってきた」と言ってしまった。三十一時間で払えなければ、艦隊は金貨の箱を積んで待つ公爵の物になり、あなたは、さっきの気密室に戻される。",
+      "players": {
+        "min": 1,
+        "max": 4
+      },
+      "pvp": "off",
+      "file": "scenarios/borrowed_fleet_payday/scenario.json",
+      "cover": "explorer_hall"
+    },
+    {
+      "id": "memory_pawn_meinichi",
+      "version": "0.1.0",
+      "title": "命日でございます",
+      "worldId": "memory_pawn",
+      "summary": "あなたは、人が殺された晩の記憶を質に入れ、入れたことも忘れて、知らない部屋で目を覚ました。白い花を抱えた質屋の使いに「そんな子は知らない」と答えれば、台所であなたの朝飯を作っている女の子は、今日から質屋のものになる。",
+      "players": {
+        "min": 1,
+        "max": 4
+      },
+      "pvp": "off",
+      "file": "scenarios/memory_pawn_meinichi/scenario.json",
+      "cover": "apartment"
+    },
+    {
+      "id": "first_to_forget",
+      "version": "0.1.0",
+      "title": "最初に忘れたのは",
+      "worldId": "winters_name",
+      "summary": "死んだ旅人に鈴を握らされた朝、いちばん近しい人があなたを忘れ、火かき棒を向けた。隣の粉ひきに大麦二袋で名を売られ、白い騎兵はもう戸口にいて、鈴を持っているかぎり、あしたもまた一人、だれかがあなたを忘れる。",
+      "players": {
+        "min": 1,
+        "max": 4
+      },
+      "pvp": "off",
+      "file": "scenarios/first_to_forget/scenario.json",
+      "cover": "village"
     }
   ]
 }

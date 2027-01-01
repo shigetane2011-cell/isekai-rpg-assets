@@ -15,7 +15,7 @@ import { clashNeeds, stepClash, judgeClash, dropMoves, sealOf, pvpLabel, wasLabe
 import { createHere } from './here.mjs';
 import { stepsOf } from '../../engine/steps.mjs';
 import { takeOffer, passOffer, endHere, sceneOf } from '../../engine/improv.mjs';
-import { playTurn, tellAgain, tellEnding, endEntry, summarize } from './turn.mjs';
+import { playTurn, tellAgain, tellOpening, plainOpening, canReopen, tellEnding, endEntry, summarize } from './turn.mjs';
 import { outcomeOf, wakeLine, firstMet, veil } from './outcome.mjs';
 import { resultLines } from './prompts.mjs';
 
@@ -65,7 +65,7 @@ function ruleBefore(s, seat = null) {
 /** 卓を立てる。世界とシナリオは丸ごと写すので、参加者は作り手の保管庫を読めなくても遊べる。 */
 export async function createTable(store, { world, scenario, character, characters = [] }) {
   const T = store.tables;
-  const strip = ({ source: _s, updatedAt: _u, _sample: _p, ...x }) => structuredClone(x);
+  const strip = ({ source: _s, updatedAt: _u, _sample: _p, tale: _t, bond: _b, ...x }) => structuredClone(x);
   const whole = strip(world);
   const sc = strip(scenario);
   if (world.source === 'mine') {
@@ -522,6 +522,15 @@ export function openTable({ store, data, gm, sid, onChange, onLive, onClose = ()
       .catch((e) => ({ s, log: log.slice(0, i), from: i, entries: [{ ...log[i], untold: `まだ届いていません。${e.message}` }, ...log.slice(i + 1)] }));
   }
 
+  /** 始まりの場面を、集まったPCに合わせて書いてもらう。届かなければ、用意の導入のまま始める。 */
+  function openScene(s, log, signal) {
+    const i = log.findIndex((e) => e.type === 'intro');
+    t.busy.live = true;
+    t.live = { type: 'intro', intro: true, retell: i, narration: '', phase: 'GMが始まりの場面を書いています…' };
+    changed();
+    return tellOpening({ rules: t.rules, data, gm, s, log, signal, onProgress: (x) => goOn(null, x) }).catch(() => null);
+  }
+
   return Object.assign(t, {
     pending, othersWork, resolve,
     me: T.me,
@@ -586,19 +595,21 @@ export function openTable({ store, data, gm, sid, onChange, onLive, onClose = ()
       const s = initParty(t.rules, world, scenario, seats.map(([seat, x]) => ({ seat, character: x.pc })), { pvp: cur.state.pvp });
       for (const [, x] of seats) addNews(s, x.news);
       s.rev = rev;
-      const narration = `${scenario.start.introduction}\n\n${currentLocation(s).public}`;
+      const narration = plainOpening(s);
       const was = ruleBefore(cur.state);
       return { s, entries: [
         { type: 'intro', narration, location: s.location, meets: firstMet([], narration, [s]) },
         ...(was ? [{ type: 'system', narration: `卓の決めごと：参加者どうしの争いは「${pvpLabel(pvpOf(s))}」。仲間が加わったあとに、${was.by}が「${wasLabel(was, pvpOf(s))}」から変えた。` }] : [])] };
-    }),
+    }, { then: (s, log, signal) => (gm.available ? openScene(s, log, signal) : null) }),
+    /** まだ誰も行動していないうちに、始まりの場面を書き直してもらう。 */
+    reopen: () => withTurn('始まりの場面を書いてもらっています', (cur, signal) => (canReopen(cur.state, cur.log) ? openScene(cur.state, cur.log, signal) : null)),
 
     /** この卓に席を取る。進行中なら、このあと自動で合流する。 */
     join: (character, characters = []) => sitDown(async () => {
       const seatId = T.newSeatId();
       const news = worldNews(characters, lineOf({ world: t.raw.world, scenario: t.raw.scenario }), [character.id]);
       const seat = { by: [T.me.id], pc: { ...structuredClone(character), worldId: t.raw.world.id }, joinedAt: new Date().toISOString(), ...(news.length ? { news } : {}), ...peeked(t.raw.world, t.raw.scenario) };
-      delete seat.pc._sample;
+      for (const k of ['_sample', 'tale', 'bond']) delete seat.pc[k];
       await T.saveSeat(sid, seatId, seat);
       await T.patchCard(sid, { people: { [seatId]: { name: seat.pc.name, by: seat.by } } });
       t.seats = { ...t.seats, [seatId]: seat };

@@ -57,6 +57,14 @@ function preparePc(rules, character) {
   return pc;
 }
 
+/** 話の始まりで手にしている品（start.items）を渡す。each の付いた品は全員に、ほかは先頭の1人に。 */
+function handStart(rules, scenario, pc, first) {
+  for (const x of scenario.start?.items ?? []) {
+    const { id, each } = typeof x === 'string' ? { id: x } : x;
+    if ((first || each) && rules.equipment.has(id)) gain(rules, pc, id, 1, true);
+  }
+}
+
 /** 新しい1人用セッションの状態を作る。world と scenario は丸ごと写して版を固定する。 */
 export function initSession(rules, world, scenario, character, size = 1) {
   const pc = preparePc(rules, character);
@@ -95,6 +103,7 @@ export function initSession(rules, world, scenario, character, size = 1) {
     ending: null,
   };
   packRecords(s, pc, size);
+  handStart(rules, scenario, pc, true);
   meet(s);
   return s;
 }
@@ -146,6 +155,7 @@ export function joinParty(rules, s, character, seat, size = 4, sid = null) {
   s.members.push(id);
   s.pcs[id] = preparePc(rules, character);
   packRecords(s, s.pcs[id], size);
+  handStart(rules, s.scenario, s.pcs[id], s.members.length === 1);
   s.seatOf[id] = seat;
   if (s.rev || s.round) s.joined = { ...(s.joined ?? {}), [id]: s.logCount ?? 0 };
   if (s.status === 'down' && standing(s.pcs[id])) Object.assign(s, { status: 'active', acted: [] });

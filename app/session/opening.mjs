@@ -20,5 +20,5 @@ export function aboutMe(rules, pc) {
   ].filter(Boolean).map((x) => `${x}。`).join('');
 }
 
-/** 始まりの2行。me は自分のPC（見ているだけの人は null）。 */
-export const openingLines = (rules, s, me) => [me ? aboutMe(rules, me) : '', String(s.scenario.summary ?? '').trim()].filter(Boolean);
+/** 始まりの2行。me は自分のPC（見ているだけの人は null）。GMがこの主人公に合わせて始まりを書いたなら、シナリオの紹介は重なるので出さない。 */
+export const openingLines = (rules, s, me) => [me ? aboutMe(rules, me) : '', s.bond ? '' : String(s.scenario.summary ?? '').trim()].filter(Boolean);

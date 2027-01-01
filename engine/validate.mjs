@@ -20,6 +20,8 @@ const POWER_RESULTS = ['narrate', 'slay', 'cow', 'damage', 'stun', 'create', 'ma
 const PC_RESULTS = ['narrate', 'damage', 'hinder', 'confess', 'mark', 'borrow'];
 const EQUIP_KINDS = ['weapon', 'armor', 'shield', 'gear', 'consumable'];
 const ATTITUDES = ['hostile', 'unfriendly', 'neutral', 'favorable', 'friendly'];
+/** 話の重さ（気楽に読めるものから、つらい選択の続くものまで）。 */
+const WEIGHTS = ['light', 'medium', 'heavy'];
 const EXT_KINDS = ['skills', 'traits', 'reincarnation', 'equipment'];
 export const MIN_SKILLS = 50;
 export const MIN_TRAITS = 50;
@@ -217,22 +219,23 @@ function checkEquipment(list, skillIds, ids, bandIds, errors, rule = {}) {
   }
 }
 
-/** 初期セットの点検。そのままの中身で、最初の所持金に収まること。 */
-function checkKits(data, errors) {
-  const items = new Map(data.equipment.equipment.map((e) => [e.id, e]));
+/** 初期セットの点検。そのままの中身で、最初の所持金に収まること。world を渡すと、その世界だけのセット（時代は世界と同じ）を見る。 */
+function checkKits(data, errors, { list = data.equipment.kits ?? [], more = {}, era = null } = {}) {
+  const items = new Map([...data.equipment.equipment, ...(more.equipment ?? [])].map((e) => [e.id, e]));
+  const skills = new Set([...data.skills.skills, ...(more.skills ?? [])].map((s) => s.id));
   const ids = new Set();
-  for (const k of data.equipment.kits ?? []) {
+  for (const k of list) {
     const w = `初期セット ${k.id}`;
     if (ids.has(k.id)) errors.push(`${w}: id 重複`);
     ids.add(k.id);
     if (!k.name || !k.note || !k.items?.length) errors.push(`${w}: name / note / items がない`);
     if (k.era !== undefined && !['old', 'modern'].includes(k.era)) errors.push(`${w}: era は old / modern`);
-    for (const s of k.skills ?? []) if (!data.skills.skills.some((x) => x.id === s)) errors.push(`${w}: 技能 "${s}" が未定義`);
+    for (const s of k.skills ?? []) if (!skills.has(s)) errors.push(`${w}: 技能 "${s}" が未定義`);
     for (const x of k.items ?? []) {
       const def = items.get(x.id);
       if (!def) { errors.push(`${w}: 品 "${x.id}" が未定義`); continue; }
       if (def.signature || def.summonOnly || !def.price) errors.push(`${w}: ${def.name}は店で買えない`);
-      if (def.era && def.era !== k.era) errors.push(`${w}: ${def.name}は、このセットを選べる世界の一部にない`);
+      if (def.era && def.era !== (era ?? k.era)) errors.push(`${w}: ${def.name}は、このセットを選べる世界の一部にない`);
     }
     const cost = kitCost({ equipment: items }, k.items ?? []);
     if (cost > data.core.creation.startingMoney) errors.push(`${w}: 代金 ${cost} が最初の所持金 ${data.core.creation.startingMoney} を超えている`);
@@ -346,8 +349,34 @@ export function worldExtension(world) {
     era: looksModern(world) ? 'modern' : 'old',
     ...(world.ruleExtensions ?? {}),
     restrictions: world.ruleRestrictions ?? {},
+    limits: world.limits ?? null,
     allowedOrigins: world.reincarnation?.allowedOrigins ?? null,
   };
+}
+
+/** 世界が変えられる、作成時の上限と、その範囲。 */
+const LIMITS = { attributeMax: [12, 40], skillValueCap: [12, 40], reincarnationLimit: [0, 200], disadvantageLimit: [-100, 0], startingMoney: [0, 100000] };
+
+/** その世界だけの境遇（生まれや仕事）と、初期セットの点検。 */
+function checkJobs(ctx, wctx, w, bad) {
+  const ext = w.ruleExtensions ?? {};
+  const errs = [];
+  const own = listOf(ext.kits);
+  for (const k of own) if (!k?.id?.startsWith('x_')) errs.push(`初期セット "${k?.id}" は x_ で始めること`);
+  checkKits(ctx.data, errs, { list: own, more: ext, era: looksModern(w) ? 'modern' : 'old' });
+  const kits = buildRules(ctx.data, worldExtension(w)).kits;
+  const ids = new Set();
+  for (const j of listOf(w.jobs)) {
+    const at = `境遇「${j?.name ?? j?.id ?? ''}」`;
+    if (!j?.name || !j.note) errs.push(`${at}: name / note がない`);
+    if (!j?.id || ids.has(j.id)) errs.push(`${at}: id がないか、重複している`);
+    ids.add(j?.id);
+    for (const t of listOf(j?.traits)) if (!wctx.traitIds.has(t)) errs.push(`${at}: 勧める特徴 "${t}" が未定義`);
+    for (const s of listOf(j?.skills)) if (!wctx.skillIds.has(s)) errs.push(`${at}: 勧める技能 "${s}" が未定義`);
+    if (j?.kit && !kits.some((k) => k.id === j.kit)) errs.push(`${at}: 初期セット "${j.kit}" が、この世界で選べない`);
+  }
+  if (w.jobs !== undefined && !Array.isArray(w.jobs)) errs.push('jobs（この世界の境遇）は配列');
+  for (const e of errs) bad('rules', 'この世界だけの境遇か、初期セットの書き方が読めません', e);
 }
 
 /** 長い文は、頭だけを見出しに使う。 */
@@ -380,6 +409,10 @@ export function checkWorld(ctx, world) {
   const extErrors = [];
   const wctx = checkExtensions(ctx, w.ruleExtensions, 'ワールド', extErrors);
   for (const e of extErrors) badExtension(e, w.ruleExtensions, 'この世界', bad);
+  checkJobs(ctx, wctx, w, bad);
+  for (const [k, v] of Object.entries(w.limits ?? {})) if (!LIMITS[k] || !Number.isInteger(v) || v < LIMITS[k][0] || v > LIMITS[k][1]) bad('basic', 'キャラクター作成の上限の書き方が読めません', `limits.${k} は ${LIMITS[k]?.join('〜') ?? '使えない項目'}`);
+  if (w.era !== undefined && !['old', 'modern'].includes(w.era)) bad('basic', '世界の時代の書き方が読めません', 'era は old / modern');
+  if (w.weight !== undefined && !WEIGHTS.includes(w.weight)) bad('basic', '話の重さの書き方が読めません', `weight は ${WEIGHTS.join(' / ')}`);
   const rr = w.ruleRestrictions ?? {};
   for (const kind of EXT_KINDS) {
     for (const id of listOf(rr[kind])) {
@@ -451,6 +484,7 @@ export function checkScenario(ctx, scenario, world) {
 
   if (sc.background !== undefined && typeof sc.background !== 'string') bad('gm', '背景で起きたことの書き方が読めません', 'background（背景で起きたこと）は文');
   if (!locIds.has(sc.start?.locationId)) bad('basic/locationId', '始まりの場所が、このシナリオにありません', `start.locationId "${sc.start?.locationId}" が未定義`);
+  for (const x of listOf(sc.start?.items)) { const id = typeof x === 'string' ? x : x?.id; if (!itemIds.has(id)) bad('basic', '始まりに持っている品物がありません', `start.items "${id}" が未定義`); }
   listOf(sc.locations).forEach((l, i) => {
     const w = `場所 ${l.id}`;
     const at = `locations/${i}`;

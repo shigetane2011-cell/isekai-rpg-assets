@@ -7,7 +7,7 @@ import { checkRuleData, checkWorld, worldExtension } from '../../engine/validate
 import { buildRules } from '../../engine/points.mjs';
 import { describeDraw, validDraw } from '../../engine/gacha.mjs';
 import { fitIncidents, incidentsOf } from '../../engine/incident.mjs';
-import { getWorld, stripMeta, worldGacha, backgrounds as loadBackgrounds } from '../catalog.mjs';
+import { WEIGHT, getWorld, stripMeta, worldGacha, backgrounds as loadBackgrounds } from '../catalog.mjs';
 import { aiBox, aiNote, askAi, coverHead, jsonEditor, makeFields, nextBar, readCards, readPills, readText, repaint, roleBox } from './shared.mjs';
 import { makeDesk } from './desk.mjs';
 import { draftShelf } from './drafts.mjs';
@@ -55,7 +55,7 @@ const desk = makeDesk({
   lib: () => st.store.worlds,
   visible: () => true,
   cover: (w) => w.backgrounds?.[0],
-  meta: (w) => w.genre ?? '',
+  meta: (w) => [WEIGHT[w.weight], w.genre].filter(Boolean).join('・'),
   picked: chooseWorld,
   wanted: chosenWorld,
   check: (item) => checkWorld(st.ctx, { ...item.data, id: item.data.id || 'draft' }), // idは保存するときに決める
@@ -188,11 +188,27 @@ function adopt(raw) {
   };
   if (!/^[a-z][a-z0-9_]*$/.test(w.id)) w.id = '';
   for (const k of ['regions', 'factions', 'peoples']) freshIds(w[k]);
+  for (const k of ['pitches', 'pick']) delete w[k]; // 企画の下書き。世界には残さない
+  if (!['old', 'modern'].includes(w.era)) delete w.era;
+  if (!['light', 'medium', 'heavy'].includes(w.weight)) delete w.weight;
+  const jobs = jobsOf(raw, w);
+  if (jobs.length) w.jobs = jobs; else delete w.jobs;
   // 異変のない世界なら、空の欄は持たせない
   const incidents = (Array.isArray(raw.incidents) ? raw.incidents : []).filter(plain);
   if (incidents.length) w.incidents = incidents; else delete w.incidents;
   if (w.defaultIncident && !incidents.some((x) => x.id === w.defaultIncident)) delete w.defaultIncident;
   return w;
+}
+
+/** この世界の境遇。知らない特徴や技能は外す。 */
+function jobsOf(raw, w) {
+  const own = (k) => (Array.isArray(w.ruleExtensions?.[k]) ? w.ruleExtensions[k] : []).map((x) => x?.id);
+  const known = (ids, more) => (list) => (Array.isArray(list) ? list : []).filter((id) => ids.has(id) || more.includes(id));
+  const [traits, skills] = [known(st.ctx.traitIds, own('traits')), known(st.ctx.skillIds, own('skills'))];
+  const list = (Array.isArray(raw.jobs) ? raw.jobs : []).filter((j) => plain(j) && str(j.name) && str(j.note))
+    .map((j, i) => ({ id: /^[a-z][a-z0-9_]*$/.test(str(j.id)) ? j.id : `job_${i + 1}`, name: str(j.name), note: str(j.note), traits: traits(j.traits), skills: skills(j.skills), ...(j.kit && buildRules(st.data, worldExtension(w)).kits.some((k) => k.id === j.kit) ? { kit: j.kit } : {}) }));
+  freshIds(list);
+  return list;
 }
 
 /** 番号がぶつかっている行に、新しい番号を振る。 */
@@ -211,7 +227,7 @@ function writeGacha() {
     const draw = structuredClone(g.draw);
     const { hide, wish } = g;
     const { type, items, incidents } = describeDraw(st.template, draw);
-    const raw = await gm.json(buildWorldPrompt(st.data, buildRules(st.data), st.bgs, { pitch: wish.trim(), gacha: { template: st.template, draw } }), { tier: 'default', signal });
+    const raw = await gm.json(buildWorldPrompt(st.data, buildRules(st.data), st.bgs, { pitch: wish.trim(), gacha: { template: st.template, draw } }), { tier: 'complex', signal });
     signal.throwIfAborted();
     const w = adopt(raw);
     delete w.incidents;
@@ -276,7 +292,7 @@ const ideaSheet = () => h('section', { class: 'sheet ws-editor' },
       hint: '名前・地域・勢力・歴史・世界の真相まで、AIがまとめて書きます。',
       check: (text) => (text ? '' : '思いつきがまだ書かれていません。一言でよいので書いてから、もう一度押してください。何も浮かばなければ、世界ガチャが向いています。'),
       run: async (text, signal, gm) => {
-        const raw = await gm.json(buildWorldPrompt(st.data, buildRules(st.data), st.bgs, { pitch: text }), { tier: 'default', signal });
+        const raw = await gm.json(buildWorldPrompt(st.data, buildRules(st.data), st.bgs, { pitch: text }), { tier: 'complex', signal });
         signal.throwIfAborted();
         return desk.deliver(desk.newDraft(adopt(raw)), 'idea');
       },
@@ -375,7 +391,7 @@ const NONE = () => small('まだ何も書かれていません。');
 
 const basic = (w, title) => desk.part('basic', title,
   () => {
-    const read = [readText('雰囲気', w.tone), readText('技術', w.technology), readText('魔法・超常', w.magic), readText('お金', w.currency)];
+    const read = [readText('話の重さ', WEIGHT[w.weight]), readText('雰囲気', w.tone), readText('技術', w.technology), readText('魔法・超常', w.magic), readText('お金', w.currency)];
     return read.some(Boolean) ? h('div', { class: 'reads' }, read) : NONE();
   },
   () => [
