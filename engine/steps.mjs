@@ -44,6 +44,13 @@ export function stepName(s, adj) {
   return exitsOf(s).find((x) => x.to === adj.move.to && (x.open || x.hidden === false))?.label ?? '続きの行動'; // まだ見つけていない道の名前は出さない
 }
 
+/** 「判定なし」と書いて行き先も添えてあれば、移動として扱う。そのままだと、本文では着いているのに、居場所だけが元のままになる。 */
+function walking(s, r) {
+  const raw = tidyMove(r);
+  const go = raw?.kind === 'no_roll' && !raw.onPc && !raw.stance && !raw.equip && raw.move && typeof raw.move === 'object' && raw.move.to;
+  return go && (placeTo(s, raw.move) ?? raw.move.to) !== s.location ? { ...raw, kind: 'move' } : raw;
+}
+
 /** 離れた場所への移動を、出口を1つずつ通る段に分ける。途中の段には hop の印を付ける。道がなければそのまま返し、点検に任せる。判定に成功した続きで、よける場所（avoid）が書いてあれば、分けずに、別の道で直に着く。 */
 function hops(s, raw, rolled = false) {
   if (raw?.kind !== 'move' || s.clash) return [raw];
@@ -78,7 +85,7 @@ function supposing(rules, s, adj, spared = false) {
  * lenient は、差し戻した後の点検か（来られない人の分などは捨てて、行動だけを通す）。
  */
 export function sanitizeSteps(rules, s, raw, { lenient = false } = {}) {
-  const own = (r) => tidyMove({ ...r, then: undefined, made: undefined, hop: undefined }); // made と hop は、ここで付ける印なので、GMの返事にあっても使わない
+  const own = (r) => walking(s, { ...r, then: undefined, made: undefined, hop: undefined }); // made と hop は、ここで付ける印なので、GMの返事にあっても使わない
   const tally = {}; // 1回の行動で作り足した数は、続きの段まで通して数える
   const inspect = (v, r, rolled) => { const out = sanitizeAdjudication(rules, v, r, { rolled, tally, lenient }); if (r?.hop && out.adj) out.adj.hop = true; return out; };
   const then = Array.isArray(raw?.then) ? raw.then : raw?.then ? [raw.then] : [];

@@ -1,7 +1,7 @@
 // AI GM に渡すプロンプトの組み立てと、返答の読み取り（docs/ai-gm.md の実装）。
 // ブラウザ・Node 両対応。将来サーバーへ移すときも、このファイルはそのまま使う。
 import { derivedValues, skillDef, detailText } from '../../engine/points.mjs';
-import { stakeMax, moneyRoom, BACK_MAX, currentLocation, presentNpcs, npcsAt, exitsOf, follows, cluesHere, cluesToldOf, clockOf, situationalTraits, urgeTraits, pcCombat, borrowable, isParty, partyOf, pvpHere, standing, playValue, hasHostile, urgedLately, npcDef, setActor } from '../../engine/resolve.mjs';
+import { stakeMax, moneyRoom, BACK_MAX, currentLocation, presentNpcs, npcsAt, exitsOf, follows, cluesHere, cluesToldOf, cluesCarried, clockOf, situationalTraits, urgeTraits, pcCombat, borrowable, isParty, partyOf, pvpHere, standing, playValue, hasHostile, urgedLately, npcDef, setActor } from '../../engine/resolve.mjs';
 import { reachable, WHY_STOP } from '../../engine/steps.mjs';
 import { scenesOf, facesOf, mayOffer, aimOf, isNamed, ownersOf, TIMES, LIMIT } from '../../engine/improv.mjs';
 import { witnessed, metPeople, pastOf, lineOf, toldTo, matesOf, nameNow, callings, routeOf } from '../../engine/chronicle.mjs';
@@ -20,6 +20,7 @@ const GM_RULES = `あなたはTRPGのゲームマスター（GM）である。
 - 即興劇の相手役として動く。PCのすること・言うことは、どんなに外れていても「そう来たか」と受けて本当にし、その上に一つ積む。PCが何をするか、何を感じるか、どちらを選ぶかは、決めない。
 - 決まっているのは、背景で起きた事件と、始まりの場面と、人と場所だけ。「節目の案」と「ラストの案」は手札で、人や場所を入れかえても、使わずに終わってもよい。手札に合わせてPCを動かさず、PCのしたことに合わせて、手札のほうを作り直す。
 - 話に流れを作る。はじめは、PCの行動が人を動かし、かかっているものが大きくなっていく。なかばで、分かっていたつもりのことの意味が、一度ひっくり返る。やがてPCは、両方は取れない二つのうち一つを選ぶ所へ来る。そこが山場で、それまでにPCがしたこと、言ったこと、捨てた物、助けた人が効いて、勝ち負けがはっきり付く。山場が済んだら、引き延ばさずに終わる。
+- PCの「手放せない人」「許せない相手」「目的」「心残り」は、プレイヤーがいちばん気にかけていること。話のなかばまでに、そのうち一つを、本人か、便りか、ゆかりの物で、いまの話の中に出す。PCの動きを止めるためには使わない。
 - 一回ごとに、調子を変える。息をのむ番、笑う番、静かな番をまぜる。同じ種類の出来事（金の請求、頼みごと、取り引き、新しい人の登場、追っ手）を、二度続けない。新しい人を出す前に、もう出ている人との間柄を動かす（見直す、ほれる、まねる、かばう、だまる、裏切る、去る、借りを返す）。
 - テーマは、口に出さない。だれかの言い分としても説明しない。人のすることと、PCが選ばされることで見せる。
 - PCが事件に背を向けて、別のことを始めたら、それを本当の選択として受け、そちらを話の中心にする。だれにも「戻れ」と言わせず、行く手もふさがない。ただし、世界は待っていない。置いてきたことは進みつづけ、その結果が、別の顔をして、PCの新しい暮らしの中で起きる（何が起きるかは、置いてきた物はいまだれの手にあるか、断ったことを代わりにだれがしたか、それで得をしたのはだれか、いちばん困っているのはだれか、から考える）。頼みに来るのではなく、起きる。どう出るかは、またPCが決める。PCがそれもよけたら、その筋はたたみ、同じテーマを、いましていることの中で見せる。
@@ -398,7 +399,7 @@ ${sc.gmGuide ? `【GMのみ】作った人の控え（事実と、描き方の�
 PCに見えるもの: ${loc.public}${loc.was ? '（「いまは、」より前は、もとの様子。食い違うところは、あとのほうが正しい）' : ''}
 【GMのみ】秘密: ${loc.secret ?? 'なし'}${loc.secret && loc.was && !loc.renewed ? '（変わる前に書いたもの。いまの様子と食い違えば、いまの様子のほうが正しい）' : ''}
 手がかり:
-${clues.join('\n') || '- なし'}
+${clues.join('\n') || '- なし'}${cluesCarried(s).map((c) => `\n- ${c.id}: ${c.text}（未発見・始まりの場所のこと。PCの体や持ち物のことか、思い出すのが自然なことなら、ここで分かってもよい）`).join('')}
 出口:
 ${exits.join('\n') || '- なし'}
 その場にいる者:
@@ -531,7 +532,7 @@ const justAsked = (s, log) => log.filter((e) => !isParty(s) || e.pid === s.actor
 /** ひと続きの行動の書き方。 */
 const thenText = (s, party = isParty(s)) => `ひと続きの行動は、1回で通す。行動文が何段かに分かれるとき（行って頼む、隠れて抜けてから開ける、直して動かす、倒して先へ進むなど）は、最初の段を外側に書き、続きを同じ形で "then" に順に並べる（${party ? 'ほかの人の番もあるので、続きは1つまで' : '続きは4つまで'}。足りなければ、準備や移動を1つにまとめ、目的の段を必ず最後に残す）。
 - 行動の目的（誰に会いたいか、何を手に入れたいか）が果たせる段まで入れる。そのために当然要る移動や、着いて話しかけることは、書かれていなくても足す（会うのが目的なら、移動だけの行動文でも、話しかける段まで）。書かれていない新しい目的は足さない。
-- うまくいく前提で並べてよい。判定に失敗する、敵が出るなどすれば、システムがそこで止める。
+- うまくいく前提で並べてよい。判定に失敗する、敵が出るなどすれば、システムがそこで止める。前の段の成否に関わりのないこと（人を呼びにやる、声をかける、物を渡す）は、判定のある段より前に置く。
 - それ自体が目当てではない段の判定（関門や見張りを越える、町を出る、人目を避ける、下ごしらえをするなど）には "anyway":"失敗したときに失うもの"（20字くらい。例：荷物を一つ落とす、顔を見られて追われる）を付ける。失敗しても止まらず、それを失って先へ進む（致命的失敗なら止まる）。閉じた道の手前の判定なら、道は開かないまま、よけて通ったことになる。参加者の画面に出るので、隠れた事情は書かない。
 - 用意した難所を通り抜けるだけで、行き先が別にあるなら、難所は anyway を付けた判定1つにまとめる。
 - 「断ったら火をつける」のような条件つきの行動は、先に書いてあることを判定する。後ろのことは、そうなったときに描写で起こす。
@@ -581,7 +582,7 @@ kind は次のどれか。
 - no_roll: 判定なしで成立する（話しかける、見て回る、その人なら当然できること、少しでも習った技能で、急がず、しくじってもやり直せること、筋の通ったうまい手、心のこもった言葉、失敗しても話が面白くならないこと）。戦いの最中に守りだけに徹するなら "stance":"defend"、撃たずに狙いをつけるなら "stance":"aim" を足す
 - check: 技能か能力値の判定。clue に、成功すれば見つかる未発見の手がかりのidを入れてよい。傷の手当て（応急手当 first_aid・医術 medicine）でHPを戻すなら、check の中の patient に、手当てを受ける相手（${party ? 'PCのid、本人なら "self"、NPCならそのid' : '本人なら "self"、NPCならそのid'}）を入れる
 - contest: その場の相手との対抗判定（隠れる・騙す・脅す・逃げる・組み付く・挑発する・渋る相手を説き伏せる）。相手に断る理由がないなら check か no_roll でよい。opponent に相手のidと相手が使う能力（will / per / dodge / ht か技能id）。同じ成功度なら、仕掛けた側の負けになる。戦いの相手の邪魔をする行動なら、check の中の aim に、勝ったら何が起きるかを入れる：hinder＝ひるませる・体勢を崩す（次の攻撃に−2）／stop＝つかむ・担ぐ・組み伏せる・目をくらませるなどで動きを止める（次の手番は何もできない）／draw＝挑発して、注意を自分に向ける
-- check と contest で、賭けや商売のように、金を張ってもうけるのが目当ての行動なら、check の中に "stake":張る銀貨の枚数（賭け金や元手。いまは${stakeMax(s.pc)}枚まで。枚数が書かれていなければ20〜40、有り金と書いてあれば持っている分）を入れる。勝てば同じだけもうかり、大きく勝てば倍、負ければなくなる。見物料や手間賃、値の決まった注文の品の代金のように、賭けではないもうけには書かない（あとの描写で受け取る。1回に${moneyRoom(s.pc, true).in}枚まで）
+- check と contest で、賭けや商売のように、金を張ってもうけるのが目当ての行動なら、check の中に "stake":張る銀貨の枚数（賭け金や元手。いまは${stakeMax(s.pc)}枚まで。枚数が書かれていなければ20〜40で、持っている分の3分の1まで。有り金と書いてあれば持っている分。PCの欄（人物像・目的・持ち物）に使い道が書いてあるお金は、行動文に使うと書いてあるときだけ張る）を入れる。勝てば同じだけもうかり、大きく勝てば倍、負ければなくなる。見物料や手間賃、値の決まった注文の品の代金のように、賭けではないもうけには書かない（あとの描写で受け取る。1回に${moneyRoom(s.pc, true).in}枚まで）
 - attack: 武器での攻撃。target はその場の相手のid、weapon は持ち物の武器id（身に着けていない武器でもよい。持ち替えはシステムが扱う。素手なら unarmed）。「投げても使える」武器を投げるなら thrown を true。捨て身で当てにいくと読めるときだけ maneuver を all_out_hit（命中+4）、捨て身で叩き込むときだけ all_out_damage（ダメージ+2）にする（どちらも直後の攻撃を防げなくなる）。体の一部を狙うと書いてあれば location を vitals（急所）/ head（頭）/ limb（腕か脚。大きく傷つければ動きが鈍る）にする。当てにくさはシステムが足す
 - spell: 魔法。school は魔法技能id、scale は ${scales}、form は attack（傷つける）/ heal（治す）/ hold（眠らせる・縛る・惑わすなど、相手の動きを封じる。resist は will か ht）/ support（強くする・守る。boost に ${rules.core.magic.supportStats.join(' / ')} のどれか1つ。roll は判定全般、str_bonus は近接ダメージ、dr は防護点）/ other（明かり、探知、物を動かすなど、それ以外）、resist は dodge / will / ht / none。その場の敵すべてに効かせるなら area を true${party ? '。heal と support の target はPCのid（省けば本人）' : ''}
 - move: 移動する。to は「1回の移動で行ける所」のid${party ? '。一行の全員が移る' : ''}。その場の人を連れて行くなら "with":["その人のid"]（「一行について歩いている」人は、書かなくても来る。その場に残していくなら "without":["その人のid"]）
@@ -719,8 +720,8 @@ export function buildNarrationPrompt(rules, data, s, log, actionText, adj, res, 
   const list = (a) => a.map((t) => `- ${t}`).join('\n');
   const won = steps.some((x) => ['success', 'hit'].includes(x.res.outcome) && x.res.mainRoll);
   const failed = !won && steps.some((x) => ['failure', 'fumble', 'miss', 'defended', 'resisted', 'urge'].includes(x.res.outcome));
-  const losing = failed && !hasHostile(s) ? 1 + lost(log) : 0;
   const tie = steps.some((x) => x.res.outcome === 'failure' && x.res.mainRoll?.success && x.res.opposedRoll?.success && x.res.mainRoll.margin === x.res.opposedRoll.margin);
+  const losing = failed && !tie && !hasHostile(s) ? 1 + lost(log) : 0; // 引き分けは、負けに数えない
   // 前の場所に残った、敵ではない人。別れぎわを書き落とすと、いつのまにか消えたように読める
   const parted = left && left.id !== s.location ? npcsAt(s, left.id).filter(({ def, rt }) => rt.attitude !== 'hostile' && !(def.kind === 'monster' && rt.attitude === 'unfriendly')).map(({ def }) => { const told = nameNow(def, [...log, { type: 'action', action: actionText, pid: s.actor }], s.actor); return told === def.name ? told : `${told}（名前はまだ知られていない。名前では書かない）`; }) : [];
   const paid = res.rewound ? [] : steps.map((x) => x.res.paid).filter(Boolean);
@@ -983,7 +984,7 @@ function endFacts(s, log) {
 - たどった場所: ${routeOf(s, log).join(' → ') || '—'}${parted.length ? `\n- 途中で一行と別れた仲間（そのあとのことは分からない）: ${parted.join('、')}` : ''}
 
 ### いま、ここに一緒にいる人（様子と居場所は、最後の本文のほうが新しい）
-${here.map(({ def, rt, said }) => `- ${call(def)}（${mood(rt)}${mine(def, rt) ? `・${lead}について来ている` : ''}${said || def.made ? '' : '・本文には、まだ出ていない'}）。${short(def.public, 80)}`).join('\n') || '- （名前のある人はいない）'}
+${here.map(({ def, rt, said }) => `- ${call(def)}（${mood(rt)}${mine(def, rt) ? `・${lead}について来ている` : ''}${said || def.made ? '' : '・この名前は、本文にまだ出ていない。出すなら、何者かを添える'}）。${short(def.public, 80)}`).join('\n') || '- （名前のある人はいない）'}
 ${down.length ? `\n### ここに倒れている人・死んだ人\n${down.map(({ def, rt }) => `- ${call(def)}: ${rt.dead ? '死んだ' : '倒れている'}`).join('\n')}\n` : ''}
 ### ここにはいない人（${lead}と一緒にいたことにしない。連れてきたことにもしない）
 ${apart.map(({ def, rt }) => `- ${call(def)}: ${where(rt)}（${mood(rt)}）`).join('\n') || '- （とくにいない）'}
@@ -1047,7 +1048,8 @@ ${PROSE}
 - 直前の本文のすぐ続きから始め、目の前に来ている危険・約束・取り合いに、はっきり決着を付ける。PCにさせるのは、もう言い切ったこと、していたことの続きだけ。それから、いちばん効く時と場所へ飛んでよい（その夜、次の朝、何年もあと）。
 - PCが早いうちに言った・した・捨てた・助けたことを一つ、意味の変わった形で戻ってこさせる（手帳の「あとで効かせるもの」から選ぶとよい）。そこを、この場面のいちばん大事な所にする。
 - テーマの答えを、目に見える一つの出来事として見せる。言葉で説明しない。
-- PCがいちばんこだわった相手が、どうなったかを見せる。痛快な話なら、そいつが痛い目を見て、面目を失った顔まで書く。苦い話なら、失ったものと、それでも手に残ったものの両方を書く。PCがしくじったことは、しくじったままにする。
+- PCがいちばんこだわった相手が、どうなったかを見せる。決着を付けるのはPCのしたことで、ほかの人がいつのまにか片づけてくれたことにはしない。痛快な話なら、そいつが痛い目を見て、面目を失った顔まで書く。苦い話なら、失ったものと、それでも手に残ったものの両方を書く。PCがしくじったことは、しくじったままにする。
+- はじめて出す名前・呼び名・決まりには、プレイヤーにとって何者・何なのかを添える（「編み物のおばあさん、イルゼ」）。名前で呼んだことのない人は、これまで本文で呼んでいた呼び方で書く。
 - PCの知らなかった真相は、その場の人のすることや物で分かるなら、一つだけ明かしてよい。長く説明しない。二人だけの秘密や、その場にない物のことは、分からないままでよい。
 - PCが置いてきたこと・背を向けたことも、選んだこととして扱う。地の文でも、人の口からも、たしなめない。なかったことにも、まるく収まったことにもしない。
 - 書かないこと：PCの新しい決断・台詞・気持ち。上の事実と食い違うこと。教訓、まとめ、ほめ言葉、気の利いた一言、次の冒険の予告、問いかけ。したことを順に並べたあらすじ。新しい事件や頼みごと。

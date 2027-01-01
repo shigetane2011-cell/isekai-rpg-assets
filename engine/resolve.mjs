@@ -336,6 +336,9 @@ export const cluesHere = (s) => {
   return [...(currentLocation(s).clues ?? []), ...s.scenario.locations.filter((l) => l.id !== s.location).flatMap((l) => (l.clues ?? []).filter((c) => here.has(c.npc)))].filter((c) => findable(s, c));
 };
 
+/** 始まりの場所で、調べれば判定なしで分かったこと。PCの体や持ち物のことが多いので、分からないまま離れても、あとで気づける。 */
+export const cluesCarried = (s) => (s.location === s.scenario.start?.locationId ? [] : (s.scenario.locations.find((l) => l.id === s.scenario.start?.locationId)?.clues ?? []).filter((c) => !c.discover && !c.npc && !c.past && !s.revealedClues.includes(c.id)));
+
 /** よその人が知っている手がかり。話せる人がいれば、その口からも聞ける（見張りが、村長代理の知っている昔話をする）。 */
 export const cluesToldOf = (s) => (presentNpcs(s).some((n) => n.def.kind === 'npc') ? s.scenario.locations.flatMap((l) => l.clues ?? []).filter((c) => c.npc && findable(s, c)) : []);
 
@@ -2167,7 +2170,7 @@ export const clockOf = (s) => `${(s.day ?? 1) > 1 ? `${s.day}日目の` : ''}${s
 export function applyNarrationEffects(rules, s, effects, passed = [], { secret = false, earned = false, saw = passed, beaten = [] } = {}) {
   const applied = [];
   const dropped = [];
-  const found = [...s.scenario.locations.filter((l) => l.id === s.location || passed.includes(l.id)).flatMap((l) => l.clues ?? []).filter((c) => findable(s, c)), ...cluesHere(s), ...cluesToldOf(s)];
+  const found = [...s.scenario.locations.filter((l) => l.id === s.location || passed.includes(l.id)).flatMap((l) => l.clues ?? []).filter((c) => findable(s, c)), ...cluesHere(s), ...cluesToldOf(s), ...cluesCarried(s)];
   const flagDefs = new Map((s.scenario.flags ?? []).map((f) => [f.id, f]));
   const present = new Map([...passed.flatMap((id) => npcsAt(s, id)), ...presentNpcs(s)].map((n) => [n.id, n]));
   const sight = new Set([...presentNpcs(s), ...saw.flatMap((id) => npcsAt(s, id))].map((n) => n.id)); // PCの目の前で去った・倒れたと言える人
