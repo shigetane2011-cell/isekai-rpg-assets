@@ -324,6 +324,8 @@ const hourOf = (t) => {
   const first = (t ?? '').split(/[、。]/).find((x) => DAWN.test(x) || HOURS.some((h) => h.test(x))) ?? '';
   return DAWN.test(first) ? -1 : HOURS.findLastIndex((x) => x.test(first));
 };
+/** いまの時刻より後の、その日のうちの時刻（夜明け前なら、朝も入る）。 */
+export const laterTimes = (s) => TIMES.filter((_, i) => i > hourOf(s.time));
 /** 時刻を進めた書き方。「四月なかばの月曜日の朝」のような日付は残す。日付だけなら、そのあとに足す。 */
 function laterThan(old, now) {
   const [, day] = /^(.+)の(?:夜明け前?|未明|明け方|早朝|朝|昼過ぎ|昼|夕方|夕暮れ|夕|日没|夜更け|深夜|真夜中|夜|正午|(?:午前|午後)?(?:[0-9０-９一二三四五六七八九十]+時(?:半|ごろ|過ぎ|前)?)?)$/.exec(old ?? '') ?? /^(.*(?:日|曜|なかば|半ば|初め|はじめ|末|ごろ))$/.exec(old ?? '') ?? [];
