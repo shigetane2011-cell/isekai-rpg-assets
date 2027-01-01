@@ -610,7 +610,7 @@ function inspect(rules, s, raw, rolled) {
     const bound = partyOf(s).filter((x) => x.pc.state.held);
     const own = bound.some((x) => x.pc === pc || s.loosed); // loosed は、手前の段で自由になるはずの人（段の下書きだけに付く）
     if (bound.length) problems.push(`${bound.length > 1 ? `${bound.map((x) => x.pc.name || '名前なし').join('と')}が捕まっている` : `${own ? '' : `${bound[0].pc.name || '名前なし'}が、`}${bound[0].pc.state.held}`}ので、動けない。先に、${own ? '抜け出す' : '助け出す'}判定のある段を置き、その段に "frees":${s.loosed || bound.length > 1 ? JSON.stringify([...(s.loosed ?? []), ...bound.map((x) => x.id)]) : own ? 'true' : `"${bound[0].id}"`} を付ける`);
-    const folk = (list) => [...new Set([list ?? []].flat().map((q) => personOf(s, q)?.id))].filter((id) => present.has(id) && present.get(id).rt.attitude !== 'hostile').slice(0, 6);
+    const folk = (list) => [...new Set([list ?? []].flat().map((q) => personOf(s, q)?.id))].filter((id) => present.has(id) && (present.get(id).rt.attitude !== 'hostile' || present.get(id).rt.caught)).slice(0, 6); // 敵は、動きを止めたばかりなら、縛って連れて行ける
     const [along, behind] = [folk(raw.move?.with), folk(raw.move?.without)];
     adj.move = { to: String(raw.move?.to), ...(along.length ? { with: along } : {}), ...(behind.length ? { without: behind } : {}) };
   } else if (kind === 'rest') {
@@ -1163,6 +1163,7 @@ function hostileTurns(rules, s, res, rng) {
       res.notes.push(`${def.name}は身動きがとれず、何もできなかった`);
       continue;
     }
+    delete rt.caught;
     const atk = def.statblock?.attacks?.[0];
     const targets = up().filter((x) => !x.pc.state.stance?.guard);
     if (!atk || !targets.length) continue;
@@ -1668,7 +1669,9 @@ function resolveKind(rules, s, adj, ctx) {
     }
     const from = currentLocation(s).name;
     const left = (adj.move.without ?? []).filter((id) => s.npcs[id].tamed || follows(s, npcDef(s, id)));
+    const tied = (adj.move.with ?? []).filter((id) => s.npcs[id].caught && s.npcs[id].attitude === 'hostile' && s.npcs[id].status === 'active');
     arrive(s, adj.move);
+    if (tied.length) res.notes.push(`${tied.map((id) => npcDef(s, id).name).join('と')}を、捕まえたまま連れて行った`);
     if (left.length) res.notes.push(`${left.map((id) => npcDef(s, id).name).join('と')}とは、${from}で別れた`);
     res.moved = adj.move.to;
     res.outcome = 'success';
@@ -1740,7 +1743,7 @@ export const wornText = (def) => (def?.ride ? 'そのまま乗りこんだ' : de
 const traitStrength = (rules, pc) => { const d = derivedValues(rules, pc); return Math.max(0, d.str_bonus - Math.floor((d.st - 10) / 2)); };
 
 /** ねらいが書いていないときの、勝ったら起きること。 */
-const GRIP = { brawling: 'stop', grappling: 'stop', st: 'stop', dirty_tricks: 'hinder', intimidation: 'hinder' };
+export const GRIP = { brawling: 'stop', grappling: 'stop', st: 'stop', dirty_tricks: 'hinder', intimidation: 'hinder' };
 
 /** NPCとの対抗判定に勝ったとき、起きること。大きく上回れば、ひるませるつもりでも動きが止まる。 */
 function bestNpc(rules, s, id, aim, big, res) {
@@ -1753,6 +1756,7 @@ function bestNpc(rules, s, id, aim, big, res) {
   }
   if (aim === 'stop' || big) {
     rt.stunned = Math.max(rt.stunned ?? 0, 1);
+    rt.caught = true; // 次に自分から動くまでは、縛って連れて行ける
     res.notes.push(`${name}の動きを止めた（次の手番は何もできない）`);
   } else {
     rt.pain = Math.max(rt.pain ?? 0, 2);
@@ -1859,6 +1863,7 @@ export function moveTo(s, id, along = [], behind = []) {
     if (!((rt.tamed && rt.follows !== false) || (!rt.tamed && follows(s, def)) || along.includes(who))) continue;
     rejoin(s, who); // 待たせていた人を、連れて出た
     rt.location = id;
+    if (rt.caught && rt.attitude === 'hostile') { rt.attitude = 'unfriendly'; rt.stunned = 0; } // 縛られて連れて行かれた敵は、もう襲ってこない
   }
   for (const { pc } of partyOf(s)) delete pc.state.held;
   s.location = id;

@@ -2,7 +2,7 @@
 // GMは続きの段を then に並べて返す。ここでは、行き先までの道をつなぎ、形とルールを確かめ、選び直しになる所で止める。
 // サイコロ・危険・敵の手番は、段ごとに resolve.mjs がふだんどおり扱う。画面にも保存先にも触れない。
 import {
-  sanitizeAdjudication, resolveAction, runEvents, blankResult, exitsOf, presentNpcs, cluesHere, cluesToldOf, follows, isParty, hasHostile, standing, arrive, partyOf, release,
+  GRIP, sanitizeAdjudication, resolveAction, runEvents, blankResult, exitsOf, presentNpcs, cluesHere, cluesToldOf, follows, isParty, hasHostile, standing, arrive, partyOf, release,
 } from './resolve.mjs';
 import { evalCond } from './cond.mjs';
 import { derivedValues } from './points.mjs';
@@ -72,6 +72,8 @@ function supposing(rules, s, adj, spared = false) {
   if (adj.frees) { release(v, adj.frees); v.loosed = adj.frees; }
   for (const x of adj.trade?.buy ?? []) gain(rules, v.pc, x.id, x.qty, false);
   for (const id of foesOf(adj, 'strike')) if (v.npcs[id] && !spared) v.npcs[id].status = 'defeated'; // 倒せなければ、そこで止まる（whyStop）
+  const foe = adj.check?.opponent?.npc;
+  if (v.npcs[foe] && (adj.check.aim ?? GRIP[adj.check.skill]) === 'stop') v.npcs[foe].caught = true; // 動きを止めた敵は、続きの移動で連れて行ける
   if (adj.check?.clue) { const c = [...cluesHere(v), ...cluesToldOf(v)].find((x) => x.id === adj.check.clue); if (c?.setsFlag) v.flags[c.setsFlag] = true; }
   try { runEvents(rules, v, res, () => 0.5); } catch { /* 下書きなので、出来事が進められなくても、そのまま点検へ */ }
   return v;
