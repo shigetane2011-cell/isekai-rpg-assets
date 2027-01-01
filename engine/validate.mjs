@@ -483,6 +483,8 @@ export function checkScenario(ctx, scenario, world) {
   const checkSkillRef = (s, at, who, w) => { if (s && !extCtx.skillIds.has(s) && !ATTRS.includes(s)) bad(at, `${who}で使う技能が、この世界にありません`, `${w}: 技能 "${s}" が未定義`); };
 
   if (sc.background !== undefined && typeof sc.background !== 'string') bad('gm', '背景で起きたことの書き方が読めません', 'background（背景で起きたこと）は文');
+  if (sc.theme !== undefined && typeof sc.theme !== 'string') bad('theme', 'テーマの書き方が読めません', 'theme（テーマ）は文');
+  for (const [k, label] of [['beats', '節目の案'], ['finales', 'ラストの案']]) if (sc[k] !== undefined && !(Array.isArray(sc[k]) && sc[k].every((x) => typeof x?.text === 'string' && x.text.trim()))) bad('theme', `${label}に、中身の書かれていないものがあります`, `${k}（${label}）は [{ name, text }] の列`);
   if (!locIds.has(sc.start?.locationId)) bad('basic/locationId', '始まりの場所が、このシナリオにありません', `start.locationId "${sc.start?.locationId}" が未定義`);
   for (const x of listOf(sc.start?.items)) { const id = typeof x === 'string' ? x : x?.id; if (!itemIds.has(id)) bad('basic', '始まりに持っている品物がありません', `start.items "${id}" が未定義`); }
   listOf(sc.locations).forEach((l, i) => {

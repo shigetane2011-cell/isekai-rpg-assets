@@ -95,7 +95,10 @@ function hints(rules, s, log, me) {
   const name = (n) => nameNow(n.def, log, me);
   const here = presentNpcs(s);
   const foes = here.filter((n) => n.rt.attitude === 'hostile' && !n.rt.tamed);
-  const exits = exitsOf(s).filter((x) => x.open).map((x) => goText(s, x.label));
+  // いまいる所から先へ行く道を前に、前の場所へ戻る道は後ろに置く（戻れと勧めているように見えないように）
+  const open = exitsOf(s).filter((x) => x.open);
+  const exits = [...open.filter((x) => !x.back), ...open.filter((x) => x.back)].map((x) => goText(s, x.label));
+  const onward = open.filter((x) => !x.back).length;
   const low = pc.state.hp <= d.hp / 3;
   const magic = pc.state.mp > 0 ? Object.keys(pc.skills ?? {}).filter((id) => pc.skills[id] > 0 && /^magic_(?!heal)/.test(id)).sort((a, b) => playValue(rules, pc, b) - playValue(rules, pc, a)).slice(0, 1).map((id) => rules.skills.get(id).name) : [];
   const powers = [...powersOf(rules, pc).filter((p) => p.left !== 0 && p.eff.target !== 'defeated').map((p) => p.name), ...magic].map(useText);
@@ -109,7 +112,8 @@ function hints(rules, s, log, me) {
   const people = here.filter((n) => n.def.kind === 'npc').map((n) => `${name(n)}に話しかける`);
   const rest = pc.state.hp < d.hp || pc.state.mp < d.mp ? ['少し休む'] : [];
   const ways = exits.map((x) => ({ text: x, go: true }));
-  return [...(low ? [...quickCare, ...rest] : []), ...ways.slice(0, 3), '周りをよく調べる', ...people, ...(low ? care.slice(1) : [...care, ...rest]), ...powers, ...ways.slice(3)];
+  const first = Math.min(3, onward);
+  return [...(low ? [...quickCare, ...rest] : []), ...ways.slice(0, first), '周りをよく調べる', ...people, ...(low ? care.slice(1) : [...care, ...rest]), ...powers, ...ways.slice(first)];
 }
 
 /** 傷があるときの手当て。持っている物と、できることだけを出す。 */

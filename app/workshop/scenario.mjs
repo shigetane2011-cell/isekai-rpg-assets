@@ -194,7 +194,7 @@ function adopt({ sequel: _s, pitches: _p, pick: _k, ...raw } = {}, worldId) {
   const rows = (v) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === 'object');
   // 文の欄に、数や一覧が入っていることがある。文に直せないものは、欄ごと落とす
   const words = (o, keys) => keys.filter((k) => o[k] !== undefined).forEach((k) => { const v = [o[k]].flat().filter((x) => ['string', 'number'].includes(typeof x)).join('\n'); if (v) o[k] = v; else delete o[k]; });
-  words(raw, ['title', 'summary', 'background', 'gmGuide']);
+  words(raw, ['title', 'summary', 'background', 'theme', 'gmGuide']);
   // 列の欄に、1つの値だけが入っていることもある
   const list = (o, k, ok) => { if (o?.[k] !== undefined) o[k] = [o[k]].flat().filter(ok); };
   const turn = (o, k, fn) => { if (o?.[k] !== undefined) o[k] = [o[k]].flat().map(fn); };
@@ -208,6 +208,12 @@ function adopt({ sequel: _s, pitches: _p, pick: _k, ...raw } = {}, worldId) {
     turn(l, 'clues', (x, i) => (str(x) ? { id: `${l.id}_c${i + 1}`, text: x } : x));
     for (const k of ['clues', 'exits', 'hazards']) list(l, k, obj);
     for (const h of l.hazards ?? []) list(h, 'onFail', obj);
+  }
+  for (const k of ['beats', 'finales']) {
+    if (raw[k] === undefined) continue;
+    turn(raw, k, (x) => (str(x) ? { name: '', text: x } : x)); // 名前を付けずに、文だけを並べてくることがある
+    list(raw, k, obj);
+    raw[k].forEach((x) => words(x, ['name', 'text']));
   }
   for (const e of rows(raw.events)) list(e, 'effects', obj);
   for (const n of rows(raw.npcs)) {
@@ -229,7 +235,7 @@ function adopt({ sequel: _s, pitches: _p, pick: _k, ...raw } = {}, worldId) {
 /** 手直しの返事に、欄そのものがなければ、書き落としとみなして、元のものを残す（消すときは、空の列か空の文で返ってくる）。人物の内情も、同じ番号の人どうしで補う。next は、返事を読みとったもの。 */
 function unsaid(raw, next, old) {
   const lost = (k) => raw?.[k] === undefined && (Array.isArray(old[k]) ? old[k].length : old[k]);
-  const kept = Object.fromEntries(['flags', 'events', 'endings', 'background', 'gmGuide', 'ruleExtensions'].filter(lost).map((k) => [k, old[k]]));
+  const kept = Object.fromEntries(['flags', 'events', 'endings', 'background', 'theme', 'beats', 'finales', 'gmGuide', 'ruleExtensions'].filter(lost).map((k) => [k, old[k]]));
   const npcs = next.npcs.map((n) => {
     const [was, said] = [old.npcs?.find((x) => x.id === n.id), raw.npcs.find((x) => x?.id === n.id)];
     return was ? { ...n, ...Object.fromEntries(['ties', 'motivation', 'secret', 'stranger', 'knows'].filter((k) => said?.[k] === undefined && was[k] !== undefined).map((k) => [k, was[k]])) } : n;
@@ -459,6 +465,12 @@ function conds(sc, c) {
 }
 const mod = (n) => (n ? `（${n > 0 ? '+' : '−'}${Math.abs(n)}）` : '');
 
+/** GMの手札。どれも、使わないことも、変えることもある。 */
+const HANDS = [
+  ['beats', '節目の案', '話の意味が変わる瞬間を、いくつか用意しておきます。順番はなく、使わないことも、PCのしたことに合わせて変えることもあります。'],
+  ['finales', 'ラストの案', 'たがいに違う終わり方を、いくつか用意しておきます。GMは、冒険で起きたことに合うものを選ぶか、その場で作ります。'],
+];
+
 /** fixed なら、データの直接の書き換えはできない（公式のものと、AIが書いている間）。 */
 function inner(sc, fixed) {
   const npc = (id) => sc.npcs.find((n) => n.id === id)?.name ?? 'いないはずの人物';
@@ -472,6 +484,9 @@ function inner(sc, fixed) {
     h('nav', { class: 'toc', 'aria-label': '伏せてある中身の項目' }, groups.map(([key, title, n]) => h('button', { type: 'button', class: 'filter', onclick: () => bringTo($(`#sb-${key}`)) }, title, h('span', { class: 'num' }, ` ${n}`)))),
     desk.part('gm', '背景で起きたこと', () => [String(sc.background || 'まだ書かれていません。').split(/\n+/).map((x) => h('p', {}, x)), readText('描き方の控え', sc.gmGuide)],
       () => [F.maybe(sc, 'background', '背景で起きたこと', 'gm', { rows: 6, max: 4000, hint: '冒険が始まる前に、だれが何をして、いまどうなっているか。この先の筋書きは書きません。' }), F.maybe(sc, 'gmGuide', '描き方の控え（なくてもよい）', 'gm', { rows: 3, hint: '話の調子や、この話ならではの決まり。' })]),
+    desk.part('theme', 'テーマと、節目・ラストの案', () => [readText('テーマ', sc.theme || 'まだ書かれていません。GMが、背景で起きたことから読みとります。'), ...HANDS.map(([k, label]) => (sc[k]?.length ? h('div', { class: 'read' }, h('h4', {}, label), readCards(sc[k].map((x) => ({ name: x.name, lines: [x.text] })))) : null))],
+      () => [F.maybe(sc, 'theme', 'テーマ（なくてもよい）', 'theme', { rows: 3, max: 1000, hint: 'この話が、何についての話か。世の中の矛盾、生きることの難しさ、悪いやつをこらしめる痛快さ、など。' }),
+        HANDS.map(([k, label, hint]) => h('div', { class: 'hand-edit' }, h('h4', {}, label), h('p', { class: 'hint' }, hint), F.rows(sc[k] ??= [], [{ key: 'name', label: '短い名前' }, { key: 'text', label: '起きること', wide: true }], `theme/${k}`, { addLabel: `${label}を足す`, onStructure: desk.changed })))]),
     group('npcs', '人物と魔物', sc.npcs, null, sc.npcs.map((n, i) => card('npcs', i, n.name, () => npcText(n), () => npcFields(n, i)))),
     group('locations', '場所', sc.locations, null, sc.locations.map((l, i) => card('locations', i, l.name, () => placeText(sc, l, { npc, loc }), () => placeFields(l, i)))),
     group('flags', '事実の印', flags, '閉じた門が開いた、のような、道や仕掛けに関わる事実の印です。', desk.part('flags', '印の一覧', () => h('ul', { class: 'plain' }, flags.map((f) => h('li', {}, f.description || '（説明なし）', f.eventOnly ? h('span', { class: 'meta' }, '　決まった出来事でだけ変わります') : null))), () => flags.map((f, i) => F.text(f, 'description', `印 ${i + 1}`, `flags/${i}`)), { tag: 'h4' })),

@@ -3,7 +3,7 @@
 import { sanitizeAdjudication, resolveAction, runEvents, endTurn, applyNarrationEffects, rerollFrom, isParty, hasHostile, setActor, release, meet, aimedAt } from '../../engine/resolve.mjs';
 import { sanitizeSteps, whyStop, paidFor, squeeze, resolveNext, joinResults, addResult, stepsOf, stepName } from '../../engine/steps.mjs';
 import { rerollChoices } from '../../engine/powers.mjs';
-import { passOffer, ROLLED } from '../../engine/improv.mjs';
+import { passOffer, keepStory, ROLLED } from '../../engine/improv.mjs';
 import { buildAdjudicationPrompt, buildNarrationPrompt, buildOpeningPrompt, buildEndingPrompt, splitNarration, splitOpening, splitEnding, parseEffects, resultLines, buildSummaryPrompt, OUTCOME } from './prompts.mjs';
 import { outcomeOf, changesAfter, firstMet, veil } from './outcome.mjs';
 
@@ -162,7 +162,7 @@ export async function playTurn({ rules, data, gm, s, log, text, signal, askRerol
     // 出来事の文はGMへの説明なので、そのまま見せない。頼み直すか、次の行動の描写へ回す
     s.pendingGmTexts = gmTexts;
     s.untold = { i: log.length, text, adj, gmTexts, ...(old ? { old } : {}), res: brief(res), ...who };
-  } else eff = settle(rules, s, res, told.effects, adj);
+  } else eff = settle(rules, s, res, told, adj);
 
   if (!told.error && s.offstage) s.offstage = s.offstage.filter((x) => !shown.has(x)); // 描写に出したので、もう控えておかなくてよい
 
@@ -208,15 +208,17 @@ async function tell({ rules, data, gm, s, log, text, adj, res, gmTexts, old = 0,
       tier: 'default', signal,
       onText: ({ text: t }) => { heard = splitNarration(t).narration; onProgress({ narration: heard }); },
     });
-    const { narration, effectsText } = splitNarration(full);
-    return { narration, effects: parseEffects(effectsText) };
+    const { narration, effectsText, story } = splitNarration(full);
+    return { narration, effects: parseEffects(effectsText), story };
   } catch (e) {
     return { narration: heard, effects: [], error: e.message };
   }
 }
 
 /** 描写の効果を検証して適用し、それで起きた出来事を次の描写へ回す。 */
-function settle(rules, s, res, effects, adj) {
+function settle(rules, s, res, { effects, story }, adj) {
+  const hidden = isParty(s) && adj.visibility === 'actor';
+  if (!hidden) keepStory(s, story); // ひそかな行動のことは、みんなの最後の場面に出るので、残さない
   const steps = res.steps ?? [{ adj, res }];
   const earned = steps.some(won);
   const passed = res.moved ? [res.from, ...steps.map((x) => x.res.moved)] : [];
@@ -224,7 +226,7 @@ function settle(rules, s, res, effects, adj) {
   const night = steps.findLastIndex((x) => x.adj.rest?.kind === 'night' && x.res.outcome === 'success');
   const since = steps.slice(night + 1).map((x) => x.res.moved).filter(Boolean);
   const saw = night < 0 ? passed : since.length ? [passed.slice(0, night + 2).findLast(Boolean), ...since] : [];
-  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects, passed, { secret: isParty(s) && adj.visibility === 'actor', earned, saw, beaten: steps.filter(won).flatMap((x) => aimedAt(x.adj)) })
+  const eff = s.status === 'active' && !res.rewound ? applyNarrationEffects(rules, s, effects, passed, { secret: hidden, earned, saw, beaten: steps.filter(won).flatMap((x) => aimedAt(x.adj)) })
     : { applied: [], dropped: effects.map((x) => ({ effect: x, why: res.rewound ? '時が巻き戻った' : 'PCが倒れている' })) };
   const last = res.steps?.at(-1).res ?? res; // 結論と判定の記録は、段ごとの結果から作る
   const after = { ...last, moved: null, defeated: eff.applied.filter((x) => x.dead).map((x) => x.npcLeaves), tamed: [] };
@@ -248,7 +250,7 @@ export async function tellAgain({ rules, data, gm, s, log, signal, onProgress = 
   if (told.error) throw { message: told.error };
   delete s.untold;
   s.pendingGmTexts = (s.pendingGmTexts ?? []).slice(gmTexts.length); // 渡した出来事だけを片づける。届かなかったあとに起きた分は、次の描写へ残す
-  const eff = settle(rules, s, res, told.effects, adj);
+  const eff = settle(rules, s, res, told, adj);
   const { untold: _u, meets: _m, ...entry } = log[i];
   ownClues(s, was, eff.applied.map((x) => x.revealClue).filter(Boolean), entry.visibility === 'actor' ? pid : null);
   const more = veil(s, [...log.slice(0, i + 1), { narration: told.narration }], pid)(changesAfter(rules, was, s, eff));
@@ -278,6 +280,7 @@ export async function tellOpening({ rules, data, gm, s, log, signal, onProgress 
   const { narration, note, effects } = splitOpening(full);
   if (!narration) throw { message: '返ってきた文を読み取れませんでした。' };
   applyNarrationEffects(rules, s, effects);
+  keepStory(s, note?.story);
   const line = (x, n) => (typeof x === 'string' && x.trim() ? x.replace(/\s+/g, ' ').trim().slice(0, n) : null);
   const ties = isParty(s) ? Object.entries(note?.tie ?? {}).filter(([id]) => s.pcs[id]).map(([id, x]) => [s.pcs[id].name || '名前なし', line(x, 300)]).filter(([, x]) => x).map(([who, x]) => `${who}：${x}`).join('　') : line(note?.tie, 400);
   const foe = note?.foe && typeof note.foe === 'object' ? Object.fromEntries(['name', 'did', 'wants', 'next'].map((k) => [k, line(note.foe[k], 200)]).filter(([, v]) => v)) : {};

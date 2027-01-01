@@ -62,6 +62,8 @@ export function scenarioChanges(a, b, names) {
   const open = (s) => ({ title: s.title, summary: s.summary, introduction: s.start?.introduction, time: s.start?.time, players: s.players ? `${s.players.min}〜${s.players.max}人` : '', fight: names.fight(s.pvp?.mode) });
   texts(out, 'basic', [['title', '題名'], ['summary', '紹介'], ['introduction', '導入'], ['time', '始まりの時刻'], ['players', '遊べる人数'], ['fight', '参加者どうしの争い']], open(a), open(b));
   texts(out, 'gm', [['background', '背景で起きたこと'], ['gmGuide', '描き方の控え']], a, b, true);
+  texts(out, 'theme', [['theme', 'テーマ']], a, b, true);
+  for (const [k, label] of [['beats', '節目の案'], ['finales', 'ラストの案']]) rows(out, `theme/${k}`, label, a[k], b[k], { hidden: true, text: (x) => line(x.text) });
   const found = (x) => (x.discover ? `（${names.skill(x.discover.skill)}）` : '');
   rows(out, 'locations', '場所', a.locations, b.locations, { hidden: true, text: (l) => line(l.public, l.secret && `秘密：${l.secret}`, ...listOf(l.clues).map((c) => `手がかり：${c.text}${found(c)}`), ...listOf(l.hazards).map((z) => `危険：${z.text}`)) });
   rows(out, 'npcs', '人物', a.npcs, b.npcs, { hidden: true, text: (n) => line(n.stranger && `名乗る前の呼び方：${n.stranger}`, n.public, n.ties && `人との関係：${n.ties}`, n.secret && `秘密：${n.secret}`, n.motivation && `動機：${n.motivation}`, n.face && `顔の絵：${names.face(n.face)}`, `はじめの態度：${names.attitude(n.attitude)}`) });
@@ -73,6 +75,6 @@ export function scenarioChanges(a, b, names) {
   more(gear(b).length ? 'rules' : null, 'この話だけの品物', gear);
   more(listOf(b.flags).length ? 'flags' : null, '事実の印', (s) => listOf(s.flags));
   more('basic', '始まりの場所と、参加者どうしが争える場所', (s) => [s.start?.locationId, listOf(s.pvp?.zones), !!s.pvp?.nonLethal]);
-  more(null, 'そのほかの仕組み', ({ title: _t, summary: _s, start: _st, players: _p, background: _b, gmGuide: _g, locations: _l, npcs: _n, events: _e, endings: _en, flags: _f, pvp: _pv, ruleExtensions: r, version: _v, authors: _a, formatVersion: _fv, rulesVersion: _rv, ...x }) => [Object.entries(x).sort(), listOf(r?.skills), listOf(r?.traits)]);
+  more(null, 'そのほかの仕組み', ({ title: _t, summary: _s, start: _st, players: _p, background: _b, theme: _th, beats: _be, finales: _fi, gmGuide: _g, locations: _l, npcs: _n, events: _e, endings: _en, flags: _f, pvp: _pv, ruleExtensions: r, version: _v, authors: _a, formatVersion: _fv, rulesVersion: _rv, ...x }) => [Object.entries(x).sort(), listOf(r?.skills), listOf(r?.traits)]);
   return out;
 }

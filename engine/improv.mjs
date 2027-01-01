@@ -145,7 +145,7 @@ function draftPlace(s, raw, from, canGo) {
     place: {
       id, name, made: true, public: text(raw.public, 300), secret: text(raw.secret, 300) || null, ...(scene ? { background: scene } : {}), npcs: [],
       clues: [raw.clues ?? []].flat().map((x) => text(x?.text ?? x, 160)).filter(Boolean).slice(0, 2).map((t, i) => ({ id: `${id}_c${i + 1}`, text: t, made: true })),
-      exits: [{ to: from, label: text(raw.back, 30) || `${placeOf(s, from)?.name ?? '前の場所'}へ戻る`, made: true }, ...near.map((to) => ({ to, label: `${placeOf(s, to).name}へ`, made: true }))],
+      exits: [...near.map((to) => ({ to, label: `${placeOf(s, to).name}へ`, made: true })), { to: from, label: text(raw.back, 30) || `${placeOf(s, from)?.name ?? '前の場所'}へ戻る`, made: true, back: true }],
     },
     label: text(raw.label, 30) || `${name}へ`,
   };
@@ -473,6 +473,15 @@ export function applyImprov(rules, s, e, turn, { to = s.pc, calm = true, busy = 
     return { applied: { offerEnding: title } };
   }
   return { why: '使えない効果' };
+}
+
+/** 描写の前にGMが書いた、話全体の見通しを手帳に控える。次の番と、最後の場面で使う。 */
+export function keepStory(s, note) {
+  if (!note || typeof note !== 'object') return;
+  const line = (x, n) => text(typeof x === 'string' ? x : null, n);
+  const story = { about: line(note.about, 160), act: line(note.act, 12), peak: line(note.peak, 220), seeds: Array.isArray(note.seeds) ? note.seeds.map((x) => line(x, 60)).filter(Boolean).slice(0, 6) : null };
+  const said = Object.fromEntries(Object.entries(story).filter(([, v]) => v));
+  if (Object.keys(said).length) s.plan = { ...(s.plan ?? {}), story: { ...(s.plan?.story ?? {}), ...said } };
 }
 
 /** PCがいま目指していること。卓では、その人の分だけ。 */
