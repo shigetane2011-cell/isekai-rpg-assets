@@ -77,6 +77,8 @@
 .row-edit > .btn { justify-self: end; }
 .incident-body .row-edit { background: var(--sheet); }
 .sub-fields { border: 1px solid var(--line); border-radius: 10px; padding: 8px 16px 16px; margin: 0; display: grid; gap: 12px; }
+.voices { margin: 0 0 14px; }
+.voices summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
 .sub-fields legend { font-weight: 700; font-size: 15px; padding: 0 6px; }
 
 .money-field { display: grid; gap: 6px; }

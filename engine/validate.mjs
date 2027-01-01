@@ -1,5 +1,6 @@
 // ルールデータ・ワールド・シナリオの整合性の点検。ブラウザ（世界とシナリオを作る画面）と Node（tools/validate.mjs）の両方で使う。
 import { MAX_INCIDENTS, incidentsOf, checkIncidents } from './incident.mjs';
+import { CREED, VOICE } from './cast.mjs';
 import { parseDice } from './dice.mjs';
 import { looksModern } from './fate.mjs';
 import { buildRules, validateCharacter } from './points.mjs';
@@ -527,6 +528,11 @@ export function checkScenario(ctx, scenario, world) {
     if (n.attitude && !ATTITUDES.includes(n.attitude)) bad(`${at}/attitude`, `${who}の、はじめの態度の書き方が読めません`, `${w}: 態度 "${n.attitude}" が不正`);
     if (n.stranger !== undefined && (typeof n.stranger !== 'string' || !n.stranger.trim() || n.stranger.length > 30)) bad(`${at}/stranger`, `${who}の、名乗る前の呼び方が長すぎるか空です（30字まで）`, `${w}: stranger は1〜30字の文`);
     if (n.ties !== undefined && typeof n.ties !== 'string') bad(`${at}/ties`, `${who}の、ほかの人との関係の書き方が読めません`, `${w}: ties（ほかの人との関係）は文`);
+    for (const [k, label] of [['part', '役どころ'], ['past', 'これまで']]) if (n[k] !== undefined && typeof n[k] !== 'string') bad(`${at}/${k}`, `${who}の、${label}の書き方が読めません`, `${w}: ${k}（${label}）は文`);
+    for (const [k, label, fields] of [['creed', '行動原理', CREED], ['voice', '口調', VOICE]]) {
+      const x = n[k];
+      if (x !== undefined && (!x || typeof x !== 'object' || Array.isArray(x) || fields.some(([f]) => x[f] !== undefined && typeof x[f] !== 'string') || (x.lines !== undefined && !listed(x.lines, 'string')))) bad(at, `${who}の、${label}の書き方が読めません`, `${w}: ${k}（${label}）は { ${fields.map(([f]) => f).join(', ')}${k === 'voice' ? ', lines: 文の列' : ''} }`);
+    }
     if (n.stays !== undefined && typeof n.stays !== 'boolean') bad(at, `${who}が、その場所を離れないかどうかの書き方が読めません`, `${w}: stays は true / false`);
     if (n.face && !ctx.faceIds?.has(n.face)) bad(`${at}/face`, `${who}の顔の絵が見つかりません`, `${w}: 顔 "${n.face}" が data/backgrounds.json の faces にない`);
     if (n.follow && !condFlags(n.follow).length) bad(at, `${who}が一行について歩く条件が書かれていません`, `${w}: follow（一行について歩く条件）にフラグがない`);

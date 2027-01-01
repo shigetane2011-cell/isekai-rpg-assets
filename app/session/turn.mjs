@@ -4,6 +4,7 @@ import { sanitizeAdjudication, resolveAction, runEvents, endTurn, applyNarration
 import { sanitizeSteps, whyStop, paidFor, squeeze, resolveNext, joinResults, addResult, stepsOf, stepName } from '../../engine/steps.mjs';
 import { rerollChoices } from '../../engine/powers.mjs';
 import { passOffer, keepStory, ROLLED } from '../../engine/improv.mjs';
+import { tidyCast } from '../../engine/cast.mjs';
 import { buildAdjudicationPrompt, buildNarrationPrompt, buildOpeningPrompt, buildEndingPrompt, splitNarration, splitOpening, splitEnding, parseEffects, resultLines, buildSummaryPrompt, OUTCOME } from './prompts.mjs';
 import { outcomeOf, changesAfter, firstMet, veil } from './outcome.mjs';
 
@@ -284,7 +285,9 @@ export async function tellOpening({ rules, data, gm, s, log, signal, onProgress 
   const line = (x, n) => (typeof x === 'string' && x.trim() ? x.replace(/\s+/g, ' ').trim().slice(0, n) : null);
   const ties = isParty(s) ? Object.entries(note?.tie ?? {}).filter(([id]) => s.pcs[id]).map(([id, x]) => [s.pcs[id].name || '名前なし', line(x, 300)]).filter(([, x]) => x).map(([who, x]) => `${who}：${x}`).join('　') : line(note?.tie, 400);
   const foe = note?.foe && typeof note.foe === 'object' ? Object.fromEntries(['name', 'did', 'wants', 'next'].map((k) => [k, line(note.foe[k], 200)]).filter(([, v]) => v)) : {};
-  s.bond = { ...(ties ? { tie: ties } : {}), ...(Object.keys(foe).length ? { foe } : {}), ...(line(note?.stake, 200) ? { stake: line(note.stake, 200) } : {}) };
+  // 主人公のゆかりの人。まだ出てこなくても、だれなのか、どう話すかを、ここで決めておく
+  const kin = (Array.isArray(note?.kin) ? note.kin : []).filter((k) => line(k?.name, 24)).map((k) => ({ name: line(k.name, 24), ...Object.fromEntries(Object.entries(tidyCast({ part: k.part, creed: k.creed, voice: k.voice })).filter(([, v]) => v !== undefined)) })).filter((k) => k.creed || k.voice).slice(0, isParty(s) ? 4 : 2);
+  s.bond = { ...(ties ? { tie: ties } : {}), ...(Object.keys(foe).length ? { foe } : {}), ...(line(note?.stake, 200) ? { stake: line(note.stake, 200) } : {}), ...(kin.length ? { kin } : {}) };
   s.before = before;
   s.scenario.start = { ...s.scenario.start, introduction: narration }; // このあとGMに渡す「始まりの状況」は、本当に起きたほうにする
   const { waiting: _w, ...entry } = log[i];

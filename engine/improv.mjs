@@ -3,6 +3,7 @@
 // GMが決めるのは名前と中身だけで、id・強さの数値・上限はここで決める。足した物は、用意してあった物と同じように扱われる（移動・判定・記録・画面の処理は変わらない）。
 // 画面にも保存先にも触れない。
 import { findGear, gain } from './gear.mjs';
+import { tidyCast } from './cast.mjs';
 import { evalCond } from './cond.mjs';
 import { looksModern } from './fate.mjs';
 import { passNight, renewGmUses } from './powers.mjs';
@@ -115,10 +116,13 @@ function draftPerson(s, x, id, along = []) {
   const level = strong ? 'strong' : ['weak', 'crowd'].includes(raw.strength) ? raw.strength : 'normal';
   const { skill, damage, ...body } = STRENGTH[level];
   const stranger = raw.role === true ? '' : text(raw.stranger, 24); // 呼び名だけの人に、名乗る前の呼び名は要らない
+  const kin = (s.bond?.kin ?? []).find((k) => same(k.name, name)); // 始まりのときに決めておいた、主人公のゆかりの人
+  const cast = tidyCast(Object.fromEntries(['part', 'past', 'creed', 'voice'].map((k) => [k, kin?.[k] ?? raw[k]])));
   return {
     def: {
       id, name, kind: monster ? 'monster' : 'npc', made: strong ? 'strong' : true, ...(stranger && !same(stranger, name) ? { stranger } : {}), ...(raw.role === true ? { role: true } : {}),
       public: text(raw.public, 200) || name, secret: text(raw.secret, 240) || null, motivation: text(raw.motivation, 160) || null,
+      ...Object.fromEntries(Object.entries(cast).filter(([, v]) => v !== undefined)),
       knows: [raw.knows ?? []].flat().map((x) => text(x, 160)).filter(Boolean).slice(0, 4),
       attitude: ATTITUDES.includes(raw.attitude) ? raw.attitude : 'neutral',
       statblock: { ...body, attacks: [{ name: text(raw.attack, 16) || (monster ? '体当たり' : '拳'), skill, damage, reach: ['engaged'] }], skills: {}, tags: monster ? ['animal'] : ['human'] },

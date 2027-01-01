@@ -1,6 +1,7 @@
 // AIに手直ししてもらった前後の違い。何がどう変わったかを、画面の欄ごとに並べる。
 //   1件: { at, label, kind: 'add' | 'edit' | 'cut', before, after, hidden }   at は変わった場所（点検と同じ書き方）、hidden は参加者の見え方では伏せるもの
 import { incidentsOf } from '../../engine/incident.mjs';
+import { creedText, voiceText } from '../../engine/cast.mjs';
 import { coins } from '../../engine/gear.mjs';
 
 const listOf = (v) => (Array.isArray(v) ? v : []);
@@ -66,7 +67,7 @@ export function scenarioChanges(a, b, names) {
   for (const [k, label] of [['beats', '節目の案'], ['finales', 'ラストの案']]) rows(out, `theme/${k}`, label, a[k], b[k], { hidden: true, text: (x) => line(x.text) });
   const found = (x) => (x.discover ? `（${names.skill(x.discover.skill)}）` : '');
   rows(out, 'locations', '場所', a.locations, b.locations, { hidden: true, text: (l) => line(l.public, l.secret && `秘密：${l.secret}`, ...listOf(l.clues).map((c) => `手がかり：${c.text}${found(c)}`), ...listOf(l.hazards).map((z) => `危険：${z.text}`)) });
-  rows(out, 'npcs', '人物', a.npcs, b.npcs, { hidden: true, text: (n) => line(n.stranger && `名乗る前の呼び方：${n.stranger}`, n.public, n.ties && `人との関係：${n.ties}`, n.secret && `秘密：${n.secret}`, n.motivation && `動機：${n.motivation}`, n.face && `顔の絵：${names.face(n.face)}`, `はじめの態度：${names.attitude(n.attitude)}`) });
+  rows(out, 'npcs', '人物', a.npcs, b.npcs, { hidden: true, text: (n) => line(n.stranger && `名乗る前の呼び方：${n.stranger}`, n.public, n.ties && `人との関係：${n.ties}`, n.secret && `秘密：${n.secret}`, n.motivation && `動機：${n.motivation}`, n.part && `役どころ：${n.part}`, n.past && `これまで：${n.past}`, creedText(n) && `行動原理：${creedText(n)}`, voiceText(n) && `口調：${voiceText(n)}`, n.face && `顔の絵：${names.face(n.face)}`, `はじめの態度：${names.attitude(n.attitude)}`) });
   rows(out, 'events', '仕掛け', a.events, b.events, { hidden: true, name: (e) => line(e.gmText).slice(0, 16), text: (e) => line(e.gmText) });
   rows(out, 'endings', '前の形の結末', a.endings, b.endings, { hidden: true, name: (e) => e.title, text: (e) => line(e.text) });
   // 中身を並べるほどではない分。欄のないもの（at が null）には、「その場所へ」を出さない

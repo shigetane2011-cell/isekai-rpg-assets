@@ -1,9 +1,11 @@
 // 冒険の記録。終わった冒険の出来事・人との関係・足どり・残った約束をキャラクターに残し、次の冒険のGMへ渡す。
 // 記録には、PCが知り得たことだけを書く（GMだけの情報は入れない）。ブラウザ・Node 両対応の純粋なES module。
 
+import { voiceText } from './cast.mjs';
+
 const RELATION = { hostile: '敵対している', unfriendly: '冷たい', neutral: '顔見知り', favorable: '好意的', friendly: '友好的' };
 /** 文の長さと数の上限。登録票の手直しにも、AIの返答にも同じものを使う。 */
-export const LIMIT = { summary: 700, place: 80, relation: 40, change: 160, line: 160, people: 14, lines: 8, route: 20 };
+export const LIMIT = { summary: 700, place: 80, relation: 40, change: 160, line: 160, people: 14, lines: 8, route: 20, voice: 110 };
 /** 冒険に持っていく記録と、登録票に残す記録の大きさの上限（JSONの文字数）。1つの保存データの上限（256KiB）を超えないため。 */
 const ROOM = { carry: 24000, sheet: 40000 };
 
@@ -150,7 +152,7 @@ export function metPeople(s, log, me = null) {
     const rt = npcs[def.id];
     const tamer = rt.tamed ? (s.members ? s.pcs[rt.tamer]?.name : s.pc?.name) || '仲間' : null;
     return {
-      name: def.name, kind: def.kind, from: def.attitude ?? 'neutral', to: rt.attitude, tamed: !!tamer,
+      name: def.name, kind: def.kind, voice: cut(voiceText(def, true), LIMIT.voice), from: def.attitude ?? 'neutral', to: rt.attitude, tamed: !!tamer,
       relation: tamer ? `${tamer}の配下` : rt.status === 'defeated' && rt.attitude === 'hostile' ? '敵だった' : RELATION[rt.attitude] ?? rt.attitude,
       state: rt.dead ? '死んだ' : rt.unseen ? '' : { defeated: '倒れた', gone: '去っていった' }[rt.status] ?? '', // unseen は、PCの見ていない所で動いた印
     };
@@ -183,7 +185,7 @@ export function draftRecord(s, log, { sid, me = null, at, ch = null }) {
     const old = before.get(p.name);
     // 態度が変わっていなければ、前からの関係（命の恩人など）のほうが確かなので、そのまま引き継ぐ
     const relation = old?.relation && p.from === p.to && !p.tamed ? old.relation : p.relation;
-    return { name: p.name, relation, change: p.state, ...(p.state || p.tamed ? { fixed: true } : {}) };
+    return { name: p.name, relation, change: p.state, ...(p.voice || old?.voice ? { voice: p.voice || old.voice } : {}), ...(p.state || p.tamed ? { fixed: true } : {}) };
   });
   const mates = s.members ? matesOf(s, me).map((id) => ({ name: s.pcs[id].name || '名前なし', relation: before.get(s.pcs[id].name)?.relation || '一緒に冒険した仲間', change: '', fixed: true })) : [];
   const parted = !!me && s.left?.[me] !== undefined;
@@ -208,7 +210,8 @@ export function cleanRecord(raw, base, strict = false) {
   const read = (p) => (typeof p === 'string' ? readPeople(p)[0] : p);
   const people = Array.isArray(raw?.people) ? raw.people.map(read).map((p) => ({ name: cut(p?.name, 40), relation: cut(p?.relation, LIMIT.relation), change: cut(p?.change, LIMIT.change) })).filter((p) => p.name) : null;
   const seen = new Set();
-  const own = people?.filter((p) => !seen.has(p.name) && seen.add(p.name));
+  const voices = new Map((base.people ?? []).filter((p) => p.voice).map((p) => [p.name, p.voice])); // 話し方は、AIにも手直しの欄にも書かせず、冒険のときのものを持ち越す
+  const own = people?.filter((p) => !seen.has(p.name) && seen.add(p.name)).map((p) => (voices.has(p.name) ? { ...p, voice: voices.get(p.name) } : p));
   // 倒れた人・仲間・配下は、AIが書き忘れても残す
   const kept = strict ? [] : (base.people ?? []).filter((p) => p.fixed && !seen.has(p.name));
   const secrets = Array.isArray(raw?.secrets) ? lines(raw.secrets) : base.secrets;
@@ -259,7 +262,7 @@ function settled(r, texts) {
 
 /** 古い記録を短くする段階。後ろの段階ほど短い。 */
 const FOLDS = [
-  (r) => ({ ...r, summary: tail(r.summary, 220), route: undefined, gains: undefined, closed: undefined, people: r.people?.map(({ name, relation, change }) => ({ name, relation, ...(change ? { change: cut(change, 50) } : {}) })) }),
+  (r) => ({ ...r, summary: tail(r.summary, 220), route: undefined, gains: undefined, closed: undefined, people: r.people?.map(({ name, relation, change, voice }) => ({ name, relation, ...(change ? { change: cut(change, 50) } : {}), ...(voice ? { voice } : {}) })) }),
   (r) => ({ ...r, summary: tail(r.summary, 90), route: undefined, gains: undefined, closed: undefined, people: r.people?.slice(0, 6).map(({ name, relation }) => ({ name, relation })), threads: r.threads?.slice(0, 3), facts: r.facts?.slice(0, 3) }),
 ];
 /** 全体が room 文字に収まるまで、古いものから短くする。それでも収まらなければ、古いものから落とす。

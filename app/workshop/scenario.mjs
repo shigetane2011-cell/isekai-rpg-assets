@@ -6,6 +6,7 @@ import { createGm } from '../adapters/gm.mjs';
 import { checkRuleData, checkScenario } from '../../engine/validate.mjs';
 import { rulesFor } from '../../engine/resolve.mjs';
 import { pastOf } from '../../engine/chronicle.mjs';
+import { CREED, LINES, VOICE, castLacks, tidyCast } from '../../engine/cast.mjs';
 import { faceImg } from '../art.mjs';
 import { MAX_INCIDENTS, incidentsOf, incidentIdsOf, withIncidents } from '../../engine/incident.mjs';
 import { getWorld, listScenarios, getScenario, stripMeta, backgrounds as loadBackgrounds } from '../catalog.mjs';
@@ -224,6 +225,7 @@ function adopt({ sequel: _s, pitches: _p, pick: _k, ...raw } = {}, worldId) {
     n.name ??= n.stranger;
     if (!n.name) delete n.name;
     for (const k of ['knows', 'inventory']) list(n, k, str);
+    tidyCast(n);
     list(n.statblock, 'attacks', obj);
   }
   return {
@@ -238,7 +240,7 @@ function unsaid(raw, next, old) {
   const kept = Object.fromEntries(['flags', 'events', 'endings', 'background', 'theme', 'beats', 'finales', 'gmGuide', 'ruleExtensions'].filter(lost).map((k) => [k, old[k]]));
   const npcs = next.npcs.map((n) => {
     const [was, said] = [old.npcs?.find((x) => x.id === n.id), raw.npcs.find((x) => x?.id === n.id)];
-    return was ? { ...n, ...Object.fromEntries(['ties', 'motivation', 'secret', 'stranger', 'knows'].filter((k) => said?.[k] === undefined && was[k] !== undefined).map((k) => [k, was[k]])) } : n;
+    return was ? { ...n, ...Object.fromEntries(['ties', 'motivation', 'secret', 'stranger', 'knows', 'part', 'past', 'creed', 'voice'].filter((k) => said?.[k] === undefined && was[k] !== undefined).map((k) => [k, was[k]])) } : n;
   });
   return { ...next, ...kept, npcs };
 }
@@ -487,7 +489,7 @@ function inner(sc, fixed) {
     desk.part('theme', 'テーマと、節目・ラストの案', () => [readText('テーマ', sc.theme || 'まだ書かれていません。GMが、背景で起きたことから読みとります。'), ...HANDS.map(([k, label]) => (sc[k]?.length ? h('div', { class: 'read' }, h('h4', {}, label), readCards(sc[k].map((x) => ({ name: x.name, lines: [x.text] })))) : null))],
       () => [F.maybe(sc, 'theme', 'テーマ（なくてもよい）', 'theme', { rows: 3, max: 1000, hint: 'この話が、何についての話か。世の中の矛盾、生きることの難しさ、悪いやつをこらしめる痛快さ、など。' }),
         HANDS.map(([k, label, hint]) => h('div', { class: 'hand-edit' }, h('h4', {}, label), h('p', { class: 'hint' }, hint), F.rows(sc[k] ??= [], [{ key: 'name', label: '短い名前' }, { key: 'text', label: '起きること', wide: true }], `theme/${k}`, { addLabel: `${label}を足す`, onStructure: desk.changed })))]),
-    group('npcs', '人物と魔物', sc.npcs, null, sc.npcs.map((n, i) => card('npcs', i, n.name, () => npcText(n), () => npcFields(n, i)))),
+    group('npcs', '人物と魔物', sc.npcs, '役どころ・これまで・行動原理・口調を、始める前に決めておきます。GMは、用意のない場面でも、この控えのとおりに動かし、話させます。', [voices(sc), ...sc.npcs.map((n, i) => card('npcs', i, n.name, () => npcText(n), () => npcFields(n, i)))]),
     group('locations', '場所', sc.locations, null, sc.locations.map((l, i) => card('locations', i, l.name, () => placeText(sc, l, { npc, loc }), () => placeFields(l, i)))),
     group('flags', '事実の印', flags, '閉じた門が開いた、のような、道や仕掛けに関わる事実の印です。', desk.part('flags', '印の一覧', () => h('ul', { class: 'plain' }, flags.map((f) => h('li', {}, f.description || '（説明なし）', f.eventOnly ? h('span', { class: 'meta' }, '　決まった出来事でだけ変わります') : null))), () => flags.map((f, i) => F.text(f, 'description', `印 ${i + 1}`, `flags/${i}`)), { tag: 'h4' })),
     group('events', '仕掛け', events, 'こうなったら、こうなる、と決まっていることです。', events.map((e, i) => card('events', i, whenText(sc, e, { npc, loc }), () => h('p', {}, e.gmText), () => F.area(e, 'gmText', '起きること（GMが描写の材料にする文）', `events/${i}`)))),
@@ -497,6 +499,13 @@ function inner(sc, fixed) {
       label: 'シナリオのデータを直接書き換える（上級者向け）',
       onApply: fixed ? null : (obj) => { d.item.data = keep(adopt(obj, sc.worldId), { ...sc, incidents: obj.incidents }); desk.changed(); },
     }));
+}
+
+/** 話し方の見くらべ。並べて読むと、似ている二人に気づける。 */
+function voices(sc) {
+  const who = sc.npcs.filter((n) => n.voice);
+  return who.length > 1 ? h('details', { class: 'voices' }, h('summary', {}, '話し方を見くらべる'),
+    readCards(who.map((n) => ({ name: n.name, lines: [[n.voice.me && `「${n.voice.me}」`, n.voice.how].filter(Boolean).join('　'), ...(n.voice.lines ?? []).slice(0, 1).map((x) => `「${x}」`)] })))) : null;
 }
 
 const whenText = (sc, e, { npc, loc }) => {
@@ -541,9 +550,37 @@ const npcText = (n) => {
   const sb = n.statblock;
   return [
     h('p', { class: 'meta' }, [n.kind === 'monster' ? '魔物' : '人物', `はじめの態度：${attitude(n.attitude)}`, sb ? `HP${sb.hp}・回避${sb.dodge}${sb.dr ? `・防護点${sb.dr}` : ''}` : null, sb?.attacks?.length ? sb.attacks.map((a) => `${a.name}（命中${a.skill}・ダメージ${a.damage}）`).join('、') : null].filter(Boolean).join(' ／ ')),
-    faceImg(n), n.public ? h('p', {}, n.public) : null, readText('名乗る前の呼び方', n.stranger), readText('ほかの人との関係', n.ties), readText('動機', n.motivation), readText('秘密', n.secret), readText('知っていること', [n.knows ?? []].flat().join('／')), n.stays ? h('p', { class: 'meta' }, 'この場所を離れません。') : null,
+    faceImg(n), n.public ? h('p', {}, n.public) : null,
+    readText('役どころ', n.part), readText('これまで', n.past),
+    n.creed ? h('div', { class: 'read' }, h('h4', {}, '行動原理'), h('ul', { class: 'plain' }, CREED.filter(([k]) => n.creed[k]).map(([k, label]) => h('li', {}, h('span', { class: 'meta' }, `${label}　`), n.creed[k])))) : null,
+    n.voice ? h('div', { class: 'read' }, h('h4', {}, '口調'), h('ul', { class: 'plain' }, VOICE.filter(([k]) => n.voice[k]).map(([k, label]) => h('li', {}, h('span', { class: 'meta' }, `${label}　`), n.voice[k])), (n.voice.lines ?? []).map((x) => h('li', {}, `「${x}」`)))) : null,
+    castLacks(n).length ? h('p', { class: 'hint' }, `${castLacks(n).join('・')}が、まだありません。ないところは、冒険の中でGMが考えます。`) : null,
+    readText('名乗る前の呼び方', n.stranger), readText('ほかの人との関係', n.ties), readText('動機', n.motivation), readText('秘密', n.secret), readText('知っていること', [n.knows ?? []].flat().join('／')), n.stays ? h('p', { class: 'meta' }, 'この場所を離れません。') : null,
   ];
 };
+/** 行動原理と口調の欄。空にした欄は消し、全部が空なら、まとめごと消す。 */
+function castFields(n, at) {
+  const inner = (key, fields, hints) => {
+    const x = n[key] ?? {};
+    const sync = () => { if (Object.keys(x).length) n[key] = x; else delete n[key]; };
+    const box = h('fieldset', { class: 'sub-fields' }, h('legend', {}, key === 'creed' ? '行動原理' : '口調'), fields.map(([k, label, max]) => F.maybe(x, k, label, `${at}/${key}`, { rows: k === 'me' ? 0 : 2, max, placeholder: hints[k] })));
+    if (key === 'voice') {
+      const id = `sf-${`${at}/voice/lines`.replaceAll('/', '-')}`;
+      const ta = h('textarea', { id, rows: 3, maxlength: 400, placeholder: 'ふだんの一言\n追いつめられたときの一言\n気を許した相手への一言' });
+      ta.value = (x.lines ?? []).join('\n');
+      ta.addEventListener('input', () => { const lines = ta.value.split('\n').map((y) => y.trim()).filter(Boolean).slice(0, LINES); if (lines.length) x.lines = lines; else delete x.lines; });
+      box.append(h('div', { class: 'field' }, h('label', { for: id }, `台詞の例（1行に1つ、${LINES}つまで）`), ta));
+    }
+    box.addEventListener('input', () => { sync(); desk.typed(); }); // 欄のほうが先に x を書き換えたあとで、人物に付ける・外す
+    return box;
+  };
+  return [
+    F.maybe(n, 'part', '役どころ（この話で何をする人か）', at, { rows: 2, max: 160, placeholder: '例：味方の顔をして、主人公の手柄を横から売る人' }),
+    F.maybe(n, 'past', 'これまで（いまのこの人を作った出来事）', at, { rows: 3, max: 500, placeholder: '例：十年前、橋を落として逃げ、渡りきれなかった弟を見ていた。それから、先に渡れと言う人を信じない' }),
+    inner('creed', CREED, { rule: '例：金を出した人の言うことだけを聞く。親の頼みでも、ただなら断る', never: '例：約束の紙だけは、燃やさない', crack: '例：子どもに礼を言われたとき' }),
+    inner('voice', VOICE, { me: '例：わたし', you: '例：主人公は「お客さん」、女将は「姐さん」', how: '例：ていねい。結論から短く言い、訳は聞かれるまで言わない。困るとだまる' }),
+  ];
+}
 const npcFields = (n, i) => {
   const at = `npcs/${i}`;
   const shown = h('span', {}, faceImg(n)); // 選んだ顔の見本
@@ -552,6 +589,6 @@ const npcFields = (n, i) => {
     h('div', { class: 'two-col' }, F.text(n, 'name', '名前', at), F.maybe(n, 'stranger', '名乗る前の呼び方（なくてもよい）', at, { max: 30, placeholder: '例：剣を背負った若い男', hint: '名前が出るまで、画面ではこう呼びます。最初から知っている人なら空のまま。' })),
     h('div', { class: 'two-col' }, F.choose(n, 'kind', '人か魔物か', at, withNow([['npc', '人物'], ['monster', '魔物']], n.kind, '選んでください'), (x) => { face.hidden = x.value === 'monster'; return x.value; }), F.choose(n, 'attitude', 'はじめの態度', at, withNow(ATTITUDES, n.attitude ?? 'neutral', '選んでください'))),
     face,
-    F.area(n, 'public', '見た目や評判（参加者に見せる）', at), F.maybe(n, 'ties', 'ほかの人との関係', at, { rows: 2, placeholder: '例：拓真の祖母。関口は毎朝パンを買いに来る客' }), F.area(n, 'motivation', '動機（何がしたいか）', at), F.area(n, 'secret', '秘密', at),
+    F.area(n, 'public', '見た目や評判（参加者に見せる）', at), n.kind === 'monster' ? null : castFields(n, at), F.maybe(n, 'ties', 'ほかの人との関係', at, { rows: 2, placeholder: '例：拓真の祖母。関口は毎朝パンを買いに来る客' }), F.area(n, 'motivation', '動機（何がしたいか）', at), F.area(n, 'secret', '秘密', at),
   ];
 };

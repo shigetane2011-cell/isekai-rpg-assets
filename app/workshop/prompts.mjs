@@ -1,6 +1,6 @@
 // ワールドとシナリオをAIに下書き・手直しさせるプロンプト。返答はJSONオブジェクト1つ。
 import { worldBlock, PLAIN } from '../session/prompts.mjs';
-import { DRAMA, pitches, dealCards } from '../session/drama.mjs';
+import { CAST, DRAMA, pitches, dealCards } from '../session/drama.mjs';
 import { describeDraw } from '../../engine/gacha.mjs';
 
 /** 店で扱う品か、呼び出して使う品。特徴で持つ品（ゆかりの品・呪われた品）は、世界やシナリオには置けない。 */
@@ -111,7 +111,7 @@ const SCENARIO_RULES = (rules, backgrounds, hero) => `## シナリオの書き�
   0. テーマ（theme）：この話が、何についての話か。世の中の矛盾、生きることの難しさ、悪いやつをこらしめる痛快さ、などから一つ選び、この話ではそれがどういう問いになるかを、2〜3文で書く。1〜4は、このテーマがいちばん強く出るように組む。
   1. 背景で起きたこと（background）：冒険が始まる前に、だれが、だれに、何をしたか。人の名前で、起きた順に書く（300〜600字）。変わったしくみの説明は、そのうち2文まで。どれも、もう起きた事実として書く。
   2. 始まりの状況（start.introduction）：PCがいまどこにいて、だれに、何をされているか。
-  3. 人物と敵（npcs）：何がほしいか（motivation）、だれとどういう間柄か（ties）、人に知られたら困ること（secret）、強さ（statblock）。
+  3. 人物と敵（npcs）：どんな役どころで、どう生きてきて、何で動き、どう話す人か（part・past・creed・voice。下の「主要な人物の作り方」）。何がほしいか（motivation）、だれとどういう間柄か（ties）、人に知られたら困ること（secret）、強さ（statblock）。
   4. 位置関係（locations）：人・物・事件が、どこにあって、どうつながっているか。
 - 節目の案（beats）を4〜6つ、ラストの案（finales）を3〜5つ書く。形は [{"name":"短い名前","text":"1〜3文"}]。プレイヤーには見せない。
   - 節目は、話の意味が変わる瞬間にする（信じていた人が売っていた、憎い相手だけが自分の気持ちを分かる、捨てた物が思わぬ人の手にある）。どれも、順番を決めず、PCがどこで何をしていても形を変えて起こせるように、「だれが」「何をする」「それで何の意味が変わるか」で書く。手に入れる物や、行く場所の一覧にしない。うち一つは、PCが事件に背を向けたときに使えるものにする。
@@ -121,7 +121,7 @@ ${PLAIN}
 - summary は、題名の下に出る売り込みの文。2文まで。1文目で、だれが何をされたかを言い切り、2文目で、放っておくとどうなるかを書く。「〜らしい」「〜という」でぼかさない。
 - 導入（200〜350字）で、プレイヤーが続きを遊ぶかどうかが決まる。出し惜しみをせず、この話でいちばん衝撃の強い出来事を、ここに持ってくる。人に話したくなるくらい、ありえないことか、取り返しのつかないことを起こす。PCが巻きこまれたその瞬間から書く。1文目に、PCが出てくる。天気、時刻、町の様子、世界の説明から始めない。だれかがPCに、じかに何かをしている（胸ぐらをつかむ、人違いで礼を言う、血のついた物を持たせて逃げる、借りを返せと迫る）。PCがなぜそこにいるかを一言で書き、何もしなければこのあと何が起きるかが、見えるか、台詞で聞こえるようにする。この世界だけの言葉は1つまでで、見れば分かるように書く。最後は、相手がPCの返事か動きを待っている所で切る。${hero ? '' : 'PCの名前・生まれ・どうやってこの世界に来たかは書かない（だれでも遊べるように）。'}PCのことは「あなた」と書く。PCの台詞と、これからすることは書かない。名乗る前の呼び方（stranger）を書く人は、導入でも名前を出さない。
 - 1人でも遊べるようにし、戦いのほかに、交渉・隠密・知恵・技能でもどうにかなる相手と状況にする。
-- 人物は、魔物も入れて3〜6人。次の3人を必ず入れる（1人が2つを兼ねない）。
+- 人物は、魔物も入れて4〜6人。次の3人を必ず入れる（1人が2つを兼ねない）。
   - 憎まれ役。このシナリオの中で、いちばん得をしている。何をしたかを background に、いまも平気で何をしているかを public に書く。PCにじかに用があり、金か、うまい話か、脅しを持ってくる。
   - 好きになれる人。PCの味方になりうるが、そのせいでもめごとも増える。
   - 裏切った人か、これから裏切る人。だれを、いくらで、何がほしくて売ったか。
@@ -129,9 +129,9 @@ ${PLAIN}
 - 場所（locations）は各場所に public（着いたときに見えるもの。npcs に入れた人のことは書かない。客や行列のような、名前のない人たちは書いてよい）と secret（GMだけが知ること。まだ見えていない物、しくみ、隣や外に何があるか）を書く。どの場所にも、そこにしかない人か物か危険を置き、通り抜けるだけの場所は作らない。出口（exits）は {"to":"場所id","label":"どこへ行くか"} で、行きと帰りの両方に書く。どの場所からも、ほかの場所へ行けるようにする。
 - 手がかりは、しくみの説明ではなく、手に入れたら使えるもの（弱み、うその証拠、金のありか、だれとだれができているか、逃げ道）にする。書き方は {"id":"","text":"分かること","discover":{"skill":"技能id","modifier":数}}。modifier はプラスなら易しく、マイナスなら難しい（ふつうは0）。判定なしで分かるなら discover を null にする。人から聞く話には "npc":"その人のid" も書く（その人がよそへ移っても、いる所で聞ける）。危険（hazards）はその場所に初めて入ったときに1回だけ判定される：{"id":"","text":"何が起きるか","kinds":[...],"check":{"skill":"","modifier":0},"onFail":[{"damage":"1d3","to":"actor","armor":false}]}。kinds は "poison"|"disease"|"mind"|"fear"|"food"|"weather"|"cold"|"magic"|"dark"|"footing"|"fall" から選ぶ。それに強い特徴が効く（dark は暗がりで物が見えない、footing は足場が悪い、fall は高い所から落ちる）。
 - 人物（kind が "npc"）のうち、PCが初めて会う人には "stranger" を書く。名乗る前に画面で使う呼び方で、見た目だけで言い表す（「剣を背負った若い男」「荷車を引く老婆」など。30字まで。名前や正体は書かない）。物語に名前が出たら、画面の呼び方も名前に変わる。PCが前から知っている人（家族、同じ職場の人、だれもが顔を知る人）と魔物には書かない。
-- 人物・魔物は public（見た目や評判）/ ties / motivation / secret / knows（知っていることの列）/ attitude（hostile / unfriendly / neutral / favorable / friendly）を持つ。どの人も、始まりにいる場所の npcs にidを入れる。戦う可能性があるものには statblock を書く：{"hp":数,"dr":数,"speed":数,"dodge":数,"will":数,"per":数,"ht":数,"attacks":[{"name":"","skill":命中の技能値（整数）,"damage":"1d6+1","reach":["engaged"]}],"skills":{"技能id":数},"tags":[]}（reach は、離れて届く攻撃なら "near" や "mid" も入れる。tags は human / animal / undead / machine のような種類）。目安：一般人HP10・回避8、手強い敵HP15〜20・技能値12〜14、とびぬけて強い相手HP20〜30・防護点2〜4（いなくてもよい）。最初から襲ってくる敵は少なくし、威嚇（unfriendly）から始まる相手を多くする。門番や祭壇の主のように、その場所を離れない相手には "stays":true を書く。${faceNote(backgrounds)}
+- 人物・魔物は、part / past / creed / voice のほかに、public（見た目や評判）/ ties / motivation / secret / knows（知っていることの列）/ attitude（hostile / unfriendly / neutral / favorable / friendly）を持つ。どの人も、始まりにいる場所の npcs にidを入れる。戦う可能性があるものには statblock を書く：{"hp":数,"dr":数,"speed":数,"dodge":数,"will":数,"per":数,"ht":数,"attacks":[{"name":"","skill":命中の技能値（整数）,"damage":"1d6+1","reach":["engaged"]}],"skills":{"技能id":数},"tags":[]}（reach は、離れて届く攻撃なら "near" や "mid" も入れる。tags は human / animal / undead / machine のような種類）。目安：一般人HP10・回避8、手強い敵HP15〜20・技能値12〜14、とびぬけて強い相手HP20〜30・防護点2〜4（いなくてもよい）。最初から襲ってくる敵は少なくし、威嚇（unfriendly）から始まる相手を多くする。門番や祭壇の主のように、その場所を離れない相手には "stays":true を書く。${faceNote(backgrounds)}
 - 錠のかかった扉のように、はじめは通れない道があるときだけ、フラグ（flags）を使う。{"id":"","type":"boolean","initial":false,"description":"扉の向こうへ入れるようになった"} と書き、出口に "condition":{"flag":"id","eq":true} を付ける。閉まっていることが見て分かるなら "hidden":false も付ける（付けなければ、開くまで参加者の画面に出ない）。手がかりに "setsFlag":"id" を付けると、見つけたときに開く（ほかの開け方をしたときは、GMが開ける）。フラグは多くても2つまでで、話の進み具合を表すためには使わない。events と endings は書かない（節目とラストは、beats と finales に書く）。
-- gmGuide には、話の調子と、憎まれ役の口調と手口を、1〜3文で書く。進め方や、PCを話に戻すやり方、描写をやわらげる注意は書かない。
+- gmGuide には、話の調子を1〜2文で書く（人の口調や手口は、その人の voice と creed に書く）。進め方や、PCを話に戻すやり方、描写をやわらげる注意は書かない。
 - シナリオだけの道具は ruleExtensions.equipment に足す（id は x_ で始める）。${EFFECT_SHAPE}。話の鍵になるだけの品には、効き目を書かなくてよい。NPCの持ち物（inventory）は装備のid。導入でPCがもう手にしている品は、start.items に ["品のid"] と書く（PC全員が1つずつ持っているなら [{"id":"品のid","each":true}]）。
 - id はすべて英小文字・数字・_。場所の background は次の中から：${backgrounds.backgrounds.map((b) => `${b.id}(${b.label})`).join('、')}
 - 使える技能id（手がかり・危険・statblock.skills に使う。能力値 st / dx / iq / ht / will / per も可）：${[...rules.skills.values()].map((s) => `${s.id}(${s.name}・${ATTR[s.attr]})`).join('、')}
@@ -209,11 +209,13 @@ ${task}
 ${pickNote(picks)}${past ? pastNote(past) : ''}${hero ? heroNote(hero) : ''}
 ${DRAMA}
 
+${CAST}
+
 ${SCENARIO_RULES(rules, backgrounds, hero)}
 ${errors.length ? `\n## 直すべき問題\n${errors.map((e) => `- ${e}`).join('\n')}\n` : ''}
 ## 形式の見本（中身は真似しない。形だけ参考にする。上の書き方にも、この見本にもない欄は書かない）
 ${JSON.stringify(example)}
 
 ## 返答
-シナリオのJSONオブジェクトだけを返す。${current ? '' : `先頭に "pitches" と "pick" を置く。${pitches('この話', cards)} `}"formatVersion":1, "version":"0.1.0", "worldId":"${world.id}", "rulesVersion":"${data.core.rulesVersion}" を含める。`;
+シナリオのJSONオブジェクトだけを返す。${current ? '' : `先頭に "pitches" と "pick" を置く。${pitches('この話', cards)} そのあとは、theme、npcs の順に書いて、先に人を作りこむ。background・start・locations・beats・finales は、その人たちが、したこと、している所、するかもしれないこととして、あとに書く。`}"formatVersion":1, "version":"0.1.0", "worldId":"${world.id}", "rulesVersion":"${data.core.rulesVersion}" を含める。`;
 }
